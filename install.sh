@@ -1,5 +1,6 @@
 #!/bin/sh
-# Nainštaluje Fakturáciu na macOS alebo Linux: ./install.sh
+# Nainštaluje Fakturáciu na macOS alebo Linux: ./install.sh [--port 9000]
+# Bez voľby --port sa opýta a ponúkne naposledy zvolený port, pri prvej inštalácii 8765.
 # Môžeš ho spustiť opakovane. Odinštalovanie: ./uninstall.sh
 set -eu
 cd "$(dirname "$0")"
@@ -7,9 +8,35 @@ cd "$(dirname "$0")"
 say() { printf '\n==> %s\n' "$1"; }
 fail() { printf '\nChyba: %s\n' "$1" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
+valid_port() {
+  case $1 in ''|*[!0-9]*|??????*) return 1 ;; esac
+  [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
+}
 pdf_works() { uv run --locked python -c 'import weasyprint' >/dev/null 2>&1; }
 
+port=
+case "$#:${1-}" in
+  0:) ;;
+  2:--port) port=$2 ;;
+  1:--port=*) port=${1#--port=} ;;
+  *) fail "Neznáma voľba. Použitie: ./install.sh [--port 9000]" ;;
+esac
+bad_port="zadaj číslo od 1 do 65535."
+[ $# = 0 ] || valid_port "$port" || fail "Neplatný port „${port}“, $bad_port"
+
 [ "$(id -u)" != 0 ] || fail "Nespúšťaj skript cez sudo. Heslo si vypýta sám, keď ho bude treba."
+
+if [ $# = 0 ] && [ -t 0 ]; then  # without a terminal scripts/install_launcher.py keeps the port
+  saved=$(cat data/launcher-port.txt 2>/dev/null || true)
+  valid_port "$saved" || saved=8765
+  while :; do
+    printf 'Port aplikácie, Enter ponechá %s: ' "$saved"
+    read -r port || fail "Inštalácia bola zrušená."
+    port=${port:-$saved}
+    if valid_port "$port"; then break; fi
+    echo "Neplatný port, $bad_port"
+  done
+fi
 
 system=$(uname -s)
 PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
@@ -54,7 +81,7 @@ uv run --locked python scripts/update_rules.py --peppol ||
   echo "Pravidlá sa nepodarilo stiahnuť, kontrola XML nebude úplná. Neskôr spusti skript znova."
 
 say "Vytváram ikonu"
-uv run --locked python scripts/install_launcher.py
+uv run --locked python scripts/install_launcher.py ${port:+--port "$port"}
 
 say "Hotovo"
 if [ "$system" = Darwin ]; then

@@ -1,12 +1,14 @@
 """Vytvorí ikonu, ktorá spustí túto kópiu aplikácie bez terminálu.
 
     uv run python scripts/install_launcher.py
+    uv run python scripts/install_launcher.py --port 9000
     uv run python scripts/install_launcher.py --uninstall
 
 macOS:   ~/Applications/Fakturácia.app
 Windows: odkaz v ponuke Štart a na ploche
 Linux:   položka v menu aplikácií
 
+Port sa zapamätá v data/launcher-port.txt, ďalšie spustenie bez --port ho zachová.
 Po presunutí priečinka s aplikáciou spusti skript znova.
 """
 
@@ -28,7 +30,28 @@ COMMENT = "Vystavovanie faktúr"
 REPO = Path(__file__).resolve().parent.parent
 ICON = REPO / "app" / "static" / "icon.png"
 LOG = REPO / "data" / "fakturacia.log"
+PORT_FILE = REPO / "data" / "launcher-port.txt"
+DEFAULT_PORT = 8765
 APP_ARGS = ["-m", "app", "--auto-exit", "--log-file", str(LOG)]
+
+
+def parse_port(text: str) -> int:
+    text = text.strip()
+    if not (text.isascii() and text.isdigit() and len(text) <= 5 and 1 <= int(text) <= 65535):
+        raise argparse.ArgumentTypeError(f"neplatný port „{text}“, zadaj číslo od 1 do 65535")
+    return int(text)
+
+
+def saved_port() -> int:
+    """Port chosen by an earlier installation."""
+    try:
+        return parse_port(PORT_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError, argparse.ArgumentTypeError):
+        return DEFAULT_PORT
+
+
+def app_args(port: int) -> list[str]:
+    return [*APP_ARGS, "--port", str(port)]
 
 
 def find_uv(name: str = "uv") -> str:
@@ -54,7 +77,7 @@ def _belongs_here(launcher: Path, marker: str) -> bool:
 
 # ---------- macOS ----------
 
-# A stay-open applet: the Dock shows it as running while the server runs.
+# A stay-open applet: the Dock shows it as running while the server runs. %d is the port.
 _APPLET = """
 property serverPid : ""
 
@@ -79,7 +102,7 @@ end run
 
 on reopen
     if isRunning() then
-        open location "http://127.0.0.1:8765"
+        open location "http://127.0.0.1:%d"
     else
         startServer()
     end if
@@ -102,9 +125,9 @@ end quit
 """
 
 
-def macos_script(uv: str) -> str:
+def macos_script(uv: str, port: int) -> str:
     """Starts the server in the background and prints the process id to watch."""
-    command = shlex.join([uv, "run", "--no-dev", "--directory", str(REPO), "python", *APP_ARGS])
+    command = shlex.join([uv, "run", "--no-dev", "--directory", str(REPO), "python", *app_args(port)])
     log = shlex.quote(str(LOG))
     alert = shlex.quote(
         'on run argv\n'
@@ -125,14 +148,15 @@ echo $!
 """
 
 
-def install_macos(uv: str, folder: Path) -> list[Path]:
+def install_macos(uv: str, folder: Path, port: int) -> list[Path]:
     bundle = folder / f"{NAME}.app"
     folder.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(bundle, ignore_errors=True)
-    subprocess.run(["osacompile", "-s", "-o", str(bundle), "-e", _APPLET], check=True, capture_output=True)
+    subprocess.run(["osacompile", "-s", "-o", str(bundle), "-e", _APPLET % port],
+                   check=True, capture_output=True)
 
     resources = bundle / "Contents" / "Resources"
-    (resources / "start.sh").write_text(macos_script(uv), encoding="utf-8")
+    (resources / "start.sh").write_text(macos_script(uv, port), encoding="utf-8")
     with Image.open(ICON) as icon:
         icon.save(resources / "icon.icns")
     plist = bundle / "Contents" / "Info.plist"
@@ -170,8 +194,8 @@ def _exec_quote(arg: str) -> str:
     return '"' + arg.replace("\\", "\\\\").replace("%", "%%") + '"'
 
 
-def desktop_entry(uv: str) -> str:
-    command = [uv, "run", "--no-dev", "--directory", str(REPO), "python", *APP_ARGS, "--window"]
+def desktop_entry(uv: str, port: int) -> str:
+    command = [uv, "run", "--no-dev", "--directory", str(REPO), "python", *app_args(port), "--window"]
     return "\n".join([
         "[Desktop Entry]",
         "Type=Application",
@@ -186,10 +210,10 @@ def desktop_entry(uv: str) -> str:
     ])
 
 
-def install_linux(uv: str, folder: Path) -> list[Path]:
+def install_linux(uv: str, folder: Path, port: int) -> list[Path]:
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "fakturacia.desktop"
-    path.write_text(desktop_entry(uv), encoding="utf-8")
+    path.write_text(desktop_entry(uv, port), encoding="utf-8")
     return [path]
 
 
@@ -241,31 +265,35 @@ def _powershell(script: str, **env: str) -> list[Path]:
     return [Path(line) for line in result.stdout.splitlines() if line.strip()]
 
 
-def windows_arguments() -> str:
-    return subprocess.list2cmdline(["run", "--no-dev", "--directory", str(REPO), "pythonw", *APP_ARGS, "--window"])
+def windows_arguments(port: int) -> str:
+    return subprocess.list2cmdline(
+        ["run", "--no-dev", "--directory", str(REPO), "pythonw", *app_args(port), "--window"])
 
 
-def install_windows(uvw: str) -> list[Path]:
+def install_windows(uvw: str, port: int) -> list[Path]:
     LOG.parent.mkdir(parents=True, exist_ok=True)
     ico = LOG.parent / "fakturacia.ico"
     with Image.open(ICON) as icon:
         icon.save(ico, sizes=[(s, s) for s in (16, 32, 48, 256)])
-    return _powershell(_SHORTCUTS, LAUNCHER_TARGET=uvw, LAUNCHER_ARGUMENTS=windows_arguments(), LAUNCHER_ICON=str(ico))
+    return _powershell(_SHORTCUTS, LAUNCHER_TARGET=uvw, LAUNCHER_ARGUMENTS=windows_arguments(port),
+                       LAUNCHER_ICON=str(ico))
 
 
 def uninstall_windows() -> list[Path]:
     return _powershell(_REMOVE_SHORTCUTS)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Vytvorí alebo odstráni ikonu aplikácie.")
     parser.add_argument("--uninstall", action="store_true", help="odstrániť ikonu, dáta ostanú")
-    uninstall = parser.parse_args().uninstall
+    parser.add_argument("--port", type=parse_port,
+                        help=f"port aplikácie, inak naposledy zvolený alebo {DEFAULT_PORT}")
+    args = parser.parse_args(argv)
     applications = Path.home() / "Applications"
     if sys.platform not in ("darwin", "win32"):
         applications = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "applications"
 
-    if uninstall:
+    if args.uninstall:
         if sys.platform == "darwin":
             removed = uninstall_macos(applications)
         elif sys.platform == "win32":
@@ -281,14 +309,18 @@ def main() -> None:
         print(f"Faktúry a nastavenia ostali v priečinku {REPO}. Ak ho zmažeš, prídeš aj o ne.")
         return
 
+    port = args.port or saved_port()
     if sys.platform == "darwin":
-        created = install_macos(find_uv(), applications)
+        created = install_macos(find_uv(), applications, port)
     elif sys.platform == "win32":
-        created = install_windows(find_uv("uvw"))  # uv without a console window
+        created = install_windows(find_uv("uvw"), port)  # uv without a console window
     else:
-        created = install_linux(find_uv(), applications)
+        created = install_linux(find_uv(), applications, port)
+    PORT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    PORT_FILE.write_text(f"{port}\n", encoding="utf-8")
     for path in created:
         print("OK →", path)
+    print(f"Adresa aplikácie: http://127.0.0.1:{port}")
 
 
 if __name__ == "__main__":
