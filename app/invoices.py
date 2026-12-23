@@ -127,6 +127,7 @@ class Payment:
     id: int
     payment_date: str
     amount: Decimal
+    bank_transaction_id: int | None = None
 
 
 @dataclass
@@ -223,9 +224,9 @@ def _load(c, invoice_id: int) -> InvoiceView | None:
         "SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY position", (invoice_id,)
     )]
     payments = [
-        Payment(p["id"], p["payment_date"], dec(p["amount"]))
+        Payment(p["id"], p["payment_date"], dec(p["amount"]), p["bank_transaction_id"])
         for p in c.execute(
-            "SELECT id, payment_date, amount FROM invoice_payments WHERE invoice_id = ? "
+            "SELECT id, payment_date, amount, bank_transaction_id FROM invoice_payments WHERE invoice_id = ? "
             "ORDER BY payment_date, id", (invoice_id,)
         )
     ]
@@ -423,6 +424,11 @@ def save_payment(invoice_id: int, amount: str, payment_date: str, payment_id: in
             raise LookupError("Faktúra neexistuje")
         if payment_id is None:
             _insert_payment(c, invoice_id, paid, paid_on)
+        elif c.execute(
+            "SELECT 1 FROM invoice_payments WHERE invoice_id = ? AND id = ? AND bank_transaction_id IS NOT NULL",
+            (invoice_id, payment_id),
+        ).fetchone():
+            raise ValueError("Úhrada je prepojená s bankovým pohybom. Najprv zruš priradenie.")
         elif not c.execute(
             "UPDATE invoice_payments SET amount = ?, payment_date = ? WHERE invoice_id = ? AND id = ?",
             (str(paid), paid_on, invoice_id, payment_id),
@@ -431,7 +437,14 @@ def save_payment(invoice_id: int, amount: str, payment_date: str, payment_id: in
 
 
 def delete_payment(invoice_id: int, payment_id: int) -> None:
+    """Delete a payment. One entered by hand and linked to a bank payment later is only unlinked."""
     with db.tx() as c:
+        if c.execute(
+            "UPDATE invoice_payments SET bank_transaction_id = NULL "
+            "WHERE invoice_id = ? AND id = ? AND bank_transaction_id IS NOT NULL AND from_bank = 0",
+            (invoice_id, payment_id),
+        ).rowcount:
+            return
         if not c.execute(
             "DELETE FROM invoice_payments WHERE invoice_id = ? AND id = ?", (invoice_id, payment_id)
         ).rowcount:

@@ -1,0 +1,50 @@
+{# Connection to one bank within the settings form; its fields belong to the forms after it. #}
+{% set ids = options|map(attribute=0)|map(attribute='id')|list %}
+{% set connected = options|selectattr(1)|list %}
+{% set stale = connected|selectattr('1.needs_consent')|list %}
+{% set shown = bank_open if bank_open in ids else (connected or options)[0][0].id %}
+<details class="span4 bank-connection" data-connection="{{ bank }}" {{ 'data-connected' if connected }} {{ 'open' if bank_open in ids or stale }}>
+  <summary><b>Načítanie platieb z banky</b> <span class="muted">{{ bank }} · {{ 'treba obnoviť súhlas' if stale else 'pripojená' if connected else 'nepripojená' }}</span></summary>
+  {% if bank_local_error %}<p>{{ bank_local_error }}</p>{% else %}
+  {% if options|length > 1 %}
+  <div class="bank-environments" role="radiogroup" aria-label="Prostredie banky">
+    {% for c, connection, callback_url in options %}
+    <label class="check"><input type="radio" name="environment-{{ options[0][0].id }}" value="{{ c.id }}" {{ 'checked' if c.id == shown }}>
+      {{ c.environment }}{% if connection %} (pripojené){% endif %}</label>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% for bank, connection, callback_url in options %}
+  <div data-environment="{{ bank.id }}">
+    {% if err and bank_open == bank.id %}<div class="flash err">{{ err }}</div>{% endif %}
+    {% if connection %}
+      {% if connection.needs_consent %}
+      <div class="flash warn">Súhlas s prístupom k účtu vypršal. Klikni na <b>Pripojiť znova</b> a potvrď ho v banke.</div>
+      {% elif connection.error %}<div class="flash err">Posledné načítanie zlyhalo. {{ connection.error }}</div>{% endif %}
+      <ul>{% for account in connection.accounts %}
+        <li>{{ account.iban|iban }}{% if account.name %} · {{ account.name }}{% endif %}
+          {% if account.consent_until %}· súhlas {{ 'vypršal' if account.expired else 'platí do' }} {{ account.consent_until|d }}{% endif %}</li>
+      {% endfor %}</ul>
+      <p class="muted">{% if connection.last_sync %}Naposledy načítané {{ connection.last_sync|d }} o {{ connection.last_sync[11:16] }}{% else %}Platby ešte neboli načítané{% endif %}</p>
+    {% endif %}
+    {% if bank.guide %}
+    <details class="bank-guide" {{ 'open' if not connection }}>
+      <summary>Ako pripojiť banku</summary>
+      {% include "bank_guides/" ~ bank.guide ~ ".html" %}
+    </details>
+    {% endif %}
+    {% if bank.needs_client %}
+    <div class="grid4">
+      <label class="span2">Client ID <input name="client_id" form="bank-form-{{ bank.id }}" value="{{ connection.credentials.client_id if connection }}" autocomplete="off"></label>
+      <label class="span2">Client secret <input type="password" name="client_secret" form="bank-form-{{ bank.id }}" autocomplete="new-password"
+        placeholder="{{ 'uložené' if connection }}"></label>
+    </div>
+    {% endif %}
+    <div class="actions-bar">
+      <button type="submit" form="bank-form-{{ bank.id }}" class="btn">{{ 'Pripojiť znova' if connection else 'Pripojiť' }}</button>
+      {% if connection %}<button type="submit" form="bank-form-{{ bank.id }}" class="btn ghost" formaction="{{ P }}/nastavenia/banka/{{ bank.id }}/odpojit">Odpojiť v aplikácii</button>{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+  {% endif %}
+</details>

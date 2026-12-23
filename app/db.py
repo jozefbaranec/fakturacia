@@ -290,8 +290,35 @@ def _m7_vat_regime(c: sqlite3.Connection) -> None:
     c.execute("ALTER TABLE invoices ADD COLUMN vat_text TEXT NOT NULL DEFAULT ''")
 
 
+def _m8_bank_transactions(c: sqlite3.Connection) -> None:
+    """Incoming bank payments and their link to invoice payments."""
+    c.execute("""
+        CREATE TABLE bank_transactions (
+            id                INTEGER PRIMARY KEY,
+            connector         TEXT NOT NULL,   -- see app/banks.py
+            account           TEXT NOT NULL,   -- own IBAN
+            bank_id           TEXT NOT NULL,   -- identifier given by the bank
+            booked_on         TEXT NOT NULL,
+            amount            TEXT NOT NULL,
+            currency          TEXT NOT NULL,
+            counterparty_name TEXT NOT NULL DEFAULT '',
+            counterparty_iban TEXT NOT NULL DEFAULT '',
+            variable_symbol   TEXT NOT NULL DEFAULT '',
+            message           TEXT NOT NULL DEFAULT '',
+            ignored           INTEGER NOT NULL DEFAULT 0,
+            created_at        TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE (connector, account, bank_id)
+        )""")
+    c.execute("ALTER TABLE invoice_payments ADD COLUMN "
+              "bank_transaction_id INTEGER REFERENCES bank_transactions(id)")
+    # 1: created by the assignment and removed with it; 0: entered by hand, only linked
+    c.execute("ALTER TABLE invoice_payments ADD COLUMN from_bank INTEGER NOT NULL DEFAULT 0")
+    c.execute("CREATE UNIQUE INDEX invoice_payments_bank "
+              "ON invoice_payments (bank_transaction_id, invoice_id)")
+
+
 MIGRATIONS = [_m1_base_schema, _m2_profiles, _m3_one_profile_per_file, _m4_invoice_payments, _m5_assets,
-              _m6_deleted_numbers, _m7_vat_regime]
+              _m6_deleted_numbers, _m7_vat_regime, _m8_bank_transactions]
 
 
 def _backup(path: Path) -> Path:

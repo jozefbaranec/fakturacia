@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Banka{% endblock %}
+{% block content %}
+<h1>Platby z banky</h1>
+{% for id, c in connections.items() %}
+  {% if c.needs_consent %}
+  <div class="flash warn">{{ labels[id] }}: súhlas s prístupom k účtu vypršal. <a href="{{ P }}/nastavenia?banka={{ id }}#banka">Pripoj banku znova</a>.</div>
+  {% elif c.error and not err %}<div class="flash err">{{ labels[id] }}: posledné načítanie zlyhalo. {{ c.error }}</div>{% endif %}
+{% endfor %}
+{% if connections %}
+<section class="card">
+  <form method="post" action="{{ P }}/banka/nacitat" class="bank-sync">
+    {% include "_csrf.html" %}
+    <label>Načítať platby od <input type="date" name="since" value="{{ since }}" min="{{ earliest }}" required></label>
+    <button class="btn primary">Načítať z banky</button>
+    <span class="muted">{% for id, c in connections.items() %}{{ labels[id] }}:
+      {% if c.last_sync %}naposledy {{ c.last_sync|d }} o {{ c.last_sync[11:16] }}{% else %}ešte nenačítané{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</span>
+  </form>
+</section>
+{% endif %}
+{% if has_payments %}
+<div class="toolbar">
+  <div class="tabs">{% for key, label in STATES.items() %}
+    <a href="{{ P }}/banka?stav={{ key }}" class="{{ 'on' if stav == key }}">{{ label }}</a>{% endfor %}</div>
+</div>
+{% endif %}
+{% if rows %}
+<table class="list">
+  <thead><tr><th>Dátum</th><th>Platiteľ</th><th>VS</th><th class="r">Suma</th><th>Faktúra</th><th></th></tr></thead>
+  <tbody>
+  {% for p, suggestions in rows %}
+  {% set s = suggestions[0] if suggestions|length == 1 and suggestions[0].certain else none %}
+  <tr>
+    <td>{{ p.booked_on|d }}</td>
+    <td><a href="{{ P }}/banka/{{ p.id }}"><b>{{ p.counterparty_name or p.counterparty_iban|iban or 'Neznámy platiteľ' }}</b></a>
+      {% if p.message %}<span class="sub">{{ p.message }}</span>{% endif %}</td>
+    <td>{{ p.variable_symbol }}</td>
+    <td class="r">{{ p.amount|money(p.currency) }}
+      {% if p.assigned and p.remaining %}<span class="sub">zostáva {{ p.remaining|money(p.currency) }}</span>{% endif %}</td>
+    <td>
+      {% for a in p.assigned %}<a href="{{ P }}/faktury/{{ a.invoice_id }}">{{ a.number }}</a> · {{ a.amount|money(p.currency) }}<br>{% endfor %}
+      {% if s %}<a href="{{ P }}/faktury/{{ s.invoice.id }}">{{ s.invoice.number }}</a>
+        <span class="sub">{% if s.amount < s.invoice.outstanding %}čiastočná úhrada, zostane {{ (s.invoice.outstanding - s.amount)|money(p.currency) }}
+          {% elif s.amount < p.remaining %}preplatok {{ (p.remaining - s.amount)|money(p.currency) }}
+          {% else %}suma sedí{% endif %}{% if s.reason == 'message' %}, symbol je v správe{% endif %}</span>
+      {% elif suggestions|length > 1 %}<span class="muted">{{ suggestions|length }} možné faktúry</span>
+      {% elif suggestions and suggestions[0].manual %}<span class="badge partial">Možno už zadaná ručne</span>
+      {% elif suggestions %}<span class="muted">{{ suggestions[0].invoice.number }}, iba podľa sumy</span>
+      {% elif p.state == 'open' %}<span class="muted">Nenašla sa</span>{% endif %}
+    </td>
+    <td class="r actions">
+      {% if s %}
+      <form method="post" action="{{ P }}/banka/{{ p.id }}/priradit" class="inline">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="invoice_id" value="{{ s.invoice.id }}">
+        <input type="hidden" name="amount" value="{{ s.amount }}">
+        <button class="btn small primary">Potvrdiť</button>
+      </form>
+      {% endif %}
+      <a class="btn small" href="{{ P }}/banka/{{ p.id }}">{{ 'Priradiť' if p.state == 'open' and not s else 'Detail' }}</a>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% elif has_payments %}<p class="empty">V tejto časti nie sú žiadne platby.</p>
+{% elif connections %}<p class="empty">Zatiaľ žiadne platby. Načítaj ich z banky.</p>
+{% else %}<p class="empty">Banka nie je pripojená. <a href="{{ P }}/nastavenia#banka">Pripojiť banku</a></p>
+{% endif %}
+{% endblock %}

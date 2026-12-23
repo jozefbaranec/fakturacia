@@ -11,7 +11,7 @@
   </div>
 </div>
 <div role="status"><p id="update-check-result" hidden></p><p id="backup-result" hidden></p></div>
-<form method="post" action="{{ P }}/nastavenia">
+<form method="post" action="{{ P }}/nastavenia" id="settings-form">
   {% include "_csrf.html" %}
   <h2>Moja firma (dodávateľ)</h2>
   <section class="card grid4">
@@ -35,11 +35,20 @@
     <label>Vystavil <input name="issued_by" value="{{ s.issued_by }}"></label>
   </section>
 
-  <h2>Bankové spojenie</h2>
+  <h2 id="banka">Bankové spojenie</h2>
   <section class="card grid4">
-    <label>Banka <input name="bank_name" value="{{ s.bank_name }}"></label>
+    <div class="bank-choice">
+      <label>Banka
+        <select id="bank-select">
+          <option value="">Vyber banku</option>
+          {% for name in bank_names %}<option value="{{ s.bank_name if name == bank_listed else name }}" data-bank="{{ name }}" {{ 'selected' if name == bank_listed }}>{{ name }}</option>
+          {% endfor %}<option value="" data-other {{ 'selected' if s.bank_name and not bank_listed }}>Iná banka</option>
+        </select></label>
+      <label id="bank-other">Názov banky <input name="bank_name" value="{{ s.bank_name }}"></label>
+    </div>
     <label class="span2">IBAN <input name="iban" value="{{ s.iban }}"></label>
     <label>BIC / SWIFT <input name="bic" value="{{ s.bic }}"></label>
+    {% for bank, options in bank_connectors.items() %}{% include "_bank_connection.html" %}{% endfor %}
   </section>
 
   <h2>Faktúry</h2>
@@ -168,6 +177,11 @@
 <form id="backup-form" method="post" action="{{ P }}/nastavenia/zaloha">
   {% include "_csrf.html" %}
 </form>
+{% for options in bank_connectors.values() %}{% for c, connection, callback_url in options %}
+<form id="bank-form-{{ c.id }}" class="bank-form" method="post" action="{{ P }}/nastavenia/banka/{{ c.id }}/pripojit">
+  {% include "_csrf.html" %}
+</form>
+{% endfor %}{% endfor %}
 <form id="gmail-connection" method="post">
   {% include "_csrf.html" %}
 </form>
@@ -188,4 +202,6 @@
 {% block scripts %}
 <script src="{{ static('vies.js') }}"></script>
 <script src="{{ static('email-settings.js') }}"></script>
+<script src="{{ static('copy.js') }}"></script>
+<script src="{{ static('bank-settings.js') }}"></script>
 {% endblock %}

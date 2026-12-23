@@ -1,0 +1,58 @@
+{# Names of fields and buttons are the ones on the bank's portal. After a change there, fix them and the date below. #}
+{% from "bank_guides/_macros.html" import link, value %}
+{% set production = not bank.dev_only %}
+{% set app_name = ('Fakturacia ' ~ slug)[:50] %}
+<ul>
+  {% if production %}
+  <li>Potrebuješ účet firmy v Tatra banke a zmluvu o službe {{ link('https://www.tatrabanka.sk/sk/business/ucty-platby/premium-api-ucty/', 'Premium API – účty') }}. Cenu a podmienky si over v banke.</li>
+  <li>Registráciu schvaľuje banka, zvyčajne do jedného pracovného dňa.</li>
+  {% else %}
+  <li>Testovacie prostredie banky má vymyslené účty a platby. Zmluvu nepotrebuješ.</li>
+  {% endif %}
+  <li>Fakturácia bude účty iba čítať, platby zadávať nevie. Súhlas platí najviac 180 dní, potom ho potvrdíš znova.</li>
+</ul>
+<ol>
+  <li>
+    <h4>Zaregistruj sa na portáli banky</h4>
+    <p>{{ link('https://developer.tatrabanka.sk/pages/devportal/sk/#/sign-up', 'Registrovať sa') }} ·
+      {{ link('https://developer.tatrabanka.sk/pages/devportal/sk/#/login', 'Už mám účet, prihlásiť sa') }}</p>
+  </li>
+  <li>
+    <h4>Pridaj aplikáciu</h4>
+    <p>Po prihlásení otvor {{ link('https://developer.tatrabanka.sk/apihub/#/applications/create', 'novú aplikáciu') }} (v menu <b>Aplikácie</b>).
+      V zozname API nájdi <b>Premium API - Accounts</b>, klikni na <b>+</b>, vyber plán <b>Sandbox</b> a potvrď podmienky. Ostatné vyplň takto a klikni na <b>Uložiť</b>:</p>
+    <table class="bank-values"><tbody>
+      {{ value('Meno', app_name) }}
+      {{ value('Callback/Redirect URL', callback_url) }}
+      {{ value('Scope', 'PREMIUM_AIS') }}
+      {{ value('Typ', 'Dôverné', copy=false) }}
+      {{ value('Premium API Usage', 'Final Consumer', copy=false) }}
+      {{ value('Webhook Enabled', 'No', copy=false) }}
+    </tbody></table>
+  </li>
+  {% if production %}
+  <li>
+    <h4>Požiadaj o prístup k skutočným účtom</h4>
+    <p>Vyplň {{ link('https://api.tatrabanka.sk/onlineForm?locale=sk', 'formulár banky') }}. Môžeš použiť tento text:</p>
+    {% set request_text = 'Žiadame o pridelenie produkčného plánu pre Premium API - Accounts pre organizáciu ' ~ company ~ (', IČO ' ~ s.company_ico if s.company_ico else '') ~ ', názov aplikácie na portáli: ' ~ app_name %}
+    <p class="bank-request"><span>{{ request_text }}</span>
+      <button type="button" class="btn small" data-copy="{{ request_text }}" aria-label="Kopírovať text žiadosti">Kopírovať</button></p>
+    <p>Banka sa ti ozve so zmluvou. Keď ti plán pridelí, otvor na portáli svoju aplikáciu, klikni na <b>Editovať</b>,
+      uprav <b>Premium API - Accounts</b> a vyber <b>Premium Production Plan</b>.</p>
+  </li>
+  {% endif %}
+  <li>
+    <h4>Skopíruj prístupové údaje</h4>
+    <p>V {{ link('https://developer.tatrabanka.sk/apihub/#/applications', 'zozname aplikácií') }} otvor tú svoju
+      a v časti <b>Autentifikácia</b> rozbaľ <b>api key 1</b>. Hodnoty vlož do polí nižšie:</p>
+    <ul>
+      <li><b>API Key / Client ID</b> do poľa Client ID,</li>
+      <li><b>Shared secret / Client secret</b> do poľa Client secret.</li>
+    </ul>
+  </li>
+  <li>
+    <h4>Pripoj banku</h4>
+    <p>Klikni nižšie na <b>Pripojiť</b>. {% if production %}V banke sa prihlás, vyber účty a potvrď prístup.{% else %}V banke vyber testovacieho používateľa a klikni na <b>Grant</b>.{% endif %}</p>
+  </li>
+</ol>
+<p class="muted">Po zmene portu alebo skratky firmy uprav na portáli Redirect URL. Postup na portáli bol naposledy skontrolovaný 23.12.2026.</p>
