@@ -22,6 +22,13 @@
       const data = await response.json();
       result.className = response.ok ? "flash ok" : "flash err";
       result.textContent = response.ok ? data.message : (typeof data.detail === "string" ? data.detail : failed);
+      if (response.ok && data.link) {
+        const link = document.createElement("a");
+        link.href = data.link.url;
+        link.textContent = data.link.text;
+        link.target = "_blank";  // keeps unsaved changes in the settings form
+        result.append(" ", link);
+      }
     } catch {
       result.className = "flash err";
       result.textContent = failed;
