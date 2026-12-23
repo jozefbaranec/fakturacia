@@ -10,6 +10,7 @@ from email.errors import HeaderParseError
 from email.headerregistry import Address
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid, parseaddr
+from threading import Lock
 
 from . import gmail, tls
 from .calc import fmt_money
@@ -136,6 +137,27 @@ def connect_gmail(slug: str, email: str, app_password: str) -> None:
     gmail.save_app_password(slug, address, app_password)
 
 
+_sending = 0
+_sending_lock = Lock()
+
+
+def sending() -> bool:
+    return _sending > 0
+
+
+@contextmanager
+def _counted():
+    global _sending
+    with _sending_lock:
+        _sending += 1
+    try:
+        yield
+    finally:
+        with _sending_lock:
+            _sending -= 1
+
+
+@_counted()
 def send(*, settings: dict, slug: str, subject: str, body: str,
          attachments: list[tuple[str, bytes, str, str]], to: str = "", cc: str = "",
          to_self: bool = False) -> Delivery:

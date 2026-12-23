@@ -1,0 +1,298 @@
+"""Aktualizuje aplikáciu na vydanú verziu. Pred zmenou uloží zálohu a pri chybe všetko vráti.
+
+    scripts/update.sh             # posledné vydanie (Windows: scripts\\update.cmd)
+    scripts/update.sh v1.2.0      # zadané vydanie
+
+Rovnaký postup spúšťa aj tlačidlo Aktualizovať v aplikácii (app/updates.py). Skript používa iba
+štandardnú knižnicu a beží mimo .venv, lebo knižnice v .venv počas aktualizácie vymieňa.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import tomllib
+from datetime import datetime
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+DATA = Path(os.environ.get("FAKTURACIA_DATA") or REPO / "data").resolve()
+BACKUPS = REPO / "zalohy"
+SOURCE = "https://github.com/jozefbaranec/fakturacia.git"  # never the remote of this copy
+TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
+RULES = Path("app") / "rules" / "peppol"
+RULES_SCRIPT = "scripts/update_rules.py"
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+# Run by the new version: it must start and open (and so migrate) the database of every company.
+CHECK = """
+import app.main
+from app import profiles
+profiles.list_all()
+profiles.list_all(archived=True)
+"""
+
+
+class UpdateError(Exception):
+    pass
+
+
+def _say(text: str) -> None:
+    print(f"\n==> {text}", flush=True)
+
+
+def _env() -> dict[str, str]:
+    # Variables like GIT_DIR would point git to another repository.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "VIRTUAL_ENV"}
+    env |= {"GIT_TERMINAL_PROMPT": "0", "FAKTURACIA_DATA": str(DATA), "PYTHONIOENCODING": "utf-8",
+            "NO_COLOR": "1", "PYTHON_COLORS": "0"}  # the output is shown on a page
+    env.pop("FORCE_COLOR", None)
+    pinned = REPO / ".python-version"
+    if sys.platform == "win32" and pinned.exists():  # the same choice as in install.ps1
+        env.setdefault("UV_PYTHON", f"cpython-{pinned.read_text().strip()}-windows-x86_64-none")
+    return env
+
+
+def _run(problem: str, *command: str) -> str:
+    """Output of the command; a failure raises `problem` with the last line of the output."""
+    try:
+        result = subprocess.run(command, cwd=REPO, env=_env(), stdin=subprocess.DEVNULL, capture_output=True,
+                                text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+    except OSError as exc:
+        raise UpdateError(f"{problem} ({exc})") from exc
+    if result.returncode:
+        output = (result.stdout + result.stderr).strip()
+        print(output, flush=True)
+        raise UpdateError(f"{problem} ({output.splitlines()[-1].strip() if output else result.returncode})")
+    return result.stdout.strip()
+
+
+def _git(problem: str, *args: str) -> str:
+    return _run(problem, "git", "--git-dir", str(REPO / ".git"), "--work-tree", str(REPO), *args)
+
+
+def find_uv() -> str:
+    """A launcher icon does not have the PATH of the shell, but `uv run` sets UV."""
+    folders = [Path.home() / ".local" / "bin", "/opt/homebrew/bin", "/usr/local/bin"]
+    path = os.pathsep.join([os.environ.get("PATH", ""), *map(str, folders)])
+    found = os.environ.get("UV") or shutil.which("uv", path=path)
+    if not found:
+        raise UpdateError("Program uv sa nenašiel.")
+    return found
+
+
+def running() -> str | None:
+    """Address of a server using the same data (app/__main__.py records it)."""
+    for marker in DATA.glob("server-*.txt"):
+        host, _, port = marker.read_text(encoding="utf-8").strip().rpartition(" ")
+        try:
+            with socket.create_connection((host, int(port)), timeout=1):
+                return f"{host}:{port}"
+        except (OSError, ValueError):
+            continue  # left behind by a server that crashed
+    return None
+
+
+def _wait_until_stopped(seconds: float) -> str | None:
+    deadline = time.monotonic() + seconds
+    while (address := running()) and time.monotonic() < deadline:
+        time.sleep(0.5)
+    return address
+
+
+def _private_copy(source: Path, target: Path) -> None:
+    if source.is_dir():
+        shutil.copytree(source, target, ignore=shutil.ignore_patterns("*.log", "server-*.txt"))
+    elif source.exists():
+        shutil.copy2(source, target)
+
+
+def make_backup(version: str) -> Path:
+    """Copy of the data, .env and the Peppol rules, readable only by the user."""
+    BACKUPS.mkdir(mode=0o700, exist_ok=True)
+    folder = BACKUPS / f"{datetime.now():%Y-%m-%d-%H%M%S}-v{version}"
+    folder.mkdir(mode=0o700)
+    try:
+        _private_copy(DATA, folder / "data")
+        _private_copy(REPO / ".env", folder / ".env")
+        _private_copy(REPO / RULES, folder / "peppol")
+    except (OSError, shutil.Error) as exc:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise UpdateError(f"Zálohu sa nepodarilo uložiť. ({exc})") from exc
+    return folder
+
+
+def _remove(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def restore_data(backup: Path) -> None:
+    # Entry by entry: on Windows the log inside is open, so the folder itself cannot be replaced.
+    saved = backup / "data"
+    if not saved.exists():  # there were no data before
+        saved.mkdir()
+    DATA.mkdir(parents=True, exist_ok=True)
+    for entry in DATA.iterdir():
+        if entry.suffix != ".log":
+            _remove(entry)
+    for entry in saved.iterdir():
+        _private_copy(entry, DATA / entry.name)
+
+
+def _sync(uv: str) -> None:
+    _run("Knižnice sa nepodarilo nainštalovať.", uv, "sync", "--locked", "--no-dev")
+
+
+def _update_rules(uv: str, original: str) -> str:
+    """Warning when the rules could not be downloaded; the app works without them too."""
+    changed = _git("Zmeny sa nepodarilo zistiť.", "diff", "--name-only", original, "HEAD", "--", RULES_SCRIPT)
+    if (REPO / RULES).exists() and not changed:
+        return ""
+    _say("Sťahujem pravidlá Peppol")
+    try:
+        _run("Pravidlá sa nepodarilo stiahnuť.",
+             uv, "run", "--locked", "--no-dev", "python", RULES_SCRIPT, "--peppol")
+    except UpdateError as exc:
+        return f"{exc} Kontrola XML nemusí byť úplná."
+    return ""
+
+
+def _roll_back(uv: str, original: str, branch: str, backup: Path, data_touched: bool) -> None:
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):  # nothing may interrupt the way back
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), signal.SIG_IGN)
+    _say("Vraciam pôvodnú verziu")
+    problems = []
+    steps = [lambda: _git("Pôvodnú verziu sa nepodarilo vrátiť.", "checkout", "--force", branch or original),
+             lambda: _sync(uv)]
+    if data_touched:
+        steps.insert(0, lambda: restore_data(backup))
+    for step in steps:  # a failed step must not stop the others
+        try:
+            step()
+        except (UpdateError, OSError, shutil.Error) as exc:
+            problems.append(str(exc))
+    if problems:
+        raise UpdateError("Návrat k pôvodnej verzii nebol úplný: " + " ".join(problems))
+
+
+def current_version() -> str:
+    return tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+
+
+def _latest(uv: str) -> str:
+    """The release published on GitHub, found by the app (it has the certificates Windows may lack)."""
+    tag = _run("Posledné vydanie sa nepodarilo zistiť.",
+               uv, "run", "--locked", "--no-dev", "python", "-m", "app.updates").splitlines()[-1]
+    if TAG.fullmatch(tag) and _numbers(tag) < _numbers(current_version()):
+        raise UpdateError(f"Posledné vydanie {tag} je staršie ako táto kópia. Ak ho naozaj chceš, zadaj ho v príkaze.")
+    return tag
+
+
+def _numbers(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.removeprefix("v").split("."))
+
+
+def update(tag: str = "") -> dict:
+    """Switch to the release. Raises UpdateError with everything back as it was."""
+    if not (REPO / ".git").exists():
+        raise UpdateError("Táto kópia nebola stiahnutá cez git, preto sa nedá aktualizovať.")
+    uv = find_uv()
+    if address := _wait_until_stopped(5):
+        raise UpdateError(f"Aplikácia beží na {address}. Najprv ju ukonči.")
+    if _git("Stav priečinka sa nepodarilo zistiť.", "status", "--porcelain", "--untracked-files=no"):
+        raise UpdateError("V priečinku aplikácie sú upravené súbory. Najprv ich ulož inam alebo vráť.")
+    tag = tag or _latest(uv)
+    if not TAG.fullmatch(tag):
+        raise UpdateError(f"{tag} nie je číslo vydania, napríklad v1.2.0.")
+
+    _say(f"Sťahujem vydanie {tag}")
+    # Without --force: a local tag with the same name and different content is an error.
+    _git(f"Vydanie {tag} sa nepodarilo stiahnuť.", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=30",
+         "fetch", "--no-tags", SOURCE, f"refs/tags/{tag}:refs/tags/{tag}")
+    original = _git("Verziu sa nepodarilo zistiť.", "rev-parse", "HEAD")
+    if _git("Verziu sa nepodarilo zistiť.", "rev-parse", f"refs/tags/{tag}^{{commit}}") == original:
+        return {"ok": True, "tag": tag, "changed": False}
+    branch = _git("Verziu sa nepodarilo zistiť.", "branch", "--show-current")
+
+    _say("Ukladám zálohu")
+    backup = make_backup(current_version())
+    print(backup, flush=True)
+    data_touched = False
+    try:
+        _say("Inštalujem novú verziu")
+        _git(f"Na vydanie {tag} sa nepodarilo prepnúť.", "checkout", "--detach", f"refs/tags/{tag}")
+        _sync(uv)
+        _say("Skúšam novú verziu")
+        data_touched = True
+        _run("Nová verzia sa nedá spustiť.", uv, "run", "--locked", "--no-dev", "python", "-c", CHECK)
+        warning = _update_rules(uv, original)
+    except BaseException as exc:  # also Ctrl+C
+        reason = str(exc) if isinstance(exc, UpdateError) else f"Aktualizácia bola prerušená. ({exc!r})"
+        try:
+            _roll_back(uv, original, branch, backup, data_touched)
+            reason += " Pôvodná verzia aj dáta sú späť."
+        except UpdateError as failed:
+            reason += f" {failed}"
+        raise UpdateError(f"{reason} Záloha je v priečinku {backup}.") from exc
+    return {"ok": True, "tag": tag, "changed": True, "backup": str(backup), "warning": warning}
+
+
+def _interrupt(*_) -> None:
+    raise KeyboardInterrupt
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Aktualizuje aplikáciu na vydanú verziu.")
+    parser.add_argument("tag", nargs="?", default="", help="vydanie, napríklad v1.2.0 (inak posledné)")
+    # used by app/updates.py
+    parser.add_argument("--result", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--restart", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    for name in ("SIGTERM", "SIGHUP"):  # a closed terminal must not leave a half-done update
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), _interrupt)
+    if args.restart:
+        # The app holds the other end of stdin, so this returns once its process is gone.
+        sys.stdin.buffer.read()
+        time.sleep(2)  # its launchers from .venv end right after it
+
+    try:
+        result = update(args.tag)
+    except UpdateError as exc:
+        result = {"ok": False, "tag": args.tag, "error": str(exc)}
+    except (Exception, KeyboardInterrupt) as exc:
+        result = {"ok": False, "tag": args.tag, "error": f"Neočakávaná chyba: {exc!r}"}
+
+    if result["ok"]:
+        _say(f"Hotovo, verzia {result['tag']}" if result["changed"] else f"Vydanie {result['tag']} už máš.")
+        if result.get("warning"):
+            print(result["warning"])
+        if result.get("backup"):
+            print(f"Záloha z pôvodnej verzie: {result['backup']}")
+    else:
+        print(f"\nChyba: {result['error']}", flush=True)
+    if args.result:
+        args.result.parent.mkdir(parents=True, exist_ok=True)
+        args.result.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    if args.restart:
+        subprocess.Popen(args.restart, stdin=subprocess.DEVNULL)
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):  # a Windows console may not know Slovak letters
+        if stream:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    sys.exit(main())

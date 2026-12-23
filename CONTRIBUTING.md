@@ -39,4 +39,8 @@ Odoslaním príspevku súhlasíš, že bude zverejnený pod licenciou [MIT](LICE
 
 ## Nové vydanie
 
-Verzia v `pyproject.toml` je číslo najbližšieho vydania a štítok v gite je `v` + to isté číslo, napríklad `v1.1.0`. Ak sa nezhodujú, aj vydaná kópia sa označí ako **DEV**. Hneď po vydaní zvýš verziu na ďalšiu plánovanú a spusti `uv lock`.
+Verzia v `pyproject.toml` je číslo najbližšieho vydania a štítok v gite je `v` + to isté číslo, napríklad `v1.1.0`. Ak sa nezhodujú, aj vydaná kópia sa označí ako **DEV**. Aplikácia ponúka používateľom posledné vydanie z GitHubu, preto štítok nestačí, treba k nemu zverejniť aj vydanie s opisom zmien. Opis uvidia používatelia v aplikácii na stránke **Čo je nové**, preto ho píš pre nich. Zobrazia sa nadpisy, zoznamy, zvýraznený text, kód a odkazy `https`, obrázky a tabuľky nie. Predbežné vydania (pre-release) neponúka a štítok musí mať tvar `v1.2.3`.
+
+Aktualizáciu na nové vydanie robí `scripts/update.py` z **pôvodnej** verzie. Nová verzia sa musí dať spustiť cez `uv run --locked --no-dev` a musí mať `app.main` a `profiles.list_all()`, ktorými ju skúša.
+
+Hneď po vydaní zvýš verziu na ďalšiu plánovanú a spusti `uv lock`.

@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Úprava faktúry' if invoice_id else 'Nová faktúra' }}{% endblock %}
+{% block update_notice %}{% endblock %}{# an update would discard the form #}
 {% block content %}
 <h1>{{ 'Úprava faktúry ' ~ h.number if invoice_id else 'Nová faktúra' }}</h1>
 
-<form method="post" id="invoice-form" autocomplete="off">
+<form method="post" id="invoice-form" autocomplete="off" data-draft="{{ 'open' if err }}">
   {% include "_csrf.html" %}
   <section class="card grid4">
     <label class="span2">Odberateľ
@@ -103,4 +104,5 @@
 <script src="{{ static('prefill.js') }}"></script>
 <script src="{{ static('regime.js') }}"></script>
 <script src="{{ static('invoice.js') }}"></script>
+<script src="{{ static('draft.js') }}"></script>
 {% endblock %}

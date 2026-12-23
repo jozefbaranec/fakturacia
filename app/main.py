@@ -18,7 +18,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette._utils import get_route_path
 from starlette.websockets import WebSocket
 
-from . import backups, db, gmail, invoices, logo, mailer, pdf, profiles, registry, ubl, validate, vat, vies
+from . import (backups, db, gmail, invoices, logo, mailer, pdf, profiles, registry, ubl, updates, validate, vat, vies,
+                version)
 from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
 from .invoices import PARTNER_FIELDS
 from .autoexit import SOCKET_PATH
@@ -42,7 +43,7 @@ profiles.migrate_legacy()
 
 _PROFILE_URL = re.compile(r"^/p/([^/]+)(/.*)?$")
 # Paths that do not belong to a single company.
-_GLOBAL_PATHS = ("/firmy", "/static")
+_GLOBAL_PATHS = ("/firmy", "/static", "/aktualizacia")
 
 
 class ProfileMiddleware:
@@ -88,6 +89,8 @@ async def lifespan(app: FastAPI):
     stop = Event()
     worker = Thread(target=backups.run_daily, args=(stop,), name="fakturacia-backups")
     worker.start()
+    # Not joined: waiting for GitHub must not delay the exit.
+    Thread(target=updates.run_daily, args=(stop,), name="fakturacia-updates", daemon=True).start()
     try:
         yield
     finally:
@@ -116,8 +119,24 @@ async def presence(websocket: WebSocket) -> None:
         pass
 
 
-# Not a FastAPI route: the app-wide form protection depends on an HTTP request.
+async def draft(websocket: WebSocket) -> None:
+    """Held open by a page with unsaved work (static/draft.js), which an update must not interrupt."""
+    if not same_origin_socket(websocket):
+        return await websocket.close()
+    await websocket.accept()
+    with updates.draft():
+        while (await websocket.receive())["type"] != "websocket.disconnect":
+            pass
+
+
+# Not FastAPI routes: the app-wide form protection depends on an HTTP request.
 app.router.add_websocket_route(SOCKET_PATH, presence)
+app.router.add_websocket_route("/rozpisane", draft)
+
+
+def _can_install() -> bool:
+    """Only a verified release started by `python -m app`, which can restart itself."""
+    return version.CURRENT.released is True and getattr(app.state, "install_update", None) is not None
 
 
 def _prefix() -> str:
@@ -131,6 +150,9 @@ def render(request: Request, name: str, **ctx) -> HTMLResponse:
     ctx["P"] = _prefix()
     ctx["auto_exit"] = _auto_exit()
     ctx["route"] = get_route_path(request.scope)
+    ctx["update_tag"] = tag = updates.available()
+    ctx["update_installable"] = _can_install()
+    ctx["update_result"] = updates.last_result()
     if db.current_path():
         ctx.setdefault("company", db.get_settings().get("company_name") or db.current_path().stem)
     cookie = csrf_cookie(request)
@@ -625,7 +647,8 @@ def _render_settings(request: Request, settings: dict, *, preview_number: str = 
                       has_password=bool(mailer.password(slug)), gmail_account=gmail_account,
                       gmail_local_error=gmail_local_error,
                       google_configured=gmail.configured(), preview_number=preview_number,
-                      number_format_error=number_format_error, due_days_error=due_days_error)
+                      number_format_error=number_format_error, due_days_error=due_days_error,
+                      update_checks=updates.enabled())
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -721,6 +744,26 @@ def settings_backup():
     return {"message": "Záloha bola odoslaná e-mailom"}
 
 
+@app.post("/nastavenia/aktualizacie")
+async def settings_update_checks(request: Request):
+    on = (await request.form()).get("enabled") == "1"
+    updates.set_enabled(on)
+    return redirect("/nastavenia", msg=f"Kontrola nových vydaní je {'zapnutá' if on else 'vypnutá'}")
+
+
+@app.post("/nastavenia/aktualizacie/skontrolovat")
+def settings_check_updates():
+    if version.CURRENT.is_dev:
+        raise HTTPException(409, "Vývojová kópia sa neaktualizuje.")
+    try:
+        tag = updates.check_now(date.today())
+    except (OSError, ValueError) as exc:
+        raise HTTPException(502, f"Nové vydanie sa nepodarilo zistiť. Skús to neskôr. ({exc})") from exc
+    if not tag:
+        return {"message": "Máš najnovšiu verziu."}
+    return {"message": f"Vyšla verzia {tag}. Ulož rozrobené zmeny a obnov stránku, hore uvidíš oznam."}
+
+
 _GMAIL_STATE_COOKIE = "fakturacia_gmail_state"
 _GMAIL_SETTINGS = "/nastavenia/gmail"
 
@@ -788,6 +831,40 @@ def gmail_disconnect(request: Request):
     response = redirect("/nastavenia", msg="Účet Google bol odpojený z aplikácie")
     response.delete_cookie(_GMAIL_STATE_COOKIE, path=_prefix() + _GMAIL_SETTINGS)
     return response
+
+
+# ---------------- updates ----------------
+
+@app.post("/aktualizacia", status_code=202)
+async def update_install(request: Request):
+    tag = (await request.form()).get("tag")
+    if not _can_install():
+        raise HTTPException(409, "Táto kópia sa nedá aktualizovať z aplikácie. Postup je v README.")
+    if not tag or tag != updates.available():
+        raise HTTPException(409, "Ponuka vydania sa medzitým zmenila. Obnov stránku.")
+    if updates.drafts_open():
+        raise HTTPException(409, "Máš rozpísanú faktúru alebo e-mail. Dokonči ich alebo zavri ich stránku.")
+    if mailer.sending():
+        raise HTTPException(409, "Práve sa odosiela e-mail. Skús to o chvíľu.")
+    app.state.install_update(tag)
+    return {"instance": updates.INSTANCE}
+
+
+@app.get("/aktualizacia/novinky", response_class=HTMLResponse)  # also under /p/<slug>, to keep the company
+def release_news(request: Request):
+    return render(request, "news.html", releases=updates.release_notes(),
+                  all_url=f"{updates.PROJECT_URL}/releases")
+
+
+@app.get("/aktualizacia/stav")
+def update_status():
+    return JSONResponse({"instance": updates.INSTANCE}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/aktualizacia/skryt")
+def update_hide_result():
+    updates.forget_result()
+    return RedirectResponse("/", status_code=303)
 
 
 # ---------------- companies (billing profiles) ----------------

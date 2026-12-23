@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Odoslať {{ inv.number }}{% endblock %}
+{% block update_notice %}{% endblock %}{# an update would discard the form #}
 {% block content %}
 <h1>Odoslať faktúru {{ inv.number }}</h1>
 {% if email_setup_error %}
@@ -12,7 +13,7 @@
 <div class="flash err">XML faktúry nie je platné ({{ check.errors|length }}× chyba) – príjemca ho nemusí vedieť spracovať.
   Podrobnosti sú na <a href="{{ P }}/faktury/{{ inv.id }}">detaile faktúry</a>.</div>
 {% endif %}
-<form method="post" class="card grid1">
+<form method="post" class="card grid1" data-draft="{{ 'open' if retry }}">
   {% include "_csrf.html" %}
   {% if retry %}<input type="hidden" name="retry" value="1"><input type="hidden" name="bcc" value="{{ bcc }}">
   {% if bcc %}<p class="muted">Skrytá kópia (Bcc): {{ bcc }}</p>{% endif %}{% endif %}
@@ -31,3 +32,4 @@
   </div>
 </form>
 {% endblock %}
+{% block scripts %}<script src="{{ static('draft.js') }}"></script>{% endblock %}
