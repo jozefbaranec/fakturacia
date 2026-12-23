@@ -3,10 +3,14 @@
 {% block content %}
 <div class="head-row">
   <h1>Nastavenia</h1>
-  <button type="submit" form="backup-form" class="btn" id="backup-now"
-    title="Pošle databázu a faktúry firmy na adresu odosielateľa">Zálohovať teraz</button>
+  <div class="head-actions">
+    <button type="submit" form="update-check-form" class="btn" id="update-check"
+      {% if app_copy.is_dev %}disabled title="Vývojová kópia nové vydania nekontroluje"{% else %}title="Zistí na GitHube, či vyšlo nové vydanie"{% endif %}>Skontrolovať aktualizácie</button>
+    <button type="submit" form="backup-form" class="btn" id="backup-now"
+      title="Pošle databázu a faktúry firmy na adresu odosielateľa">Zálohovať teraz</button>
+  </div>
 </div>
-<div role="status"><p id="backup-result" hidden></p></div>
+<div role="status"><p id="update-check-result" hidden></p><p id="backup-result" hidden></p></div>
 <form method="post" action="{{ P }}/nastavenia">
   {% include "_csrf.html" %}
   <h2>Moja firma (dodávateľ)</h2>
@@ -144,6 +148,23 @@
       Platí pre všetky faktúry firmy, aj už vystavené.</small>
   </div>
 </section>
+<h2 id="aktualizacie">Aktualizácie</h2>
+<section class="card logo-actions">
+  {% if app_copy.is_dev %}
+  <span class="muted">Vývojová kópia nové vydania nekontroluje.</span>
+  {% else %}
+  <form method="post" action="{{ P }}/nastavenia/aktualizacie">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="enabled" value="{{ '0' if update_checks else '1' }}">
+    <span>Denná kontrola nových vydaní je {{ 'zapnutá' if update_checks else 'vypnutá' }}.</span>
+    <button class="btn small">{{ 'Vypnúť' if update_checks else 'Zapnúť' }}</button>
+  </form>
+  <small class="muted">Platí pre všetky firmy. Číslo posledného vydania sa zisťuje na GitHube, údaje o firme ani faktúrach sa neposielajú.</small>
+  {% endif %}
+</section>
+<form id="update-check-form" method="post" action="{{ P }}/nastavenia/aktualizacie/skontrolovat">
+  {% include "_csrf.html" %}
+</form>
 <form id="backup-form" method="post" action="{{ P }}/nastavenia/zaloha">
   {% include "_csrf.html" %}
 </form>

@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import webbrowser
+from contextlib import contextmanager
 from pathlib import Path
 
 import uvicorn
@@ -67,6 +68,20 @@ def _log_to(path: Path) -> None:
     sys.stdout = sys.stderr = path.open(mode, encoding="utf-8", buffering=1)
 
 
+@contextmanager
+def _recorded(host: str, port: int):
+    """Lets scripts/update.py find out that a server uses the data."""
+    from . import db
+
+    marker = db.DATA_DIR / f"server-{port}.txt"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(f"{host} {port}", encoding="utf-8")
+    try:
+        yield
+    finally:
+        marker.unlink(missing_ok=True)
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m app", description="Fakturácia – lokálny server")
     ap.add_argument("--host", default="127.0.0.1")
@@ -107,17 +122,31 @@ def main(argv: list[str] | None = None) -> None:
         server = _auto_exit_server(app, options)
     else:
         server = uvicorn.Server(uvicorn.Config(app, **options))
-    try:
-        if args.window:
-            from . import window
+    release = ""
 
-            window.run(server, url)
-        else:
-            server.run()
-    except KeyboardInterrupt:
-        pass
+    def install(tag: str) -> None:
+        nonlocal release
+        release = tag
+        server.should_exit = True
+
+    app.state.install_update = install
+    with _recorded(shown_host, args.port):
+        try:
+            if args.window:
+                from . import window
+
+                window.run(server, url)
+            else:
+                server.run()
+        except KeyboardInterrupt:
+            release = ""
     if not server.started:
         sys.exit(3)
+    if release:
+        from . import updates
+
+        print(f"Aktualizujem na {release}.", flush=True)
+        updates.install_and_restart(release, sys.argv[1:] if argv is None else argv)
 
 
 def _auto_exit_server(app, options: dict) -> uvicorn.Server:

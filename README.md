@@ -18,6 +18,7 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
 - odoslanie e-mailom cez Gmail alebo vlastný SMTP
 - ručné zadávanie úhrad vrátane čiastočných, odpočet zálohy, prehľad neuhradených a po splatnosti
 - denné zálohy e-mailom
+- oznam o novom vydaní a aktualizácia so zálohou priamo z aplikácie
 
 ### Čo nevie
 
@@ -258,8 +259,36 @@ Príloha ZIP obsahuje databázu `<skratka>.sqlite`, PDF a UBL XML faktúr vygene
 
 ## Aktualizácia
 
-1. Zastav aplikáciu a urob ručnú zálohu.
-2. Stiahni novú verziu:
+Aplikácia raz za deň zistí na GitHube, či vyšlo nové vydanie, a zobrazí oznam s odkazom **Čo je nové**. Poznámky k vydaniam si uloží, preto ich otvoríš aj bez internetu, kedykoľvek klikom na číslo verzie v pätičke. Bez tvojho potvrdenia nič neinštaluje. Hneď ju spustíš cez **Nastavenia → Skontrolovať aktualizácie**. Vypneš ju nižšie v časti **Aktualizácie**, platí to pre všetky firmy.
+
+Klikni na **Aktualizovať** a stránku nechaj otvorenú. Aplikácia:
+
+1. ukončí server,
+2. uloží zálohu `data/` a `.env` do priečinka `zalohy/`,
+3. nainštaluje nové vydanie z oficiálneho repozitára, vyskúša ho a doplní pravidlá Peppol,
+4. spustí sa znova.
+
+Ak niečo zlyhá, vráti pôvodnú verziu aj dáta a zobrazí dôvod. Kým máš rozpísanú faktúru alebo e-mail, aktualizácia sa nespustí.
+
+Postup pre Windows zatiaľ nebol vyskúšaný v bežnej inštalácii.
+
+### Z terminálu
+
+Aplikáciu najprv ukonči. Na macOS a Linuxe:
+
+```bash
+scripts/update.sh
+```
+
+Na Windows:
+
+```powershell
+scripts\update.cmd
+```
+
+Skript urobí to isté ako tlačidlo, len aplikáciu nespustí. Ak chceš konkrétne vydanie, pridaj jeho číslo, napríklad `scripts/update.sh v1.2.0`. Skript nič nezmení, ak aplikácia beží alebo sú v jej priečinku upravené súbory.
+
+Vydanie v1.0.0 tento skript ešte nemá. Zastav aplikáciu, urob [ručnú zálohu](#ručná-záloha) a prepni sa na nové vydanie takto:
 
 ```bash
 git fetch --tags origin
@@ -269,19 +298,19 @@ git fetch --tags origin
 git checkout $(git describe --tags --abbrev=0 origin/main)
 ```
 
-3. Obnov pravidlá Peppol:
+Potom spusti `./install.sh`, na Windows `install.cmd`.
 
-```bash
-uv run --no-dev python scripts/update_rules.py --peppol
-```
+### Zálohy z aktualizácií
 
-4. Spusti aplikáciu ako zvyčajne. Knižnice sa doplnia samé.
+Každá aktualizácia vytvorí priečinok `zalohy/<dátum-čas>-v<pôvodná verzia>/`. Obsahuje faktúry, heslá a prístupy a **nie je šifrovaný**. Na macOS a Linuxe ho otvorí iba tvoj používateľ. Staré zálohy sa samy nemažú, nepotrebné zmaž ručne. Sú na tom istom disku, preto nenahrádzajú [zálohu inde](#zálohovanie-a-obnova).
+
+### Verzia a databáza
 
 Číslo verzie je v pätičke každej stránky. Štítok **DEV** v hlavičke znamená, že kópia nestojí na vydanej verzii, a skutočné faktúry v nej nevystavuj. Ak je pri verzii „neoverená kópia“, aplikácia to nevedela zistiť, napríklad preto, že bola stiahnutá ako ZIP bez gitu.
 
 Ak nová verzia mení databázu, zmena sa urobí pri prvom otvorení firmy. Pôvodný súbor sa predtým uloží vedľa neho ako `<súbor>.bak-<dátum-čas>`.
 
-**Návrat k staršej verzii:** zastav aplikáciu, vráť sa na staršie vydanie (napríklad `git checkout v1.0.0`) a obnov `data/` zo zálohy. Staršia verzia novšiu databázu neotvorí. Faktúry vystavené po aktualizácii v zálohe nebudú.
+**Návrat k staršej verzii:** zastav aplikáciu, vráť sa na staršie vydanie (napríklad `git checkout v1.0.0`) a priečinok `data/` nahraď priečinkom `data/` zo zálohy v `zalohy/`. Staršia verzia novšiu databázu neotvorí, preto na to nestačí `scripts/update.sh` so starším číslom. Faktúry vystavené po aktualizácii v zálohe nebudú.
 
 ## Bezpečnosť
 
@@ -293,7 +322,7 @@ Aplikácia **nemá prihlasovanie**. Kto sa dostane na jej adresu, vidí a môže
 
 Aplikácia prijíma adresy `localhost`, `127.0.0.1` a `[::1]`. Príkaz `python -m app --host …` pridá aj zadanú adresu. Pri spustení cez uvicorn alebo pri počúvaní na všetkých rozhraniach pridaj ďalšie adresy do `FAKTURACIA_ALLOWED_HOSTS`. Formuláre sú chránené tokenom a kontrolou pôvodu požiadavky, ani to však nenahrádza prihlasovanie.
 
-**Kam aplikácia posiela údaje:** pri vyhľadávaní firmy do Registra právnických osôb, VIES alebo Autoformu odošle hľadaný text. Faktúry a zálohy odchádzajú iba cez e-mailovú službu, ktorú nastavíš. Kontrola XML prebieha v počítači.
+**Kam aplikácia posiela údaje:** pri vyhľadávaní firmy do Registra právnických osôb, VIES alebo Autoformu odošle hľadaný text. Faktúry a zálohy odchádzajú iba cez e-mailovú službu, ktorú nastavíš. Pri dennej kontrole nových vydaní si aplikácia z GitHubu zistí číslo posledného vydania a stiahne poznámky k vydaniam. Neposiela pritom žiadne údaje o tebe, firme ani faktúrach, GitHub však ako každý server vidí tvoju IP adresu. Kontrolu môžeš vypnúť v **Nastaveniach**. Kontrola XML prebieha v počítači.
 
 Zraniteľnosť nahlás podľa [SECURITY.md](SECURITY.md).
 
@@ -317,6 +346,7 @@ Nastavujú sa v súbore `.env`, vzor je v [.env.example](.env.example). Všetky 
 - **„… je z novšej verzie aplikácie“**: databázu už otvorila novšia verzia. Aktualizuj aplikáciu alebo obnov staršiu zálohu.
 - **„Pravidlá Peppol nie sú nainštalované“**: spusti `uv run python scripts/update_rules.py --peppol` a aplikáciu reštartuj.
 - **V PDF chýba QR kód**: v **Nastaveniach** doplň platný IBAN.
+- **Aplikácia sa po aktualizácii neobnovila**: spusti ju znova. Podrobnosti sú v `data/fakturacia.log` alebo v termináli, záloha v `zalohy/`.
 - **„Nepovolená adresa aplikácie“**: otvor `http://127.0.0.1:8765` alebo adresu pridaj do `FAKTURACIA_ALLOWED_HOSTS`.
 
 ## Vývoj

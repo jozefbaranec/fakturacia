@@ -24,7 +24,7 @@
       result.textContent = response.ok ? data.message : (typeof data.detail === "string" ? data.detail : failed);
     } catch {
       result.className = "flash err";
-      result.textContent = "Nepodarilo sa získať výsledok odoslania.";
+      result.textContent = failed;
     } finally {
       button.disabled = false;
     }
@@ -35,6 +35,13 @@
     event.preventDefault();
     post(backupForm.action, new FormData(backupForm), document.querySelector("#backup-now"),
       document.querySelector("#backup-result"), "Odosielam zálohu…", "Zálohu sa nepodarilo odoslať.");
+  });
+
+  const checkForm = document.querySelector("#update-check-form");
+  checkForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    post(checkForm.action, new FormData(checkForm), document.querySelector("#update-check"),
+      document.querySelector("#update-check-result"), "Zisťujem nové vydanie…", "Nové vydanie sa nepodarilo zistiť.");
   });
 
   const openTest = document.querySelector("#test-email-open");

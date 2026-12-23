@@ -24,11 +24,33 @@
   {% endif %}
 </header>
 <main>
+  {% if update_result %}
+  <div class="flash {{ 'ok' if update_result.ok else 'err' }} update">
+    <span>{% if update_result.ok %}Aplikácia je aktualizovaná na {{ update_result.tag }}. <a href="{{ P }}/aktualizacia/novinky">Čo je nové</a>
+      {% if update_result.backup %}Záloha z pôvodnej verzie je v priečinku {{ update_result.backup }}.{% endif %} {{ update_result.warning }}
+      {% else %}Aktualizácia na {{ update_result.tag }} zlyhala. {{ update_result.error }}{% endif %}</span>
+    <form method="post" action="/aktualizacia/skryt" class="inline">{% include "_csrf.html" %}<button class="btn small">Skryť</button></form>
+  </div>
+  {% endif %}
+  {% block update_notice %}{% if update_tag %}
+  <div class="flash warn update" id="update">
+    <span role="status">Vyšla verzia {{ update_tag }}. <a href="{{ P }}/aktualizacia/novinky">Čo je nové</a></span>
+    {% if update_installable %}
+    <form method="post" action="/aktualizacia" class="inline">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="tag" value="{{ update_tag }}">
+      <button class="btn small">Aktualizovať</button></form>
+    {% else %}
+    <a href="https://github.com/jozefbaranec/fakturacia#aktualizácia" target="_blank" rel="noopener noreferrer">Ako aktualizovať</a>
+    {% endif %}
+  </div>
+  {% if update_installable %}<script src="{{ static('update.js') }}" defer></script>{% endif %}
+  {% endif %}{% endblock %}
   {% if msg %}<div class="flash ok">{{ msg }}</div>{% endif %}
   {% if err %}<div class="flash err">{{ err }}</div>{% endif %}
   {% block content %}{% endblock %}
 </main>
-<footer class="version">Verzia {{ app_copy.label }}</footer>
+<footer class="version"><a href="{{ P }}/aktualizacia/novinky" title="Čo je nové">Verzia {{ app_copy.label }}</a></footer>
 {% block scripts %}{% endblock %}
 {% if auto_exit %}<script src="{{ static('presence.js') }}"></script>{% endif %}
 </body>

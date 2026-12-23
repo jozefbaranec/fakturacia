@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Čo je nové{% endblock %}
+{% block content %}
+<h1>Čo je nové</h1>
+{% for release in releases %}
+<section class="card notes">
+  <h2>Verzia {{ release.tag }}
+    {% if release.newer %}<small>zatiaľ nenainštalovaná</small>{% elif release.current %}<small>táto verzia</small>{% endif %}</h2>
+  <p class="muted">{{ release.date|d }}</p>
+  {{ release.html|safe }}{# cleaned in app/notes.py #}
+</section>
+{% else %}
+<p class="empty">Poznámky k vydaniam sa ešte nestiahli. Stiahnu sa pri kontrole nových vydaní.</p>
+{% endfor %}
+<p><a href="{{ all_url }}" target="_blank" rel="noopener noreferrer">Všetky vydania na GitHube</a></p>
+{% endblock %}
