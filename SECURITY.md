@@ -4,7 +4,7 @@
 
 Zraniteľnosť nahlás súkromne cez GitHub: karta **Security** → **Report a vulnerability**. Neotváraj verejné issue.
 
-Opíš postup, dopad a verziu (commit). Neprikladaj skutočné faktúry, databázy ani prihlasovacie údaje.
+Opíš postup, dopad a verziu z pätičky aplikácie. Neprikladaj skutočné faktúry, databázy ani prihlasovacie údaje.
 
 Projekt udržiavam vo voľnom čase, preto neviem zaručiť termín odpovede. Opravy vychádzajú iba pre aktuálnu vetvu `main`.
 

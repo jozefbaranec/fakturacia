@@ -24,6 +24,8 @@ h2 { font-size: 15px; margin: 28px 0 10px; color: var(--muted); font-weight: 600
 .top nav { display: flex; gap: 4px; flex: 1; }
 .top nav a { color: var(--muted); padding: 6px 12px; border-radius: 8px; }
 .top nav a.on, .top nav a:hover { color: var(--ink); background: var(--bg); text-decoration: none; }
+.dev-badge { background: #b3261e; color: #fff; padding: 4px 12px; border-radius: 6px; font-size: 14px; letter-spacing: 1px; }
+.version { padding: 0 28px 20px; text-align: center; color: var(--muted); font-size: 12px; }
 main { max-width: 1180px; margin: 0 auto; padding: 24px 28px 60px; }
 
 .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 8px;
