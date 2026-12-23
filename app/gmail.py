@@ -37,7 +37,7 @@ TOKEN_ERRORS = {
     "invalid_client": "Google odmietol klienta OAuth (invalid_client). Over, že Client ID a celý Client secret patria tomu istému aktívnemu klientovi typu Desktop app.",
     "unauthorized_client": "Google nepovolil tomuto klientovi výmenu kódu (unauthorized_client). Over typ Desktop app v Google Cloud.",
     "invalid_grant": "Google odmietol autorizačný kód (invalid_grant). Spusti nové pripojenie účtu z nastavení e-mailu.",
-    "redirect_uri_mismatch": "Google odmietol adresu návratu (redirect_uri_mismatch). Použi klienta typu Desktop app a otvor Fakturáciu cez http://127.0.0.1:8765.",
+    "redirect_uri_mismatch": "Google odmietol adresu návratu (redirect_uri_mismatch). Použi klienta typu Desktop app. Odmietnutá adresa: {redirect_uri}",
 }
 
 
@@ -155,7 +155,8 @@ def _exchange_code(flow: Flow, code: str) -> Credentials:
     try:
         flow.fetch_token(code=code, include_client_id=True, timeout=TIMEOUT)
     except OAuth2Error as exc:
-        raise GmailError(TOKEN_ERRORS.get(exc.error, "Google odmietol výmenu autorizačného kódu za prístup ku Gmailu.")) from exc
+        reason = TOKEN_ERRORS.get(exc.error, "Google odmietol výmenu autorizačného kódu za prístup ku Gmailu.")
+        raise GmailError(reason.format(redirect_uri=flow.redirect_uri)) from exc
     except RequestException as exc:
         raise GmailError("Pri výmene autorizačného kódu sa nepodarilo spojiť s Googlom.") from exc
     except Warning as exc:

@@ -1161,13 +1161,14 @@ def test_invoice_email_via_gmail_and_custom_smtp(data_dir, monkeypatch, google_s
 
 @pytest.mark.parametrize(("token_response", "expected"), [
     ({"error": "invalid_client", "error_description": "sensitive detail"}, "invalid_client"),
+    ({"error": "redirect_uri_mismatch"}, "http://127.0.0.1:9000/p/test/"),
     ({"access_token": "access", "refresh_token": "refresh", "token_type": "Bearer", "expires_in": 3600,
       "scope": f"openid {gmail.EMAIL_SCOPE}"}, "Google neudelil potrebné oprávnenia"),
 ])
 def test_gmail_rejected_authorization_reports_reason(data_dir, monkeypatch, token_response, expected):
     monkeypatch.setenv("FAKTURACIA_GOOGLE_CLIENT_ID", "test.apps.googleusercontent.com")
     monkeypatch.setenv("FAKTURACIA_GOOGLE_CLIENT_SECRET", "client-secret")
-    callback = "http://127.0.0.1:8765/p/test/nastavenia/gmail/callback"
+    callback = "http://127.0.0.1:9000/p/test/nastavenia/gmail/callback"
     _, state = gmail.start_authorization("test", callback)
 
     def google_response(_session, request, **_kwargs):
@@ -1195,7 +1196,8 @@ def test_gmail_client_settings_come_from_env(data_dir, monkeypatch):
     url = P + "/nastavenia"
     origin = "http://127.0.0.1:8765"
     client = FormClient(app, base_url=origin, client=("127.0.0.1", 50000), headers={"Origin": origin})
-    remote = FormClient(app, base_url=origin, client=("192.0.2.1", 50000), headers={"Origin": origin})
+    remote_origin = "http://localhost:9000"
+    remote = FormClient(app, base_url=remote_origin, client=("192.0.2.1", 50000), headers={"Origin": remote_origin})
     fields = {"email_provider": "gmail", "google_client_id": "ignored.apps.googleusercontent.com",
               "google_client_secret": "private-test-secret"}
     saved = client.post(url, data=fields)
@@ -1222,7 +1224,7 @@ def test_gmail_client_settings_come_from_env(data_dir, monkeypatch):
     assert "env.apps.googleusercontent.com" not in page
     assert "env-test-secret" not in page
     assert not html.fromstring(remote.get(url).text).xpath(f"//button[@formaction='{P}{connect}']")
-    assert "lokálnu adresu" in remote.post(P + connect).text
+    assert "lokálnu adresu aplikácie http://127.0.0.1:9000." in remote.post(P + connect).text
 
     for prefix in (P, "/p/ina"):
         authorize = client.post(prefix + connect, follow_redirects=False)

@@ -771,7 +771,8 @@ _GMAIL_SETTINGS = "/nastavenia/gmail"
 def _gmail_origin(request: Request) -> str:
     if (request.url.scheme != "http" or request.url.hostname not in ("127.0.0.1", "::1", "localhost")
             or not request.client or request.client.host not in ("127.0.0.1", "::1")):
-        raise gmail.GmailError("Nastavenia Gmailu otvor cez lokálnu adresu aplikácie, napríklad http://127.0.0.1:8765.")
+        port = request.scope["server"][1]  # where the server listens, a proxy may use another one
+        raise gmail.GmailError(f"Nastavenia Gmailu otvor cez lokálnu adresu aplikácie http://127.0.0.1:{port}.")
     return request.state.origin
 
 

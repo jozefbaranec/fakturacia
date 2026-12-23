@@ -58,6 +58,8 @@ git checkout $(git describe --tags --abbrev=0 origin/main)
 
 Skript doplní `uv` a Pango, stiahne pravidlá Peppol na kontrolu XML a vytvorí ikonu aplikácie. Na Linuxe si pri inštalácii Pango vypýta heslo správcu. Spustiť ho môžeš aj opakovane.
 
+Na začiatku sa opýta na port, na ktorom má aplikácia bežať. Stlač **Enter** a ostane 8765. Iné číslo zadaj, iba ak tento port používa iný program.
+
 Na macOS sa nakoniec otvorí Finder s označenou aplikáciou. Ak ju chceš v Docku, potiahni ju tam.
 
 **Windows:** nainštaluj Git a Pango podľa [ručného postupu](#1-systémové-knižnice-a-uv), v PowerShelli stiahni aplikáciu rovnakými príkazmi `git clone`, `cd` a `git checkout` a dvakrát klikni na `install.cmd` alebo spusti:
@@ -69,6 +71,22 @@ Na macOS sa nakoniec otvorí Finder s označenou aplikáciou. Ak ju chceš v Doc
 Skript `install.ps1` nespúšťaj priamo, Windows to predvolene blokuje.
 
 Na Windows 11 s procesorom ARM, napríklad v Parallels, skript použije Python pre x64, ktorý beží cez emuláciu. Aplikáciu naklonuj na disk Windows, nie do zdieľaného priečinka.
+
+### Zmena portu
+
+Ukonči aplikáciu, spusti inštaláciu znova a na otázku zadaj číslo portu od 1 do 65535. Čísla do 1023 bývajú vyhradené pre systém. Port môžeš zadať aj priamo v príkaze, vtedy sa inštalácia neopýta. Na macOS a Linuxe:
+
+```bash
+./install.sh --port 9000
+```
+
+Na Windows v PowerShelli:
+
+```powershell
+.\install.cmd --port 9000
+```
+
+Ikona potom spúšťa aplikáciu na `http://127.0.0.1:9000`. Ďalšia inštalácia tento port ponúkne ako predvolený.
 
 ### Odinštalovanie
 
@@ -165,6 +183,8 @@ Aby si nemusel používať terminál, vytvor si ikonu:
 ```bash
 uv run --no-dev python scripts/install_launcher.py
 ```
+
+Iný port zvolíš pridaním `--port 9000`.
 
 | Systém | Kde ju nájdeš |
 |---|---|
@@ -342,12 +362,12 @@ Nastavujú sa v súbore `.env`, vzor je v [.env.example](.env.example). Všetky 
 ## Riešenie problémov
 
 - **`cannot load library 'libpango…'`**: chýba Pango alebo ho Python nenašiel. Zopakuj prvý krok inštalácie. Na macOS potom skús `export DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib:$DYLD_FALLBACK_LIBRARY_PATH`, na Windowse skontroluj `WEASYPRINT_DLL_DIRECTORIES`.
-- **„Na http://127.0.0.1:8765 už niečo beží“**: aplikácia už beží v inom okne alebo port používa iný program. Skús `uv run python -m app --port 9000`.
+- **„Na http://127.0.0.1:8765 už niečo beží“**: aplikácia už beží v inom okne alebo port používa iný program. Pri spúšťaní ikonou sa v tom prípade otvorí cudzia stránka alebo chyba. [Zmeň port](#zmena-portu), pri spúšťaní z terminálu použi `uv run --no-dev python -m app --port 9000`.
 - **„… je z novšej verzie aplikácie“**: databázu už otvorila novšia verzia. Aktualizuj aplikáciu alebo obnov staršiu zálohu.
 - **„Pravidlá Peppol nie sú nainštalované“**: spusti `uv run python scripts/update_rules.py --peppol` a aplikáciu reštartuj.
 - **V PDF chýba QR kód**: v **Nastaveniach** doplň platný IBAN.
 - **Aplikácia sa po aktualizácii neobnovila**: spusti ju znova. Podrobnosti sú v `data/fakturacia.log` alebo v termináli, záloha v `zalohy/`.
-- **„Nepovolená adresa aplikácie“**: otvor `http://127.0.0.1:8765` alebo adresu pridaj do `FAKTURACIA_ALLOWED_HOSTS`.
+- **„Nepovolená adresa aplikácie“**: otvor `http://127.0.0.1:8765` (alebo s portom, ktorý si zvolil) alebo adresu pridaj do `FAKTURACIA_ALLOWED_HOSTS`.
 
 ## Vývoj
 
@@ -357,7 +377,7 @@ Testy potrebujú stiahnuté [pravidlá Peppol](#2-aplikácia), bez nich niektor�
 uv run python -m pytest
 ```
 
-Bežná inštalácia používa port 8765, vývoj 8766 a ukážkové dáta 8767.
+Bežná inštalácia používa predvolene port 8765, vývoj 8766 a ukážkové dáta 8767.
 
 Ako prispieť, je v [CONTRIBUTING.md](CONTRIBUTING.md). Chyby a plánované úpravy sú v [GitHub issues](https://github.com/jozefbaranec/fakturacia/issues).
 
