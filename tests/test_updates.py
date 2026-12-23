@@ -135,7 +135,10 @@ def test_settings_switch_the_check_off_and_run_it_now(github):
     assert "Vyšla verzia v1.2.0" in client.post(f"{page}/aktualizacie/skontrolovat").json()["message"]
     assert "Vyšla verzia v1.2.0" in client.get(page).text
     github.answer = "v1.1.0"
-    assert "Máš najnovšiu verziu" in client.post(f"{page}/aktualizacie/skontrolovat").json()["message"]
+    answer = client.post(f"{page}/aktualizacie/skontrolovat").json()
+    assert "Máš najnovšiu verziu" in answer["message"]
+    assert answer["link"] == {"url": "/p/firma/aktualizacia/novinky", "text": "Čo je nové"}
+    assert "<h1>Čo je nové</h1>" in client.get(answer["link"]["url"]).text
     github.answer = OSError("bez siete")
     response = client.post(f"{page}/aktualizacie/skontrolovat")
     assert (response.status_code, "nepodarilo zistiť" in response.json()["detail"]) == (502, True)

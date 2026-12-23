@@ -760,7 +760,8 @@ def settings_check_updates():
     except (OSError, ValueError) as exc:
         raise HTTPException(502, f"Nové vydanie sa nepodarilo zistiť. Skús to neskôr. ({exc})") from exc
     if not tag:
-        return {"message": "Máš najnovšiu verziu."}
+        return {"message": "Máš najnovšiu verziu.",
+                "link": {"url": _prefix() + "/aktualizacia/novinky", "text": "Čo je nové"}}
     return {"message": f"Vyšla verzia {tag}. Ulož rozrobené zmeny a obnov stránku, hore uvidíš oznam."}
 
 
