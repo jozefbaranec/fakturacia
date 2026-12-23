@@ -17,7 +17,7 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
 - XML **UBL 2.1 / EN 16931 / Peppol BIS Billing 3.0** a jeho kontrola priamo v počítači
 - odoslanie e-mailom cez Gmail alebo vlastný SMTP
 - ručné zadávanie úhrad vrátane čiastočných, odpočet zálohy, prehľad neuhradených a po splatnosti
-- načítanie prijatých platieb z Tatra banky a Fio banky a ich priradenie k faktúram po potvrdení
+- načítanie prijatých platieb z Tatra banky, Fio banky alebo zo súboru s výpisom (XML camt.053) a ich priradenie k faktúram po potvrdení
 - denné zálohy e-mailom
 - oznam o novom vydaní a aktualizácia so zálohou priamo z aplikácie
 
@@ -226,7 +226,7 @@ Prístup ku Gmailu vrátane hesla aplikácie sa ukladá nešifrovane a samostatn
 
 ## Platby z banky
 
-Aplikácia vie načítať prijaté platby a navrhnúť k nim faktúru. Zatiaľ podporuje Tatra banku a Fio banku. Úhradu zapíše až po tvojom potvrdení a do banky nič nezadáva, pýta si iba čítanie účtov.
+Aplikácia vie načítať prijaté platby a navrhnúť k nim faktúru. Pripojiť sa dá Tatra banka a Fio banka, pri ostatných môžeš [nahrať výpis zo súboru](#výpis-zo-súboru). Úhradu zapíše až po tvojom potvrdení a do banky nič nezadáva, pýta si iba čítanie účtov.
 
 ### Pripojenie Tatra banky
 
@@ -262,9 +262,18 @@ Banka dovoľuje jedno načítanie za 30 sekúnd, preto po pripojení chvíľu po
 
 Banka nemá testovacie prostredie. Konektor je napísaný podľa jej manuálu a so skutočným účtom ešte vyskúšaný nebol.
 
+### Výpis zo súboru
+
+Bez pripojenia banky stačí výpis vo formáte **XML camt.053** (banky ho volajú aj SEPA XML), ktorý si stiahneš z internet bankingu. Na stránke **Banka** rozbaľ **Nahrať výpis zo súboru**, nájdeš tam aj návod, kde ho v ktorej banke hľadať. Aplikácia najprv ukáže účet, obdobie a počet nových platieb a uloží ich až po potvrdení. Ak IBAN výpisu nie je v nastaveniach firmy, upozorní ťa.
+
+- Výpisy sa môžu prekrývať a kombinovať s pripojením banky, platba sa nezdvojí. Porovnáva sa dátum, suma, mena, variabilný symbol a účet platiteľa, preto výpis sťahuj za celé dni.
+- Súbor môže mať najviac 10 MB. PDF, CSV ani ZIP aplikácia nečíta. Súbor sa neukladá, zostanú z neho iba prijaté platby.
+
+Čítanie je napísané podľa [štandardu Slovenskej bankovej asociácie](https://www.sbaonline.sk/wp-content/uploads/2021/07/xml-statement-sk-2_6.docx) a vyskúšané so skutočným výpisom z Tatra banky. S výpismi iných bánk ešte vyskúšané nebolo.
+
 ### Priradenie k faktúram
 
-Na stránke **Banka** klikni na **Načítať z banky**. Opakované načítanie platby nezdvojí. Faktúra sa hľadá podľa meny a variabilného symbolu, potom podľa symbolu v správe a nakoniec podľa rovnakého zostatku.
+Na stránke **Banka** klikni na **Načítať z banky** alebo nahraj výpis. Opakované načítanie platby nezdvojí. Faktúra sa hľadá podľa meny a variabilného symbolu, potom podľa symbolu v správe a nakoniec podľa rovnakého zostatku.
 
 - Ak je faktúra jednoznačná, stačí **Potvrdiť**. Inak ju vyber v detaile platby.
 - Nižšia platba sa zapíše ako čiastočná úhrada. Preplatok ostane na platbe a môžeš ho priradiť k ďalšej faktúre alebo odložiť.

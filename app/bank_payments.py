@@ -6,14 +6,17 @@ several invoices; what is left stays open until it is assigned or put aside."""
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
+from uuid import uuid4
 
 from . import db, invoices
 from .banks import Movement
 from .calc import dec, money, parse_amount
 from .invoices import InvoiceView, Payment
 
+FILE = "file"  # connector of payments from an uploaded statement, see app/statement.py
 STATES = {"open": "Na priradenie", "done": "Priradené", "ignored": "Odložené", "": "Všetky"}
 
 
@@ -60,20 +63,74 @@ class BankPayment:
 
 def store(connector: str, account: str, movements: list[Movement]) -> int:
     """Save incoming payments not stored yet; returns their count."""
-    added = 0
     with db.tx() as c:
-        for m in movements:
-            amount = money(m.amount)
-            if amount <= 0:
-                continue
-            added += c.execute(
+        c.execute("BEGIN IMMEDIATE")
+        new = _new(c, connector, account, movements)
+        for m in new:
+            c.execute(
                 "INSERT INTO bank_transactions (connector, account, bank_id, booked_on, amount, currency, "
-                "counterparty_name, counterparty_iban, variable_symbol, message) VALUES (?,?,?,?,?,?,?,?,?,?) "
-                "ON CONFLICT (connector, account, bank_id) DO NOTHING",
-                (connector, account, m.bank_id, m.booked_on.isoformat(), str(amount), m.currency,
-                 m.counterparty_name, m.counterparty_iban, m.variable_symbol, m.message),
-            ).rowcount
-    return added
+                "counterparty_name, counterparty_iban, variable_symbol, message) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (connector, account, uuid4().hex if connector == FILE else m.bank_id, m.booked_on.isoformat(),
+                 str(money(m.amount)), m.currency, m.counterparty_name, m.counterparty_iban, m.variable_symbol,
+                 m.message))
+    return len(new)
+
+
+def count_new(connector: str, account: str, movements: list[Movement]) -> int:
+    """How many payments store() would add."""
+    with db.tx() as c:
+        return len(_new(c, connector, account, movements))
+
+
+def _new(c, connector: str, account: str, movements: list[Movement]) -> list[Movement]:
+    """Incoming payments not stored yet. A bank connection knows its own ones by their identifier.
+    A statement file has no reliable one, and the same payment has another one in each of them, so
+    payments of a file are compared by content. Every stored one stands for a single payment, so
+    two equal payments of a day stay two; that works because both sources cover whole days."""
+    incoming = [m for m in movements if money(m.amount) > 0]
+    if not incoming:
+        return []
+    days = [m.booked_on.isoformat() for m in incoming]
+    rows = c.execute("SELECT * FROM bank_transactions WHERE account = ? AND booked_on BETWEEN ? AND ? ORDER BY id",
+                     (account, min(days), max(days))).fetchall()
+    if connector != FILE:
+        known = {r["bank_id"] for r in c.execute(
+            "SELECT bank_id FROM bank_transactions WHERE connector = ? AND account = ?", (connector, account))}
+        unknown = []
+        for m in incoming:
+            if m.bank_id not in known:
+                known.add(m.bank_id)
+                unknown.append(m)
+        incoming, rows = unknown, [r for r in rows if r["connector"] == FILE]
+    stored = defaultdict(list)
+    for r in rows:
+        stored[r["booked_on"], dec(r["amount"]), r["currency"], r["variable_symbol"].lstrip("0")].append(
+            _account_number(r["counterparty_iban"]))
+
+    def unmatched(rest: list[Movement], same) -> list[Movement]:
+        left = []
+        for m in rest:
+            payers = stored[m.booked_on.isoformat(), money(m.amount), m.currency, m.variable_symbol.lstrip("0")]
+            payer = _account_number(m.counterparty_iban)
+            found = next((i for i, other in enumerate(payers) if same(payer, other)), None)
+            if found is None:
+                left.append(m)
+            else:
+                del payers[found]
+        return left
+
+    # first by the same payer, then the ones whose payer one of the sources does not tell
+    return unmatched(unmatched(incoming, lambda a, b: a == b), lambda a, b: not a or not b)
+
+
+def _account_number(text: str) -> str:
+    """One form of a Slovak or Czech IBAN and the domestic number Fio banka gives, e.g. 19-2000145399/0800."""
+    text = text.replace(" ", "").upper()
+    if iban := re.fullmatch(r"(?:SK|CZ)\d\d(\d{4})(\d{6})(\d{10})", text):
+        return "/".join((iban[1], iban[2], iban[3]))
+    if domestic := re.fullmatch(r"(?:(\d{1,6})-)?(\d{1,10})/(\d{4})", text):
+        return "/".join((domestic[3], (domestic[1] or "").zfill(6), domestic[2].zfill(10)))
+    return text
 
 
 def _load(c, transaction_id: int | None = None) -> list[BankPayment]:

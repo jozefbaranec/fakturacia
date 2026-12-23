@@ -18,8 +18,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette._utils import get_route_path
 from starlette.websockets import WebSocket
 
-from . import (backups, bank_payments, banks, db, gmail, invoices, logo, mailer, pdf, profiles, registry, ubl, updates, validate, vat,
-                version, vies)
+from . import (backups, bank_payments, banks, db, gmail, invoices, logo, mailer, pdf, profiles, registry, statement, ubl,
+               updates, validate, vat, version, vies)
 from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
 from .invoices import PARTNER_FIELDS
 from .autoexit import SOCKET_PATH
@@ -567,7 +567,7 @@ def bank_list(request: Request, stav: str = "open"):
 
 
 def _bank_labels() -> dict[str, str]:
-    return {c.id: c.label for c in banks.connectors().values()}
+    return {c.id: c.label for c in banks.connectors().values()} | {bank_payments.FILE: "Nahratý výpis"}
 
 
 @app.post("/banka/nacitat")
@@ -589,7 +589,43 @@ async def bank_sync(request: Request):
             errors.append(str(exc))
     if errors:
         return redirect("/banka", err=" ".join(errors))
-    return redirect("/banka", msg=f"Nové platby: {added}" if added else "Žiadne nové platby")
+    return redirect("/banka", msg=_new_payments(added))
+
+
+@app.post("/banka/vypis")
+async def bank_statement_upload(request: Request):
+    file = (await request.form()).get("file")
+    if not file or isinstance(file, str) or not file.filename:
+        return redirect("/banka", err="Vyber súbor s výpisom.")
+    data = await file.read(statement.MAX_BYTES + 1)
+    try:
+        token = await run_in_threadpool(statement.upload, db.current_path().stem, data)
+    except statement.StatementError as exc:
+        return redirect("/banka", err=str(exc))
+    return redirect(f"/banka/vypis/{token}")
+
+
+@app.get("/banka/vypis/{token}", response_class=HTMLResponse)
+def bank_statement_preview(request: Request, token: str):
+    try:
+        accounts = statement.preview(db.current_path().stem, token)
+    except statement.StatementError as exc:
+        return redirect("/banka", err=str(exc))
+    return render(request, "bank_statement.html", accounts=accounts, token=token, new=sum(a.new for a in accounts),
+                  company_iban=db.get_settings()["iban"])
+
+
+@app.post("/banka/vypis/{token}")
+def bank_statement_save(token: str):
+    try:
+        added = statement.save(db.current_path().stem, token)
+    except statement.StatementError as exc:
+        return redirect("/banka", err=str(exc))
+    return redirect("/banka", msg=_new_payments(added))
+
+
+def _new_payments(added: int) -> str:
+    return f"Nové platby: {added}" if added else "Žiadne nové platby"
 
 
 def _bank_payment(transaction_id: int) -> bank_payments.BankPayment:
