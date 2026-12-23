@@ -4,14 +4,14 @@
     {
       "name": "fakturacia",
       "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8765", "--reload"],
-      "port": 8765
+      "runtimeArgs": ["run", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8766", "--reload"],
+      "port": 8766
     },
     {
       "name": "fakturacia-demo",
       "runtimeExecutable": "env",
-      "runtimeArgs": ["FAKTURACIA_DATA=data-demo", "uv", "run", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8766"],
-      "port": 8766
+      "runtimeArgs": ["FAKTURACIA_DATA=data-demo", "uv", "run", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8767"],
+      "port": 8767
     }
   ]
 }

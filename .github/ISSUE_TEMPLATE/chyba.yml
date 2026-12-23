@@ -22,8 +22,16 @@ body:
   - type: input
     id: system
     attributes:
-      label: Operačný systém a verzia aplikácie
-      placeholder: macOS 15, commit abc1234
+      label: Operačný systém
+      placeholder: macOS 15
+    validations:
+      required: true
+  - type: input
+    id: verzia
+    attributes:
+      label: Verzia aplikácie
+      description: Je v pätičke každej stránky. Ak ju nevidíš, napíš výstup príkazu `git describe --tags --always`.
+      placeholder: 1.1.0
     validations:
       required: true
   - type: checkboxes

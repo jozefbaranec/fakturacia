@@ -8,6 +8,7 @@
 </head>
 <body>
 <header class="top">
+  {% if app_copy.is_dev %}<strong class="dev-badge" title="Vývojová kópia. Skutočné faktúry vystavuj vo vydanej verzii.">DEV</strong>{% endif %}
   {% if P %}
   <a class="brand" href="{{ P }}/faktury">Fakturácia</a>
   <a class="company" href="/firmy" title="Prepnúť firmu">{{ company }} <span class="muted">▾</span></a>
@@ -27,6 +28,7 @@
   {% if err %}<div class="flash err">{{ err }}</div>{% endif %}
   {% block content %}{% endblock %}
 </main>
+<footer class="version">Verzia {{ app_copy.label }}</footer>
 {% block scripts %}{% endblock %}
 {% if auto_exit %}<script src="{{ static('presence.js') }}"></script>{% endif %}
 </body>

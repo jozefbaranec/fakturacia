@@ -45,6 +45,12 @@ git clone https://github.com/jozefbaranec/fakturacia.git
 cd fakturacia
 ```
 
+Prepni sa na posledné vydanie:
+
+```bash
+git checkout $(git describe --tags --abbrev=0 origin/main)
+```
+
 ```bash
 ./install.sh
 ```
@@ -53,7 +59,7 @@ Skript doplní `uv` a Pango, stiahne pravidlá Peppol na kontrolu XML a vytvorí
 
 Na macOS sa nakoniec otvorí Finder s označenou aplikáciou. Ak ju chceš v Docku, potiahni ju tam.
 
-**Windows:** nainštaluj Git a Pango podľa [ručného postupu](#1-systémové-knižnice-a-uv), stiahni aplikáciu rovnakými príkazmi `git clone` a `cd` a dvakrát klikni na `install.cmd` alebo spusti:
+**Windows:** nainštaluj Git a Pango podľa [ručného postupu](#1-systémové-knižnice-a-uv), v PowerShelli stiahni aplikáciu rovnakými príkazmi `git clone`, `cd` a `git checkout` a dvakrát klikni na `install.cmd` alebo spusti:
 
 ```powershell
 .\install.cmd
@@ -127,6 +133,12 @@ git clone https://github.com/jozefbaranec/fakturacia.git
 
 ```bash
 cd fakturacia
+```
+
+Prepni sa na posledné vydanie:
+
+```bash
+git checkout $(git describe --tags --abbrev=0 origin/main)
 ```
 
 Stiahni pravidlá Peppol na kontrolu XML. Stačí to raz. S aplikáciou sa nešíria, lebo na to nemajú otvorenú licenciu. Bez nich faktúry vystavíš tiež, ale kontrola XML nebude úplná.
@@ -250,7 +262,11 @@ Príloha ZIP obsahuje databázu `<skratka>.sqlite`, PDF a UBL XML faktúr vygene
 2. Stiahni novú verziu:
 
 ```bash
-git pull
+git fetch --tags origin
+```
+
+```bash
+git checkout $(git describe --tags --abbrev=0 origin/main)
 ```
 
 3. Obnov pravidlá Peppol:
@@ -261,9 +277,11 @@ uv run --no-dev python scripts/update_rules.py --peppol
 
 4. Spusti aplikáciu ako zvyčajne. Knižnice sa doplnia samé.
 
+Číslo verzie je v pätičke každej stránky. Štítok **DEV** v hlavičke znamená, že kópia nestojí na vydanej verzii, a skutočné faktúry v nej nevystavuj. Ak je pri verzii „neoverená kópia“, aplikácia to nevedela zistiť, napríklad preto, že bola stiahnutá ako ZIP bez gitu.
+
 Ak nová verzia mení databázu, zmena sa urobí pri prvom otvorení firmy. Pôvodný súbor sa predtým uloží vedľa neho ako `<súbor>.bak-<dátum-čas>`.
 
-**Návrat k staršej verzii:** zastav aplikáciu, vráť sa na starší commit (`git checkout <commit>`) a obnov `data/` zo zálohy. Staršia verzia novšiu databázu neotvorí. Faktúry vystavené po aktualizácii v zálohe nebudú.
+**Návrat k staršej verzii:** zastav aplikáciu, vráť sa na staršie vydanie (napríklad `git checkout v1.0.0`) a obnov `data/` zo zálohy. Staršia verzia novšiu databázu neotvorí. Faktúry vystavené po aktualizácii v zálohe nebudú.
 
 ## Bezpečnosť
 
@@ -308,6 +326,8 @@ Testy potrebujú stiahnuté [pravidlá Peppol](#2-aplikácia), bez nich niektor�
 ```bash
 uv run python -m pytest
 ```
+
+Bežná inštalácia používa port 8765, vývoj 8766 a ukážkové dáta 8767.
 
 Ako prispieť, je v [CONTRIBUTING.md](CONTRIBUTING.md). Chyby a plánované úpravy sú v [GitHub issues](https://github.com/jozefbaranec/fakturacia/issues).
 

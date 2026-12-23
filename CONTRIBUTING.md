@@ -19,8 +19,10 @@ Napíš, čo si robil, čo si čakal a čo sa stalo. Pomôže aj operačný syst
 3. Na skúšanie použi samostatný priečinok s dátami, nie svoje faktúry:
 
    ```bash
-   FAKTURACIA_DATA=data-demo uv run python -m app --port 8766
+   FAKTURACIA_DATA=data-demo uv run python -m app --port 8767
    ```
+
+   Port 8765 patrí bežnej inštalácii. Na vývoj je 8766 a na ukážkové dáta 8767, rovnako ako v `.claude/launch.json`. Kópia mimo vydanej verzie má v hlavičke štítok **DEV**.
 
 4. K oprave pridaj test, ktorý bez nej zlyhá.
 5. Pred odoslaním spusti všetky testy:
@@ -34,3 +36,7 @@ Napíš, čo si robil, čo si čakal a čo sa stalo. Pomôže aj operačný syst
 Zmena štruktúry databázy potrebuje novú migráciu na konci zoznamu `MIGRATIONS` v `app/db.py`. Existujúce migrácie nemeň, používatelia ich už majú spustené.
 
 Odoslaním príspevku súhlasíš, že bude zverejnený pod licenciou [MIT](LICENSE).
+
+## Nové vydanie
+
+Verzia v `pyproject.toml` je číslo najbližšieho vydania a štítok v gite je `v` + to isté číslo, napríklad `v1.1.0`. Ak sa nezhodujú, aj vydaná kópia sa označí ako **DEV**. Hneď po vydaní zvýš verziu na ďalšiu plánovanú a spusti `uv lock`.
