@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}{{ p.name or 'Nový partner' }}{% endblock %}
+{% block content %}
+<h1>{{ p.name if partner_id else 'Nový partner' }}</h1>
+<form method="post" action="{{ P }}{{ '/partneri/' ~ partner_id if partner_id else '/partneri/novy' }}">
+  {% include "_csrf.html" %}
+  <section class="card grid4">
+    <div class="span4 lookup">
+      <label for="partner-name">Obchodné meno</label>
+      <input id="partner-name" name="name" value="{{ p.name }}" required autocomplete="off" role="combobox"
+             aria-autocomplete="list" aria-expanded="false" aria-controls="partner-suggest"
+             placeholder="Začni písať názov firmy, IČO alebo IČ DPH" data-lookup="/firmy/hladat"
+             data-lookup-fill='{"name": "name", "street": "street", "zip": "zip", "city": "city", "country": "country",
+               "ico": "ico", "dic": "dic", "ic_dph": "ic_dph"}'>
+      <ul id="partner-suggest" class="suggest" role="listbox" hidden></ul>
+      <small class="lookup-status" aria-live="polite">Podľa názvu, IČO alebo IČ DPH nájdem firmu v registroch
+        a doplním jej adresu a identifikátory.</small>
+    </div>
+    <label class="span2">Ulica a číslo <input name="street" value="{{ p.street }}"></label>
+    <label>PSČ <input name="zip" value="{{ p.zip }}"></label>
+    <label>Mesto <input name="city" value="{{ p.city }}"></label>
+    <label>Krajina (kód) <input name="country" value="{{ p.country or 'SK' }}" maxlength="2"></label>
+    <label>IČO <input name="ico" value="{{ p.ico }}"></label>
+    <label>DIČ <input name="dic" value="{{ p.dic }}"></label>
+    <label>IČ DPH <span class="field-btn"><input name="ic_dph" value="{{ p.ic_dph }}" placeholder="SK...">
+      <button type="button" class="btn small" data-vies-url="{{ P }}/overit-ic-dph" data-vies-input="ic_dph"
+        data-vies-fill='{"name": "name", "street": "street", "zip": "zip", "city": "city", "country": "country", "dic": "dic"}'
+        title="Overiť platnosť IČ DPH v registri EÚ VIES">Overiť</button></span></label>
+    <div data-vies-result hidden></div>
+  </section>
+  <section class="card grid4">
+    <label class="span2">E-mail na faktúry <input name="email" value="{{ p.email }}" placeholder="viac adries oddeľ čiarkou"></label>
+    <label class="span2">Kópia (Cc) <input name="email_cc" value="{{ p.email_cc }}"></label>
+    <label>Splatnosť (dní) <input name="due_days" value="{{ p.due_days if p.due_days is not none else '' }}"
+      inputmode="numeric" placeholder="podľa nastavení"></label>
+    <label class="span3">Predvolená referencia odberateľa <input name="buyer_reference" value="{{ p.buyer_reference }}"
+      placeholder="napr. číslo zmluvy – predvyplní sa na faktúre"></label>
+    <label class="span4">Interná poznámka <textarea name="note" rows="2">{{ p.note }}</textarea></label>
+    {% if partner_id %}
+    <label class="check span4"><input type="checkbox" name="archived" value="1" {{ 'checked' if p.archived }}>
+      Archivovaný (nezobrazuje sa vo výbere na faktúre)</label>
+    {% endif %}
+  </section>
+  <div class="actions-bar">
+    <button class="btn primary">Uložiť</button>
+    {% if not partner_id %}<button class="btn" name="then" value="invoice">Uložiť a vystaviť faktúru</button>{% endif %}
+    <a class="btn ghost" href="{{ P }}/partneri">Zrušiť</a>
+  </div>
+</form>
+{% if partner_id %}
+<form method="post" action="{{ P }}/partneri/{{ partner_id }}/zmazat" class="danger-zone"
+      onsubmit="return confirm('Zmazať partnera {{ p.name }}?')">
+  {% include "_csrf.html" %}
+  <button class="btn ghost danger" {{ 'disabled' if invoice_count }}>Zmazať partnera</button>
+  {% if invoice_count %}<small class="muted">Partner má {{ invoice_count }} {{ invoice_count|faktur }} – môžeš ho len archivovať.</small>{% endif %}
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ static('vies.js') }}"></script>
+<script src="{{ static('lookup.js') }}"></script>{% endblock %}

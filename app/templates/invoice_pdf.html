@@ -1,0 +1,186 @@
+{%- set s = inv.supplier -%}
+{%- set b = inv.buyer -%}
+{%- set cur = inv.currency -%}
+{%- set vat_groups = inv.totals.groups -%}
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<title>Faktúra {{ inv.number }}</title>
+<style>
+  @page { size: A4; margin: 14mm 14mm 18mm 14mm;
+    @bottom-left { content: element(pagefoot); }
+    @bottom-right { content: "Strana " counter(page) " / " counter(pages); font: 7pt Helvetica, Arial, sans-serif; color: #888; } }
+  * { box-sizing: border-box; }
+  body { font: 9pt/1.4 Helvetica, Arial, sans-serif; color: #1d1d1f; margin: 0; }
+  h1 { font-size: 20pt; margin: 0; font-weight: 700; letter-spacing: -0.3pt; }
+  th { font-weight: inherit; text-align: left; }
+  .num { font-variant-numeric: tabular-nums; }
+  .r { text-align: right; }
+  .muted { color: #6e6e73; }
+  .top { display: flex; justify-content: space-between; align-items: flex-end;
+         border-bottom: 2pt solid #1d1d1f; padding-bottom: 4mm; margin-bottom: 6mm; }
+  .top .no { font-size: 11pt; }
+  .top .head { display: flex; align-items: flex-end; gap: 6mm; }
+  .top .logo { display: block; max-height: 18mm; max-width: 60mm; width: auto; height: auto;
+               image-rendering: crisp-edges; } /* PDF/A forbids Interpolate true (6.2.8-3) */
+  .parties { display: flex; gap: 6mm; margin-bottom: 6mm; }
+  .party { flex: 1; }
+  .party h2 { font-size: 7pt; text-transform: uppercase; letter-spacing: 0.8pt; color: #6e6e73;
+              margin: 0 0 1.5mm; font-weight: 600; }
+  .party .name { font-size: 11pt; font-weight: 700; margin-bottom: 1mm; }
+  .party.buyer { border: 0.6pt solid #c7c7cc; border-radius: 2mm; padding: 3mm 4mm; }
+  .ids { margin-top: 2mm; }
+  .ids th, .ids td { padding: 0 3mm 0 0; }
+  .meta { display: flex; gap: 6mm; background: #f5f5f7; border-radius: 2mm; padding: 4mm; margin-bottom: 6mm; }
+  .meta .col { flex: 1; }
+  .meta table th, .meta table td { padding: 0.4mm 2mm 0.4mm 0; vertical-align: top; }
+  .meta table th { color: #6e6e73; white-space: nowrap; }
+  .meta .nw { white-space: nowrap; }
+  .meta .col:first-child { flex: 0.8; }
+  .meta .qr { flex: 0 0 34mm; text-align: center; }
+  .meta .qr svg { width: 30mm; height: 30mm; }
+  .meta .qr .lbl { font-size: 6.5pt; color: #6e6e73; margin-top: 1mm; }
+  .note { margin: 0 0 4mm; white-space: pre-line; }
+  table.items { width: 100%; border-collapse: collapse; margin-bottom: 4mm; }
+  table.items th { font-size: 7pt; text-transform: uppercase; letter-spacing: 0.5pt; color: #6e6e73;
+                   font-weight: 600; text-align: left; border-bottom: 0.8pt solid #1d1d1f; padding: 1.5mm 1.5mm; }
+  table.items th.r { text-align: right; }
+  table.items td { padding: 2mm 1.5mm; border-bottom: 0.4pt solid #d2d2d7; vertical-align: top; }
+  table.items .desc { white-space: pre-line; }
+  table.items tr { page-break-inside: avoid; }
+  .sum { display: flex; align-items: flex-start; gap: 8mm; page-break-inside: avoid; }
+  table.vat { border-collapse: collapse; font-size: 8pt; }
+  table.vat th { font-weight: 600; color: #6e6e73; text-align: right; padding: 1mm 2mm; border-bottom: 0.4pt solid #c7c7cc; }
+  table.vat th:first-child { text-align: left; }
+  table.vat td { padding: 1mm 2mm; text-align: right; }
+  table.vat td:first-child { text-align: left; }
+  table.totals { border-collapse: collapse; min-width: 70mm; margin-left: auto; }
+  table.totals th, table.totals td { padding: 1mm 0 1mm 4mm; }
+  table.totals .grand th, table.totals .grand td { font-size: 13pt; font-weight: 700; border-top: 1.2pt solid #1d1d1f; padding-top: 2mm; }
+  .vat-text { margin: 5mm 0 0; font-size: 11pt; font-weight: 700; }
+  .footer-note { margin-top: 8mm; white-space: pre-line; }
+  .sign { margin-top: 8mm; font-size: 8pt; }
+  .pagefoot { position: running(pagefoot); font-size: 7pt; color: #888; }
+</style>
+</head>
+<body>
+  <div class="pagefoot">{{ s.company_name }}{% if s.company_register %} · {{ s.company_register }}{% endif %}</div>
+  <div class="top">
+    <div class="head">
+      {% if logo %}<img class="logo" src="{{ logo }}" alt="{{ s.company_name or 'Logo dodávateľa' }}">{% endif %}
+      <div>
+        <h1>Faktúra</h1>
+        <div class="no">č. <b>{{ inv.number }}</b></div>
+      </div>
+    </div>
+    <div class="r muted">Daňový doklad</div>
+  </div>
+
+  <div class="parties">
+    <div class="party">
+      <h2>Dodávateľ</h2>
+      <div class="name">{{ s.company_name }}</div>
+      <div>{{ s.company_street }}</div>
+      <div>{{ s.company_zip }} {{ s.company_city }}{% if s.company_country and s.company_country != 'SK' %}, {{ s.company_country }}{% endif %}</div>
+      <table class="ids">
+        {% if s.company_ico %}<tr><th scope="row" class="muted">IČO</th><td>{{ s.company_ico }}</td></tr>{% endif %}
+        {% if s.company_dic %}<tr><th scope="row" class="muted">DIČ</th><td>{{ s.company_dic }}</td></tr>{% endif %}
+        {% if s.company_ic_dph %}<tr><th scope="row" class="muted">IČ DPH</th><td>{{ s.company_ic_dph }}</td></tr>{% endif %}
+      </table>
+      {% if s.company_email or s.company_phone or s.company_web %}
+      <div class="muted" style="margin-top:2mm">{{ [s.company_email, s.company_phone, s.company_web]|select|join(' · ') }}</div>
+      {% endif %}
+    </div>
+    <div class="party buyer">
+      <h2>Odberateľ</h2>
+      <div class="name">{{ b.name }}</div>
+      <div>{{ b.street }}</div>
+      <div>{{ b.zip }} {{ b.city }}{% if b.country and b.country != 'SK' %}, {{ b.country }}{% endif %}</div>
+      <table class="ids">
+        {% if b.ico %}<tr><th scope="row" class="muted">IČO</th><td>{{ b.ico }}</td></tr>{% endif %}
+        {% if b.dic %}<tr><th scope="row" class="muted">DIČ</th><td>{{ b.dic }}</td></tr>{% endif %}
+        {% if b.ic_dph %}<tr><th scope="row" class="muted">IČ DPH</th><td>{{ b.ic_dph }}</td></tr>{% endif %}
+      </table>
+    </div>
+  </div>
+
+  <div class="meta">
+    <div class="col">
+      <table>
+        <tr><th scope="row">Dátum vystavenia</th><td>{{ inv.issue_date|d }}</td></tr>
+        <tr><th scope="row">Dátum dodania</th><td>{{ inv.delivery_date|d }}</td></tr>
+        <tr><th scope="row">Dátum splatnosti</th><td><b>{{ inv.due_date|d }}</b></td></tr>
+        {% if inv.order_reference %}<tr><th scope="row">Objednávka</th><td>{{ inv.order_reference }}</td></tr>{% endif %}
+        {% if inv.buyer_reference %}<tr><th scope="row">Referencia</th><td>{{ inv.buyer_reference }}</td></tr>{% endif %}
+      </table>
+    </div>
+    <div class="col">
+      <table>
+        <tr><th scope="row">Forma úhrady</th><td>prevodný príkaz</td></tr>
+        {% if s.bank_name %}<tr><th scope="row">Banka</th><td>{{ s.bank_name }}</td></tr>{% endif %}
+        <tr><th scope="row">IBAN</th><td class="nw"><b>{{ s.iban|iban }}</b></td></tr>
+        {% if s.bic %}<tr><th scope="row">BIC</th><td>{{ s.bic }}</td></tr>{% endif %}
+        {% if inv.variable_symbol %}<tr><th scope="row">Variabilný symbol</th><td><b>{{ inv.variable_symbol }}</b></td></tr>{% endif %}
+        {% if inv.constant_symbol %}<tr><th scope="row">Konštantný symbol</th><td>{{ inv.constant_symbol }}</td></tr>{% endif %}
+        <tr><th scope="row">Suma na úhradu</th><td><b>{{ inv.payable|money(cur) }}</b></td></tr>
+      </table>
+    </div>
+    {% if qr %}
+    <div class="qr">{{ qr|safe }}<div class="lbl">PAY by square</div></div>
+    {% endif %}
+  </div>
+
+  {% if inv.note %}<p class="note">{{ inv.note }}</p>{% endif %}
+
+  <table class="items">
+    <thead><tr>
+      <th style="width:4%">#</th><th>Popis</th><th class="r">Množstvo</th><th>MJ</th>
+      <th class="r">Cena/MJ</th>{% if inv.without_vat %}<th class="r">Spolu</th>{% else %}<th class="r">DPH</th><th class="r">Bez DPH</th>{% endif %}
+    </tr></thead>
+    <tbody>
+    {# No line total with VAT: VAT is computed per rate, so rounded lines need not add up to it. #}
+    {% for ln in inv.totals.lines %}
+      <tr>
+        <td class="muted">{{ loop.index }}</td>
+        <td class="desc">{{ ln.description }}</td>
+        <td class="r num">{{ ln.quantity|num }}</td>
+        <td>{{ ln.unit }}</td>
+        <td class="r num">{{ ln.unit_price|unit_price(cur) }}</td>
+        {% if not inv.without_vat %}<td class="r num">{{ ln.vat_rate|num }}&nbsp;%</td>{% endif %}
+        <td class="r num">{{ ln.net|money(cur) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="sum">
+    {% if vat_groups|length > 1 %}
+    <table class="vat">
+      <thead><tr><th>Sadzba DPH</th><th>Základ dane</th><th>DPH</th><th>Spolu</th></tr></thead>
+      <tbody>
+      {% for g in vat_groups %}
+        <tr><td>{{ g.rate|num }} %</td><td class="num">{{ g.base|money(cur) }}</td>
+            <td class="num">{{ g.vat|money(cur) }}</td><td class="num">{{ (g.base + g.vat)|money(cur) }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    <table class="totals">
+      <tr><th scope="row">{{ 'Základ dane' if inv.without_vat else 'Spolu bez DPH' }}</th><td class="r num">{{ inv.totals.net|money(cur) }}</td></tr>
+      {% if not inv.without_vat %}
+      <tr><th scope="row">DPH{% if vat_groups|length == 1 %} ({{ vat_groups[0].rate|num }} %){% endif %}</th><td class="r num">{{ inv.totals.vat|money(cur) }}</td></tr>
+      {% endif %}
+      {% if inv.advance_amount %}
+      {% if not inv.without_vat %}<tr><th scope="row">Spolu s DPH</th><td class="r num">{{ inv.totals.gross|money(cur) }}</td></tr>{% endif %}
+      <tr><th scope="row">Odpočet zálohy</th><td class="r num">{{ inv.advance_amount|money(cur) }}</td></tr>
+      {% endif %}
+      <tr class="grand"><th scope="row">Na úhradu</th><td class="r num">{{ inv.payable|money(cur) }}</td></tr>
+    </table>
+  </div>
+
+  {% if inv.without_vat %}<p class="vat-text">{{ inv.vat_text }}</p>{% endif %}
+  {% if inv.footer_note %}<p class="footer-note">{{ inv.footer_note }}</p>{% endif %}
+  {% if s.issued_by %}<p class="sign muted">Vystavil: {{ s.issued_by }}</p>{% endif %}
+</body>
+</html>

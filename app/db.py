@@ -1,0 +1,436 @@
+"""SQLite storage, plain sqlite3, no ORM. Every billing profile (own company) is
+one self-contained database file; the file in use is chosen per request."""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from contextlib import contextmanager
+from contextvars import ContextVar, Token
+from datetime import datetime
+from pathlib import Path
+
+from .calc import compute, lines_from_rows
+
+DATA_DIR = Path(os.environ.get("FAKTURACIA_DATA", Path(__file__).resolve().parent.parent / "data"))
+
+# Database of the billing profile the current request works with.
+_current: ContextVar[Path | None] = ContextVar("fakturacia_db", default=None)
+
+
+def use(path: Path | None, *, temporary: bool = False) -> Token:
+    """Make `path` the database of this request/context (migrating it if needed);
+    None means no company is selected."""
+    if path is not None:
+        init(path, cache=not temporary)
+    return _current.set(path)
+
+
+def release(token: Token) -> None:
+    _current.reset(token)
+
+
+def current_path() -> Path | None:
+    return _current.get()
+
+# Schema as it was before versioned migrations (user_version 0). Kept frozen:
+# never edit it, add a new migration instead.
+SCHEMA_V1 = """
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS partners (
+    id          INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL,
+    street      TEXT NOT NULL DEFAULT '',
+    city        TEXT NOT NULL DEFAULT '',
+    zip         TEXT NOT NULL DEFAULT '',
+    country     TEXT NOT NULL DEFAULT 'SK',
+    ico         TEXT NOT NULL DEFAULT '',
+    dic         TEXT NOT NULL DEFAULT '',
+    ic_dph      TEXT NOT NULL DEFAULT '',
+    email       TEXT NOT NULL DEFAULT '',
+    email_cc    TEXT NOT NULL DEFAULT '',
+    buyer_reference TEXT NOT NULL DEFAULT '',
+    due_days    INTEGER,
+    note        TEXT NOT NULL DEFAULT '',
+    archived    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS invoices (
+    id              INTEGER PRIMARY KEY,
+    number          TEXT NOT NULL UNIQUE,
+    partner_id      INTEGER REFERENCES partners(id),
+    buyer_json      TEXT NOT NULL,          -- snapshot of the partner at issue time
+    supplier_json   TEXT NOT NULL,          -- snapshot of own company at issue time
+    issue_date      TEXT NOT NULL,
+    delivery_date   TEXT NOT NULL,
+    due_date        TEXT NOT NULL,
+    variable_symbol TEXT NOT NULL DEFAULT '',
+    constant_symbol TEXT NOT NULL DEFAULT '',
+    buyer_reference TEXT NOT NULL DEFAULT '',
+    order_reference TEXT NOT NULL DEFAULT '',
+    currency        TEXT NOT NULL DEFAULT 'EUR',
+    note            TEXT NOT NULL DEFAULT '',
+    footer_note     TEXT NOT NULL DEFAULT '',
+    paid_date       TEXT,
+    sent_at         TEXT,
+    sent_to         TEXT,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS invoice_items (
+    id          INTEGER PRIMARY KEY,
+    invoice_id  INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+    position    INTEGER NOT NULL,
+    description TEXT NOT NULL,
+    quantity    TEXT NOT NULL,   -- decimals stored as text
+    unit        TEXT NOT NULL DEFAULT 'ks',
+    unit_price  TEXT NOT NULL,   -- without VAT
+    vat_rate    TEXT NOT NULL
+);
+"""
+
+
+def connect(path: Path | None = None) -> sqlite3.Connection:
+    path = path or _current.get()
+    if path is None:
+        raise RuntimeError("Nie je vybraný fakturačný profil")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+@contextmanager
+def tx():
+    conn = connect()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+# ---------- migrations ----------
+
+def _statements(script: str) -> list[str]:
+    return [st.strip() for st in script.split(";") if st.strip()]
+
+
+def _m1_base_schema(c: sqlite3.Connection) -> None:
+    for st in _statements(SCHEMA_V1):
+        c.execute(st)
+
+
+# Profile columns as of migration 2 (frozen: migrations must not follow later
+# changes of DEFAULT_SETTINGS).
+_V2_PROFILE_KEYS = (
+    "company_name", "company_street", "company_city", "company_zip", "company_country",
+    "company_ico", "company_dic", "company_ic_dph", "company_register", "company_email",
+    "company_phone", "company_web", "bank_name", "iban", "bic", "issued_by", "number_format",
+    "default_due_days", "default_vat_rate", "default_note", "default_footer", "email_subject",
+    "email_body", "smtp_host", "smtp_port", "smtp_user", "smtp_security", "smtp_from", "smtp_bcc",
+)
+
+
+def _m2_profiles(c: sqlite3.Connection) -> None:
+    """Own-company data moves from `settings` into billing profile #1 and every
+    invoice is tied to a profile; invoice numbers are unique per profile."""
+    defaults = {k: DEFAULT_SETTINGS.get(k, "") for k in _V2_PROFILE_KEYS}
+    cols = ",\n".join(
+        f"    {k} TEXT NOT NULL DEFAULT '{v.replace(chr(39), chr(39) * 2)}'"
+        for k, v in defaults.items()
+    )
+    c.execute(f"""
+        CREATE TABLE profiles (
+            id         INTEGER PRIMARY KEY,
+            label      TEXT NOT NULL DEFAULT '',
+            archived   INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        {cols}
+        )""")
+    old = {r["key"]: r["value"] for r in c.execute("SELECT key, value FROM settings")}
+    values = {k: old.get(k, v) for k, v in defaults.items()}
+    c.execute(
+        f"INSERT INTO profiles (id, {', '.join(values)}) VALUES (1, {', '.join('?' * len(values))})",
+        list(values.values()),
+    )
+    c.execute(f"DELETE FROM settings WHERE key IN ({', '.join('?' * len(defaults))})",
+              list(defaults))
+    c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('active_profile_id', '1')")
+
+    # SQLite cannot drop a UNIQUE constraint: rebuild the table.
+    c.execute("""
+        CREATE TABLE invoices_new (
+            id              INTEGER PRIMARY KEY,
+            profile_id      INTEGER NOT NULL REFERENCES profiles(id),
+            number          TEXT NOT NULL,
+            partner_id      INTEGER REFERENCES partners(id),
+            buyer_json      TEXT NOT NULL,          -- snapshot of the partner at issue time
+            supplier_json   TEXT NOT NULL,          -- snapshot of own company at issue time
+            issue_date      TEXT NOT NULL,
+            delivery_date   TEXT NOT NULL,
+            due_date        TEXT NOT NULL,
+            variable_symbol TEXT NOT NULL DEFAULT '',
+            constant_symbol TEXT NOT NULL DEFAULT '',
+            buyer_reference TEXT NOT NULL DEFAULT '',
+            order_reference TEXT NOT NULL DEFAULT '',
+            currency        TEXT NOT NULL DEFAULT 'EUR',
+            note            TEXT NOT NULL DEFAULT '',
+            footer_note     TEXT NOT NULL DEFAULT '',
+            paid_date       TEXT,
+            sent_at         TEXT,
+            sent_to         TEXT,
+            created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at      TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE (profile_id, number)
+        )""")
+    keep = [r["name"] for r in c.execute("PRAGMA table_info(invoices)")]
+    c.execute(f"INSERT INTO invoices_new (profile_id, {', '.join(keep)}) "
+              f"SELECT 1, {', '.join(keep)} FROM invoices")
+    c.execute("DROP TABLE invoices")
+    c.execute("ALTER TABLE invoices_new RENAME TO invoices")
+    c.execute("CREATE INDEX invoices_profile ON invoices (profile_id)")
+
+
+def _m3_one_profile_per_file(c: sqlite3.Connection) -> None:
+    """Billing profiles became separate database files: undo migration 2. The
+    profile row goes back to `settings`, invoices lose profile_id and numbers are
+    unique in the file again."""
+    p = c.execute("SELECT * FROM profiles WHERE id = 1").fetchone()
+    c.execute("DELETE FROM settings WHERE key = 'active_profile_id'")
+    if p:
+        c.executemany("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                      [(k, p[k]) for k in _V2_PROFILE_KEYS])
+    c.execute("""
+        CREATE TABLE invoices_new (
+            id              INTEGER PRIMARY KEY,
+            number          TEXT NOT NULL UNIQUE,
+            partner_id      INTEGER REFERENCES partners(id),
+            buyer_json      TEXT NOT NULL,          -- snapshot of the partner at issue time
+            supplier_json   TEXT NOT NULL,          -- snapshot of own company at issue time
+            issue_date      TEXT NOT NULL,
+            delivery_date   TEXT NOT NULL,
+            due_date        TEXT NOT NULL,
+            variable_symbol TEXT NOT NULL DEFAULT '',
+            constant_symbol TEXT NOT NULL DEFAULT '',
+            buyer_reference TEXT NOT NULL DEFAULT '',
+            order_reference TEXT NOT NULL DEFAULT '',
+            currency        TEXT NOT NULL DEFAULT 'EUR',
+            note            TEXT NOT NULL DEFAULT '',
+            footer_note     TEXT NOT NULL DEFAULT '',
+            paid_date       TEXT,
+            sent_at         TEXT,
+            sent_to         TEXT,
+            created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+        )""")
+    keep = [r["name"] for r in c.execute("PRAGMA table_info(invoices)") if r["name"] != "profile_id"]
+    if c.execute("SELECT count(*) FROM invoices WHERE profile_id != 1").fetchone()[0]:
+        raise RuntimeError("Databáza obsahuje faktúry viacerých profilov – rozdeľ ich ručne")
+    c.execute(f"INSERT INTO invoices_new ({', '.join(keep)}) SELECT {', '.join(keep)} FROM invoices")
+    c.execute("DROP TABLE invoices")
+    c.execute("ALTER TABLE invoices_new RENAME TO invoices")
+    c.execute("DROP TABLE profiles")
+
+
+def _m4_invoice_payments(c: sqlite3.Connection) -> None:
+    c.execute("ALTER TABLE invoices ADD COLUMN advance_amount TEXT NOT NULL DEFAULT '0.00'")
+    c.execute("""
+        CREATE TABLE invoice_payments (
+            id           INTEGER PRIMARY KEY,
+            invoice_id   INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+            payment_date TEXT NOT NULL,
+            amount       TEXT NOT NULL
+        )""")
+    c.execute("CREATE INDEX invoice_payments_invoice ON invoice_payments (invoice_id)")
+    for inv in c.execute("SELECT id, paid_date FROM invoices WHERE paid_date != ''"):
+        items = c.execute("SELECT * FROM invoice_items WHERE invoice_id = ?", (inv["id"],))
+        amount = abs(compute(lines_from_rows(items)).gross)  # credit notes: refunded amount
+        c.execute(
+            "INSERT INTO invoice_payments (invoice_id, payment_date, amount) VALUES (?, ?, ?)",
+            (inv["id"], inv["paid_date"], str(amount)),
+        )
+    c.execute("ALTER TABLE invoices DROP COLUMN paid_date")
+
+
+def _m5_assets(c: sqlite3.Connection) -> None:
+    """Binary files of the company (the logo), kept in the file so it stays portable."""
+    c.execute("""
+        CREATE TABLE assets (
+            name       TEXT PRIMARY KEY,
+            mime       TEXT NOT NULL,
+            data       BLOB NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )""")
+
+
+def _m6_deleted_numbers(c: sqlite3.Connection) -> None:
+    """Numbers of deleted invoices, so that they are not offered to another document."""
+    c.execute("""
+        CREATE TABLE deleted_invoice_numbers (
+            number     TEXT PRIMARY KEY,
+            issue_date TEXT NOT NULL
+        )""")
+
+
+def _m7_vat_regime(c: sqlite3.Connection) -> None:
+    """VAT regime (see app/vat.py) and the statement it requires on the invoice."""
+    c.execute("ALTER TABLE invoices ADD COLUMN vat_regime TEXT NOT NULL DEFAULT 'domestic'")
+    c.execute("ALTER TABLE invoices ADD COLUMN vat_text TEXT NOT NULL DEFAULT ''")
+
+
+MIGRATIONS = [_m1_base_schema, _m2_profiles, _m3_one_profile_per_file, _m4_invoice_payments, _m5_assets,
+              _m6_deleted_numbers, _m7_vat_regime]
+
+
+def _backup(path: Path) -> Path:
+    dest = path.with_name(f"{path.name}.bak-{datetime.now():%Y%m%d-%H%M%S}")
+    src, out = sqlite3.connect(path), sqlite3.connect(dest)
+    try:
+        src.backup(out)
+    finally:
+        src.close()
+        out.close()
+    return dest
+
+
+_ready: set[Path] = set()
+
+
+def init(path: Path, *, cache: bool = True) -> None:
+    """Bring the database up to the newest schema version. An existing file is
+    copied aside before the first pending migration runs."""
+    path = path.resolve()
+    if path in _ready and path.exists():
+        return
+    existed = path.exists() and path.stat().st_size > 0
+    conn = connect(path)
+    conn.isolation_level = None  # manual transactions; PRAGMA foreign_keys needs that
+    try:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version > len(MIGRATIONS):
+            raise RuntimeError(f"{path.name} je z novšej verzie aplikácie (schéma {version})")
+        if version == len(MIGRATIONS):
+            if cache:
+                _ready.add(path)
+            return
+        conn.execute("PRAGMA foreign_keys = OFF")  # table rebuilds must not cascade
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version > len(MIGRATIONS):
+                raise RuntimeError(f"{path.name} je z novšej verzie aplikácie (schéma {version})")
+            if existed and version < len(MIGRATIONS):
+                _backup(path)
+            for n, migrate in enumerate(MIGRATIONS[version:], version + 1):
+                migrate(conn)
+                if bad := conn.execute("PRAGMA foreign_key_check").fetchall():
+                    raise RuntimeError(f"Migrácia {n} porušila cudzie kľúče: {[tuple(r) for r in bad]}")
+                conn.execute(f"PRAGMA user_version = {n}")
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        if cache:
+            _ready.add(path)
+    finally:
+        conn.close()
+
+
+# ---------- settings (own company of the current profile) ----------
+
+DEFAULT_SETTINGS: dict[str, str] = {
+    "company_name": "",
+    "company_street": "",
+    "company_city": "",
+    "company_zip": "",
+    "company_country": "SK",
+    "company_ico": "",
+    "company_dic": "",
+    "company_ic_dph": "",
+    "company_register": "",      # e.g. "Zapísaný v OR OS Bratislava I, oddiel Sro, vložka č. ..."
+    "company_email": "",
+    "company_phone": "",
+    "company_web": "",
+    "bank_name": "",
+    "iban": "",
+    "bic": "",
+    "issued_by": "",
+    "number_format": "{RRRR}{C:4}",
+    "default_due_days": "14",
+    "default_vat_rate": "23",
+    "default_note": "",
+    "default_footer": "",
+    "email_subject": "Faktúra {cislo}",
+    "email_body": (
+        "Dobrý deň,\n\nv prílohe Vám posielam faktúru č. {cislo} na sumu {suma} "
+        "so splatnosťou {splatnost}.\n\nS pozdravom\n{firma}"
+    ),
+    "email_provider": "smtp",
+    "smtp_host": "",
+    "smtp_port": "587",
+    "smtp_user": "",
+    "smtp_security": "starttls",  # starttls | ssl | none
+    "smtp_from": "",
+    "smtp_bcc": "",
+}
+
+
+def get_settings() -> dict[str, str]:
+    with tx() as c:
+        rows = c.execute("SELECT key, value FROM settings").fetchall()
+    s = dict(DEFAULT_SETTINGS)
+    s.update({r["key"]: r["value"] for r in rows})
+    return s
+
+
+# ---------- assets (binary files of the current profile) ----------
+
+def get_asset(name: str) -> tuple[str, bytes, str] | None:
+    """(mime, data, updated_at) or None."""
+    with tx() as c:
+        r = c.execute("SELECT mime, data, updated_at FROM assets WHERE name = ?", (name,)).fetchone()
+    return (r["mime"], bytes(r["data"]), r["updated_at"]) if r else None
+
+
+def set_asset(name: str, mime: str, data: bytes) -> None:
+    with tx() as c:
+        c.execute("INSERT INTO assets (name, mime, data) VALUES (?, ?, ?) "
+                  "ON CONFLICT(name) DO UPDATE SET mime = excluded.mime, data = excluded.data, "
+                  "updated_at = datetime('now')", (name, mime, data))
+
+
+def delete_asset(name: str) -> None:
+    with tx() as c:
+        c.execute("DELETE FROM assets WHERE name = ?", (name,))
+
+
+def save_settings(values: dict[str, str]) -> None:
+    with tx() as c:
+        for k, v in values.items():
+            if k in DEFAULT_SETTINGS:
+                c.execute(
+                    "INSERT INTO settings(key, value) VALUES(?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (k, v.strip()),
+                )
+
+
+def supplier_snapshot(s: dict[str, str]) -> dict[str, str]:
+    keys = [k for k in s if k.startswith("company_")] + ["bank_name", "iban", "bic", "issued_by"]
+    return {k: s[k] for k in keys}
+
+
+def dumps(d: dict) -> str:
+    return json.dumps(d, ensure_ascii=False)

@@ -1,0 +1,7 @@
+{% if inv.is_paid %}
+  <span class="badge ok">{% if inv.paid_date %}Uhradená {{ inv.paid_date|d }}{% elif inv.advance_amount %}Vyrovnaná zálohou{% else %}Vyrovnaná{% endif %}</span>
+{% else %}
+  {% if inv.is_partially_paid %}<span class="badge partial">Čiastočne uhradená</span>
+  {% elif not inv.is_overdue %}<span class="badge">Neuhradená</span>{% endif %}
+  {% if inv.is_overdue %}<span class="badge bad">Po splatnosti</span>{% endif %}
+{% endif %}

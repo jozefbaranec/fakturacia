@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Úprava faktúry' if invoice_id else 'Nová faktúra' }}{% endblock %}
+{% block content %}
+<h1>{{ 'Úprava faktúry ' ~ h.number if invoice_id else 'Nová faktúra' }}</h1>
+
+<form method="post" id="invoice-form" autocomplete="off">
+  {% include "_csrf.html" %}
+  <section class="card grid4">
+    <label class="span2">Odberateľ
+      <select name="partner_id" id="partner" required>
+        <option value="" data-due="{{ default_due_days if default_due_days is not none else '' }}" data-ref="">— vyber partnera —</option>
+        {% for p in partners %}
+        <option value="{{ p.id }}" data-due="{{ due_days[p.id] if due_days.get(p.id) is not none else '' }}"
+                data-ref="{{ p.buyer_reference }}" data-regime="{{ regimes[p.id] }}"
+                {{ 'selected' if h.partner_id|string == p.id|string }}>{{ p.name }}{% if p.ico %} · IČO {{ p.ico }}{% endif %}{{ ' (archivovaný)' if p.archived }}{{ ' – neplatná splatnosť, oprav ju na karte partnera' if p.id not in due_days }}</option>
+        {% endfor %}
+      </select>
+      <small><a href="{{ P }}/partneri/novy">+ nový partner</a></small>
+    </label>
+    <label>Číslo faktúry <input name="number" value="{{ h.number }}" required></label>
+    <label>Variabilný symbol <input name="variable_symbol" value="{{ h.variable_symbol }}" maxlength="10" pattern="\d*"></label>
+
+    <label>Dátum vystavenia <input type="date" name="issue_date" id="issue" value="{{ h.issue_date }}" required></label>
+    <label>Dátum dodania <input type="date" name="delivery_date" value="{{ h.delivery_date }}" required></label>
+    <label>Dátum splatnosti <input type="date" name="due_date" id="due" value="{{ h.due_date }}" required>
+      <small class="quick">splatnosť: <a data-days="7">7</a> <a data-days="14">14</a> <a data-days="30">30</a> dní</small></label>
+    <label>Konštantný symbol <input name="constant_symbol" value="{{ h.constant_symbol }}" maxlength="4"></label>
+
+    <label>Referencia odberateľa <input name="buyer_reference" id="bref" value="{{ h.buyer_reference }}"
+      placeholder="napr. číslo zmluvy"></label>
+    <label>Číslo objednávky <input name="order_reference" value="{{ h.order_reference }}"></label>
+    <label class="span2">Režim DPH
+      <select name="vat_regime" id="regime" data-default-rate="{{ settings.default_vat_rate }}">
+        {% for key, r in REGIMES.items() %}
+        <option value="{{ key }}" {{ 'selected' if h.vat_regime == key }}>{{ r.label }}</option>
+        {% endfor %}
+      </select>
+      <small id="regime-hint" hidden>Odberateľ je platiteľ DPH z iného štátu EÚ. Zváž režim pre služby alebo tovar do EÚ.</small></label>
+    <label class="span4" id="regime-details" hidden>Povinný text na faktúre
+      <input name="vat_text" value="{{ h.vat_text or '' }}" placeholder="doplní sa podľa režimu">
+      <small>Faktúra bude bez DPH, na položkách je sadzba 0 %. Dodávateľ aj odberateľ musia mať IČ DPH.</small></label>
+    <input type="hidden" name="currency" value="{{ h.currency or 'EUR' }}">
+  </section>
+
+  <section class="card">
+    <table class="items" id="items">
+      <thead><tr>
+        <th style="width:44%">Popis</th><th>Množstvo</th><th>MJ</th><th>Cena/MJ bez DPH</th>
+        <th>DPH %</th><th class="r">Spolu bez DPH</th><th></th>
+      </tr></thead>
+      <tbody>
+      {% for it in items %}
+        {% set errors = item_errors.get(loop.index0, {}) %}
+        <tr>
+          <td><textarea name="desc" rows="1">{{ it.description }}</textarea></td>
+          <td><input name="qty" value="{{ it.quantity }}" inputmode="decimal"
+              {% if errors.quantity %}aria-invalid="true" aria-describedby="qty-error-{{ loop.index0 }}"{% endif %}>
+            {% if errors.quantity %}<small class="field-error" id="qty-error-{{ loop.index0 }}">{{ errors.quantity }}</small>{% endif %}</td>
+          <td><select name="unit">
+            {% if it.unit is defined and it.unit not in UNITS %}<option value="{{ it.unit }}" selected>{{ it.unit }}</option>{% endif %}
+            {% for u in UNITS %}<option {{ 'selected' if (it.unit if it.unit is defined else 'ks') == u }}>{{ u }}</option>{% endfor %}</select></td>
+          <td><input name="price" value="{{ it.unit_price }}" inputmode="decimal"
+              {% if errors.unit_price %}aria-invalid="true" aria-describedby="price-error-{{ loop.index0 }}"{% endif %}>
+            {% if errors.unit_price %}<small class="field-error" id="price-error-{{ loop.index0 }}">{{ errors.unit_price }}</small>{% endif %}</td>
+          <td><select name="vat" {% if errors.vat_rate %}aria-invalid="true" aria-describedby="vat-error-{{ loop.index0 }}"{% endif %}>
+            {% if it.vat_rate not in VAT_RATES %}<option value="{{ it.vat_rate }}" selected>{{ it.vat_rate }}</option>{% endif %}
+            {% for r in VAT_RATES %}<option value="{{ r }}" {{ 'selected' if it.vat_rate == r }}>{{ r }}</option>{% endfor %}</select>
+            {% if errors.vat_rate %}<small class="field-error" id="vat-error-{{ loop.index0 }}">{{ errors.vat_rate }}</small>{% endif %}</td>
+          <td class="r line-total"></td>
+          <td><button type="button" class="btn small ghost del" title="Odstrániť">✕</button></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <button type="button" class="btn small" id="add">+ Pridať položku</button>
+
+    <label class="totals advance">
+      Odpočet zálohy ({{ h.currency or 'EUR' }})
+      <input name="advance_amount" value="{{ h.advance_amount or '' }}" inputmode="decimal">
+    </label>
+    <div class="totals" id="totals"></div>
+  </section>
+
+  <section class="card grid2">
+    <label>Text nad položkami / poznámka <textarea name="note" rows="3">{{ h.note }}</textarea></label>
+    <label>Text v pätičke faktúry <textarea name="footer_note" rows="3">{{ h.footer_note }}</textarea></label>
+  </section>
+
+  {% if invoice_id %}
+  <label class="check"><input type="checkbox" name="refresh_snapshots" value="1" {{ 'checked' if h.refresh_snapshots == '1' }}>
+    Aktualizovať údaje dodávateľa a odberateľa podľa aktuálnych nastavení a karty partnera</label>
+  {% endif %}
+
+  <div class="actions-bar">
+    <button class="btn primary">{{ 'Uložiť zmeny' if invoice_id else 'Vystaviť faktúru' }}</button>
+    <a class="btn ghost" href="{{ P }}/faktury{{ '/' ~ invoice_id if invoice_id }}">Zrušiť</a>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script src="{{ static('amounts.js') }}"></script>
+<script src="{{ static('dates.js') }}"></script>
+<script src="{{ static('prefill.js') }}"></script>
+<script src="{{ static('regime.js') }}"></script>
+<script src="{{ static('invoice.js') }}"></script>
+{% endblock %}

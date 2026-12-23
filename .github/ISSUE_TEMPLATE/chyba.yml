@@ -1,0 +1,35 @@
+name: Chyba
+description: Niečo nefunguje, ako má
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Nevkladaj skutočné faktúry, údaje firiem, heslá ani kľúče.** Issue je verejné. Zraniteľnosť nahlás súkromne podľa SECURITY.md.
+  - type: textarea
+    id: popis
+    attributes:
+      label: Čo sa stalo
+      description: Čo si robil, čo si čakal a čo sa stalo.
+    validations:
+      required: true
+  - type: textarea
+    id: vypis
+    attributes:
+      label: Výpis z terminálu
+      description: Pred vložením odstráň osobné údaje.
+      render: text
+  - type: input
+    id: system
+    attributes:
+      label: Operačný systém a verzia aplikácie
+      placeholder: macOS 15, commit abc1234
+    validations:
+      required: true
+  - type: checkboxes
+    id: udaje
+    attributes:
+      label: Kontrola
+      options:
+        - label: Hlásenie neobsahuje skutočné údaje, heslá ani kľúče.
+          required: true

@@ -1,0 +1,58 @@
+"""Jinja2 environment shared by the UI and the PDF template."""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+from fastapi.templating import Jinja2Templates
+
+from . import gmail
+from .calc import UNITS, VAT_RATES, dec, fmt_money, fmt_num, fmt_price, fmt_unit_price
+
+BASE = Path(__file__).resolve().parent
+
+_ui = Jinja2Templates(directory=BASE / "templates")
+templates = _ui.env
+
+
+def _date(value) -> str:
+    if not value:
+        return ""
+    d = value if isinstance(value, date) else date.fromisoformat(str(value)[:10])
+    return d.strftime("%d.%m.%Y")
+
+
+templates.filters["money"] = lambda d, cur="EUR": fmt_money(dec(d), cur)
+templates.filters["unit_price"] = lambda d, cur="EUR": fmt_unit_price(dec(d), cur)
+templates.filters["num"] = lambda d: fmt_num(dec(d))
+templates.filters["price"] = lambda d: fmt_price(dec(d))
+templates.filters["d"] = _date
+templates.filters["iban"] = lambda s: " ".join(
+    (s or "").replace(" ", "")[i : i + 4] for i in range(0, len((s or "").replace(" ", "")), 4)
+)
+
+
+def _faktur(n) -> str:
+    """Slovak plural: 1 faktúra, 2–4 faktúry, 0/5+ faktúr."""
+    n = int(n or 0)
+    return "faktúra" if n == 1 else "faktúry" if 2 <= n <= 4 else "faktúr"
+
+
+templates.filters["faktur"] = _faktur
+
+
+def _static(name: str) -> str:
+    """URL of a static file with its mtime appended, so browsers drop stale copies after updates."""
+    path = BASE / "static" / name
+    v = int(path.stat().st_mtime) if path.exists() else 0
+    return f"/static/{name}?v={v}"
+
+
+templates.globals["static"] = _static
+templates.globals["UNITS"] = list(UNITS)
+templates.globals["VAT_RATES"] = VAT_RATES
+templates.globals["APP_PASSWORDS_URL"] = gmail.APP_PASSWORDS_URL
+templates.globals["APP_PASSWORD_SETUP_ERROR"] = gmail.APP_PASSWORD_SETUP_ERROR
+
+ui = _ui

@@ -1,0 +1,110 @@
+"""Invoice PDF: HTML template rendered by WeasyPrint (tagged, PDF/A-3a + PDF/UA-1) with the UBL XML
+embedded as an attachment and a PAY by square QR code."""
+
+from __future__ import annotations
+
+import io
+import re
+import unicodedata
+from urllib.parse import quote
+
+import segno
+from weasyprint import HTML, Attachment
+
+from . import logo, paybysquare, ubl
+from .invoices import InvoiceView
+from .web import templates
+
+
+# WeasyPrint writes the XMP of one variant only. The PDF/UA-1 identification is added to that of
+# PDF/A-3a, together with the description of its schema, which PDF/A requires (ISO 19005-3, 6.6.2.3).
+_PDFUA_XMP = b"""<rdf:Description xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" rdf:about=""
+    xmlns:pdfuaid="http://www.aiim.org/pdfua/ns/id/"
+    xmlns:pdfaExtension="http://www.aiim.org/pdfa/ns/extension/"
+    xmlns:pdfaSchema="http://www.aiim.org/pdfa/ns/schema#"
+    xmlns:pdfaProperty="http://www.aiim.org/pdfa/ns/property#">
+  <pdfuaid:part>1</pdfuaid:part>
+  <pdfaExtension:schemas><rdf:Bag><rdf:li rdf:parseType="Resource">
+    <pdfaSchema:schema>PDF/UA identification schema</pdfaSchema:schema>
+    <pdfaSchema:namespaceURI>http://www.aiim.org/pdfua/ns/id/</pdfaSchema:namespaceURI>
+    <pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>
+    <pdfaSchema:property><rdf:Seq><rdf:li rdf:parseType="Resource">
+      <pdfaProperty:name>part</pdfaProperty:name>
+      <pdfaProperty:valueType>Integer</pdfaProperty:valueType>
+      <pdfaProperty:category>internal</pdfaProperty:category>
+      <pdfaProperty:description>Part of ISO 14289 the file conforms to</pdfaProperty:description>
+    </rdf:li></rdf:Seq></pdfaSchema:property>
+  </rdf:li></rdf:Bag></pdfaExtension:schemas>
+</rdf:Description>"""
+
+
+def _declare_pdfua(_document, pdf) -> None:
+    """WeasyPrint finisher: declare PDF/UA-1 in the XMP metadata."""
+    metadata = pdf.objects[int(pdf.catalog["Metadata"].split()[0])]
+    xmp, end, rest = b"".join(metadata.stream).rpartition(b"</rdf:RDF>")
+    if not end:
+        raise RuntimeError("Metadáta PDF nemajú očakávaný tvar")
+    metadata.stream = [xmp + _PDFUA_XMP + end + rest]
+
+
+def qr_svg(inv: InvoiceView) -> str | None:
+    iban = inv.supplier.get("iban")
+    if not iban or inv.payable <= 0:
+        return None
+    text = paybysquare.encode(paybysquare.payload(
+        amount=inv.payable,
+        iban=iban,
+        bic=inv.supplier.get("bic", ""),
+        currency=inv.currency,
+        due_date=inv.due,
+        variable_symbol=inv.variable_symbol,
+        constant_symbol=inv.constant_symbol,
+        note=f"Faktúra {inv.number}",
+    ))
+    buf = io.BytesIO()
+    segno.make(text, error="m", micro=False).save(buf, kind="svg", scale=4, border=0, xmldecl=False,
+                                                    svgns=True, dark="#000",
+                                                    title="QR kód PAY by square s platobnými údajmi")
+    return buf.getvalue().decode()
+
+
+def _filename(inv: InvoiceView, extension: str) -> str:
+    """The invoice number is free text: replace what file systems and headers cannot hold."""
+    number = re.sub(r'[\x00-\x1f\x7f<>:"/\\|?*]+', "-", inv.number)
+    return f"faktura-{number}.{extension}"
+
+
+def _ascii(filename: str) -> str:
+    return unicodedata.normalize("NFKD", filename).encode("ascii", "ignore").decode()
+
+
+def content_disposition(kind: str, filename: str) -> str:
+    """HTTP header with the UTF-8 name and an ASCII one for clients that do not know filename*."""
+    return f"{kind}; filename=\"{_ascii(filename)}\"; filename*=UTF-8''{quote(filename, safe='')}"
+
+
+def xml_filename(inv: InvoiceView) -> str:
+    return _filename(inv, "xml")
+
+
+def pdf_filename(inv: InvoiceView) -> str:
+    return _filename(inv, "pdf")
+
+
+def render_html(inv: InvoiceView) -> str:
+    # the current logo of the company, also for older invoices (not part of the supplier snapshot)
+    return templates.get_template("invoice_pdf.html").render(inv=inv, qr=qr_svg(inv), logo=logo.data_uri())
+
+
+def build(inv: InvoiceView) -> bytes:
+    xml = ubl.build(inv)
+    att = Attachment(
+        string=xml,
+        name=_ascii(xml_filename(inv)),  # PDF readers disagree on the encoding of other names
+        description="Faktúra vo formáte UBL 2.1 (EN 16931 / Peppol BIS Billing 3.0)",
+        relationship="Alternative",
+    )
+    return HTML(string=render_html(inv)).write_pdf(
+        attachments=[att], pdf_variant="pdf/a-3a", pdf_identifier=inv.number.encode(),
+        finisher=_declare_pdfua,
+    )

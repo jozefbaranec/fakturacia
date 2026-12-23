@@ -1,0 +1,24 @@
+{# Result of app.validate for the invoice XML. `check` is a Result or an error string. #}
+{% if missing_ids %}
+<div class="flash warn">XML nemá platnú elektronickú adresu pre Peppol.
+  {% if 'supplier' in missing_ids %}Tvojej firme chýba DIČ alebo IČ DPH, doplň ho v <a href="{{ P }}/nastavenia">Nastaveniach</a>.{% endif %}
+  {% if 'buyer' in missing_ids %}Odberateľovi chýba DIČ (slovenská firma) alebo IČ DPH (zahraničná firma), doplň ho {% if inv.partner_id %}<a href="{{ P }}/partneri/{{ inv.partner_id }}">na karte partnera</a>{% else %}na karte partnera{% endif %}.{% endif %}
+  Potom faktúru uprav a zaškrtni <b>Aktualizovať údaje dodávateľa a odberateľa</b>.</div>
+{% endif %}
+{% if check is string %}
+<div class="flash warn">{{ check }}</div>
+{% elif check.ok and not check.warnings %}
+<details class="xml-check ok"><summary>XML je platné – UBL 2.1, EN 16931, Peppol BIS 3.0</summary></details>
+{% else %}
+<details class="xml-check {{ 'bad' if not check.ok else 'warn' }}" {{ 'open' if not check.ok }}>
+  <summary>
+    {% if not check.ok %}XML nie je platné: {{ check.errors|length }} {{ 'chyba' if check.errors|length == 1 else ('chyby' if check.errors|length < 5 else 'chýb') }}{% else %}XML je platné{% endif %}{% if check.warnings %}, {{ check.warnings|length }} {{ 'upozornenie' if check.warnings|length == 1 else ('upozornenia' if check.warnings|length < 5 else 'upozornení') }}{% endif %}
+  </summary>
+  <ul>
+    {% for i in check.errors + check.warnings %}
+    <li class="{{ i.severity }}"><b>{{ i.rule }}</b> <span class="muted">({{ i.layer }})</span> {{ i.message }}
+      {% if i.location %}<br><code class="muted">{{ i.location }}</code>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}

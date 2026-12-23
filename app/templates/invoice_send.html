@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Odoslať {{ inv.number }}{% endblock %}
+{% block content %}
+<h1>Odoslať faktúru {{ inv.number }}</h1>
+{% if email_setup_error %}
+<div class="flash warn">{{ email_setup_error }} <a href="{{ P }}/nastavenia#email">Nastavenia e-mailu</a>
+  {% if email_setup_error == APP_PASSWORD_SETUP_ERROR %}· <a href="{{ APP_PASSWORDS_URL }}" target="_blank" rel="noopener noreferrer">Vytvoriť heslo aplikácie</a>{% endif %}</div>
+{% endif %}
+{% if check is string %}
+<div class="flash warn">{{ check }}</div>
+{% elif not check.ok %}
+<div class="flash err">XML faktúry nie je platné ({{ check.errors|length }}× chyba) – príjemca ho nemusí vedieť spracovať.
+  Podrobnosti sú na <a href="{{ P }}/faktury/{{ inv.id }}">detaile faktúry</a>.</div>
+{% endif %}
+<form method="post" class="card grid1">
+  {% include "_csrf.html" %}
+  {% if retry %}<input type="hidden" name="retry" value="1"><input type="hidden" name="bcc" value="{{ bcc }}">
+  {% if bcc %}<p class="muted">Skrytá kópia (Bcc): {{ bcc }}</p>{% endif %}{% endif %}
+  <label>Komu <input name="to" value="{{ to }}" required placeholder="adresa@firma.sk, ďalšia@firma.sk"></label>
+  <label>Kópia (Cc) <input name="cc" value="{{ cc }}"></label>
+  <label>Predmet <input name="subject" value="{{ subject }}" required></label>
+  <label>Text správy <textarea name="body" rows="9">{{ body }}</textarea></label>
+  <div class="attach">
+    Prílohy: <b>{{ pdf_name }}</b> (s vloženým XML)
+    <label class="check"><input type="checkbox" name="attach_xml" value="1" {{ 'checked' if attach_xml }}>
+      priložiť aj samostatný súbor <b>{{ xml_name }}</b> (UBL / EN 16931)</label>
+  </div>
+  <div class="actions-bar">
+    <button class="btn primary" {{ 'disabled' if email_setup_error }}>Odoslať</button>
+    <a class="btn ghost" href="{{ P }}/faktury/{{ inv.id }}">Späť</a>
+  </div>
+</form>
+{% endblock %}

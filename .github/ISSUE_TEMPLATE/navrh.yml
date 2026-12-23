@@ -1,0 +1,15 @@
+name: Návrh
+description: Nová funkcia alebo zlepšenie
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Čo ti chýba
+      description: Opíš situáciu, v ktorej by to pomohlo. Bez skutočných údajov firiem.
+    validations:
+      required: true
+  - type: textarea
+    id: riesenie
+    attributes:
+      label: Ako by to mohlo fungovať

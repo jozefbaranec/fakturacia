@@ -1,0 +1,32 @@
+[project]
+name = "fakturacia"
+version = "0.1.0"
+description = "Lokálna aplikácia na vystavovanie faktúr (PDF + PAY by square + UBL XML)"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.13"
+dependencies = [
+    "certifi>=2026.11.20",
+    "fastapi>=0.168.3",
+    "google-auth-oauthlib>=1.6.0",
+    "jinja2>=3.1.6",
+    "lxml>=6.2.1",
+    "pillow>=13.0.0",
+    "python-multipart>=0.0.37",
+    "saxonche>=13.1.1",
+    "segno>=1.6.6",
+    "uvicorn>=0.58.0",
+    "weasyprint>=70.0",
+    "websockets>=17.4",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+    "pypdf>=7.4.2",
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

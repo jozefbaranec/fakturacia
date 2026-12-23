@@ -1,0 +1,861 @@
+"""Fakturácia – local invoicing app (FastAPI)."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+import secrets
+from contextlib import asynccontextmanager
+from datetime import date
+from threading import Event, Thread
+from urllib.parse import quote, urlencode
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
+from starlette._utils import get_route_path
+from starlette.websockets import WebSocket
+
+from . import backups, db, gmail, invoices, logo, mailer, pdf, profiles, registry, ubl, validate, vat, vies
+from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
+from .invoices import PARTNER_FIELDS
+from .autoexit import SOCKET_PATH
+from .security import (LocalHostMiddleware, allowed_hosts, csrf_cookie, protect_forms, same_origin_socket,
+                       set_csrf_cookie)
+from .web import BASE, ui
+
+
+def _load_env() -> None:
+    env = BASE.parent / ".env"
+    if env.exists():
+        for line in env.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+_load_env()
+profiles.migrate_legacy()
+
+_PROFILE_URL = re.compile(r"^/p/([^/]+)(/.*)?$")
+# Paths that do not belong to a single company.
+_GLOBAL_PATHS = ("/firmy", "/static")
+
+
+class ProfileMiddleware:
+    """/p/<slug>/faktury/... → the route /faktury/... working on <slug>'s database.
+    The prefix becomes the ASGI root_path, so routes stay profile-agnostic."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        path = scope["path"]
+        m = _PROFILE_URL.match(path)
+        if not m:
+            if path == "/" or path.startswith(_GLOBAL_PATHS):
+                token = db.use(None)
+                try:
+                    return await self.app(scope, receive, send)
+                finally:
+                    db.release(token)
+            # an old bookmark like /faktury/12: fine when there is only one company
+            only = profiles.list_all()
+            target = f"/p/{only[0].slug}{path}" if len(only) == 1 else "/firmy"
+            if scope.get("query_string") and len(only) == 1:
+                target += "?" + scope["query_string"].decode("latin-1")
+            return await RedirectResponse(target, status_code=307)(scope, receive, send)
+        slug, rest = m.group(1), m.group(2)
+        if not profiles.exists(slug):
+            return await HTMLResponse("Firma neexistuje", status_code=404)(scope, receive, send)
+        if not rest:
+            return await RedirectResponse(f"/p/{slug}/faktury")(scope, receive, send)
+        token = db.use(profiles.path_of(slug))
+        try:
+            scope = dict(scope, root_path=scope.get("root_path", "") + f"/p/{slug}")
+            await self.app(scope, receive, send)
+        finally:
+            db.release(token)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    stop = Event()
+    worker = Thread(target=backups.run_daily, args=(stop,), name="fakturacia-backups")
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        await asyncio.to_thread(worker.join)
+
+
+app = FastAPI(title="Fakturácia", lifespan=lifespan, dependencies=[Depends(protect_forms)])
+app.state.allowed_hosts = allowed_hosts()
+app.add_middleware(ProfileMiddleware)
+app.add_middleware(LocalHostMiddleware)
+app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
+
+
+def _auto_exit() -> bool:
+    """Set by `python -m app --auto-exit`."""
+    return getattr(app.state, "auto_exit", False)
+
+
+async def presence(websocket: WebSocket) -> None:
+    """Held open by every page; AutoExit counts it."""
+    if not _auto_exit() or not same_origin_socket(websocket):
+        return await websocket.close()
+    await websocket.accept()
+    while (await websocket.receive())["type"] != "websocket.disconnect":
+        pass
+
+
+# Not a FastAPI route: the app-wide form protection depends on an HTTP request.
+app.router.add_websocket_route(SOCKET_PATH, presence)
+
+
+def _prefix() -> str:
+    path = db.current_path()
+    return f"/p/{path.stem}" if path else ""
+
+
+def render(request: Request, name: str, **ctx) -> HTMLResponse:
+    ctx.setdefault("msg", request.query_params.get("msg", ""))
+    ctx.setdefault("err", request.query_params.get("err", ""))
+    ctx["P"] = _prefix()
+    ctx["auto_exit"] = _auto_exit()
+    ctx["route"] = get_route_path(request.scope)
+    if db.current_path():
+        ctx.setdefault("company", db.get_settings().get("company_name") or db.current_path().stem)
+    cookie = csrf_cookie(request)
+    ctx["csrf_token"] = cookie or secrets.token_urlsafe(32)
+    response = ui.TemplateResponse(request, name, ctx, headers={"Cache-Control": "no-store"})
+    if cookie is None:
+        set_csrf_cookie(request, response, ctx["csrf_token"])
+    return response
+
+
+def redirect(url: str, msg: str = "", err: str = "") -> RedirectResponse:
+    if url.startswith("/") and not url.startswith(("/p/", "/firmy")):
+        url = _prefix() + url
+    if msg:
+        url += ("&" if "?" in url else "?") + "msg=" + quote(msg)
+    if err:
+        url += ("&" if "?" in url else "?") + "err=" + quote(err)
+    return RedirectResponse(url, status_code=303)
+
+
+def _partners(include_archived: bool = False):
+    with db.tx() as c:
+        sql = "SELECT * FROM partners"
+        if not include_archived:
+            sql += " WHERE archived = 0"
+        return [dict(r) for r in c.execute(sql + " ORDER BY name COLLATE NOCASE")]
+
+
+def _settings_ready(s: dict) -> bool:
+    return all(s.get(k) for k in ("company_name", "company_ico", "iban"))
+
+
+@app.get("/")
+def home():
+    if db.current_path():
+        return redirect("/faktury")
+    only = profiles.list_all()
+    return RedirectResponse(f"/p/{only[0].slug}/faktury" if len(only) == 1 else "/firmy")
+
+
+# ---------------- invoices ----------------
+
+@app.get("/faktury", response_class=HTMLResponse)
+def invoice_list(request: Request, status: str = "", q: str = "", year: str | None = None):
+    all_invoices = invoices.list_all()
+    by_year = {}
+    for inv in all_invoices:
+        by_year.setdefault(f"{inv.issue.year:04d}", []).append(inv)
+    this_year = f"{date.today().year:04d}"
+    years = by_year.keys() | {this_year}
+    # an empty value is the explicit choice "all years"; a missing or unknown year means the current one
+    if year != "" and year not in years:
+        year = this_year
+    period_invoices = by_year.get(year, []) if year else all_invoices
+    # the summary follows the year and the search; the status tabs only narrow the table
+    found = invoices.filter_list(period_invoices, "", q)
+    items = invoices.filter_list(found, status)
+    unpaid = invoices.filter_list(found, "unpaid")
+    unpaid_totals = {}
+    for inv in unpaid:
+        unpaid_totals[inv.currency] = unpaid_totals.get(inv.currency, dec(0)) + inv.balance
+    turnover_totals = {}
+    for inv in found:
+        turnover_totals[inv.currency] = turnover_totals.get(inv.currency, dec(0)) + inv.totals.gross
+    return render(
+        request, "invoices.html", invoices=items, status=status, q=q,
+        year=year, years=sorted(years, reverse=True), has_invoices=bool(all_invoices),
+        unpaid_totals=sorted(unpaid_totals.items()) or [("EUR", dec(0))],
+        turnover_totals=sorted(turnover_totals.items()) or [("EUR", dec(0))],
+        unpaid_count=len(unpaid),
+        overdue_count=sum(1 for v in unpaid if v.is_overdue),
+        settings_ready=_settings_ready(db.get_settings()),
+        today=date.today().isoformat(),
+    )
+
+
+def _invoice_form_ctx(header: dict, items: list[dict], *, raw: bool = False, partner_id: int | None = None,
+                      item_errors: dict[int, dict[str, str]] | None = None) -> dict:
+    """partner_id: the partner of the edited invoice, offered even when archived."""
+    settings = db.get_settings()
+    partners = [p for p in _partners(include_archived=True) if not p["archived"] or p["id"] == partner_id]
+    try:
+        default_due_days = invoices.default_due_days(settings)
+    except invoices.DueDaysError:  # an existing invoice can be edited even so
+        default_due_days = None
+    due_days = {}  # partners with an unusable value are left out
+    for p in partners:
+        try:
+            due_days[p["id"]] = invoices.partner_due_days(p, default_due_days)
+        except invoices.PartnerDueDaysError:
+            pass
+    if not raw:
+        advance = dec(header.get("advance_amount"))
+        header = dict(header, advance_amount=fmt_price(advance) if advance else "",
+                      vat_text=vat.custom_text(header.get("vat_text", "")))
+        # Only stored values and defaults need formatting. Submitted strings must
+        # reach the template unchanged, including values that failed validation.
+        items = [
+            dict(it, quantity=fmt_num(dec(it.get("quantity"), "1")),
+                 unit_price=fmt_price(dec(it["unit_price"])) if "unit_price" in it else "",
+                 vat_rate=fmt_num(dec(it.get("vat_rate", settings["default_vat_rate"]))))
+            for it in items or [{}]
+        ]
+    return {"h": header, "items": items or [{}], "partners": partners,
+            "regimes": {p["id"]: vat.suggest(settings["company_ic_dph"], p) for p in partners},
+            "REGIMES": vat.REGIMES, "default_due_days": default_due_days, "due_days": due_days,
+            "settings": settings, "item_errors": item_errors or {}}
+
+
+class InvoiceFormError(ValueError):
+    def __init__(self, item_errors: dict[int, dict[str, str]]):
+        super().__init__("Oprav označené číselné hodnoty položiek.")
+        self.item_errors = item_errors
+
+
+async def _invoice_form_error(request: Request, invoice_id: int | None, error: ValueError) -> HTMLResponse:
+    form = await request.form()
+    item_errors = error.item_errors if isinstance(error, InvoiceFormError) else None
+    partner_id = _get(invoice_id).partner_id if invoice_id else None
+    return render(request, "invoice_form.html", invoice_id=invoice_id, err=str(error),
+                  **_invoice_form_ctx(dict(form), _raw_from_form(form), raw=True, partner_id=partner_id,
+                                      item_errors=item_errors))
+
+
+@app.get("/faktury/nova", response_class=HTMLResponse)
+def invoice_new(request: Request, partner_id: int | None = None, kopia: int | None = None):
+    s = db.get_settings()
+    src = invoices.load(kopia) if kopia else None
+    try:
+        header = invoices.defaults_for_new(s, src.partner_id if src else partner_id)
+    except invoices.NumberFormatError:
+        return redirect("/nastavenia", err="Pred vystavením faktúry oprav formát čísla v nastaveniach.")
+    except invoices.PartnerDueDaysError as e:
+        return redirect(f"/partneri/{e.partner_id}", err=str(e))
+    except invoices.DueDaysError:
+        return redirect("/nastavenia", err="Pred vystavením faktúry oprav predvolenú splatnosť v nastaveniach.")
+    items: list[dict] = []
+    if src:
+        header.update({
+            "partner_id": src.partner_id,
+            "currency": src.currency,
+            "vat_regime": src.vat_regime,
+            "vat_text": src.vat_text,
+            "buyer_reference": src.buyer_reference,
+            "order_reference": "",
+            "note": src.note,
+            "footer_note": src.footer_note,
+        })
+        items = src.items
+    ctx = _invoice_form_ctx(header, items)
+    if header["partner_id"] and header["partner_id"] not in {p["id"] for p in ctx["partners"]}:
+        ctx["err"] = "Pôvodný odberateľ je archivovaný. Vyber iného alebo ho najprv obnov v časti Partneri."
+    return render(request, "invoice_form.html", invoice_id=None, **ctx)
+
+
+async def _parse_invoice_form(request: Request) -> tuple[dict, list[Line]]:
+    form = await request.form()
+    header = {k: (form.get(k) or "").strip() for k in [
+        "number", "partner_id", "issue_date", "delivery_date", "due_date", "variable_symbol",
+        "constant_symbol", "buyer_reference", "order_reference", "currency", "note", "footer_note",
+    ]}
+    header["currency"] = header["currency"] or "EUR"
+    if "advance_amount" in form:
+        header["advance_amount"] = (form.get("advance_amount") or "").strip()
+    for key in ("vat_regime", "vat_text"):
+        if key in form:
+            header[key] = (form.get(key) or "").strip()
+    lines = []
+    item_errors = {}
+    for index, item in enumerate(_raw_from_form(form)):
+        if not item["description"].strip() and not item["unit_price"].strip():
+            continue
+        values = {}
+        errors = {}
+        for field, label, default in (("quantity", "Množstvo", "1"),
+                                      ("unit_price", "Cena", "0"),
+                                      ("vat_rate", "DPH", "0")):
+            try:
+                values[field] = parse_item_number(item[field], label, default)
+            except ValueError as e:
+                errors[field] = str(e)
+        if errors:
+            item_errors[index] = errors
+        else:
+            lines.append(Line(description=item["description"].strip(), unit=item["unit"], **values))
+    if item_errors:
+        raise InvoiceFormError(item_errors)
+    if not header["partner_id"]:
+        raise ValueError("Vyber odberateľa")
+    if not header["number"]:
+        raise ValueError("Vyplň číslo faktúry")
+    header["refresh"] = form.get("refresh_snapshots") == "1"
+    return header, lines
+
+
+@app.post("/faktury/nova")
+async def invoice_create(request: Request):
+    try:
+        header, lines = await _parse_invoice_form(request)
+        new_id = invoices.save(None, header, lines, True)
+    except ValueError as e:
+        return await _invoice_form_error(request, None, e)
+    return redirect(f"/faktury/{new_id}", msg="Faktúra bola vystavená")
+
+
+def _raw_from_form(form) -> list[dict]:
+    return [
+        {"description": d, "quantity": q, "unit": u, "unit_price": p, "vat_rate": v}
+        for d, q, u, p, v in zip(form.getlist("desc"), form.getlist("qty"), form.getlist("unit"),
+                                 form.getlist("price"), form.getlist("vat"))
+    ]
+
+
+def _get(invoice_id: int):
+    inv = invoices.load(invoice_id)
+    if not inv:
+        raise HTTPException(404, "Faktúra neexistuje")
+    return inv
+
+
+@app.get("/faktury/{invoice_id}", response_class=HTMLResponse)
+def invoice_detail(request: Request, invoice_id: int):
+    inv = _get(invoice_id)
+    return render(request, "invoice_detail.html", inv=inv, today=date.today().isoformat(),
+                  check=_check_xml(inv), REGIMES=vat.REGIMES, missing_ids=ubl.parties_without_endpoint(inv))
+
+
+def _check_xml(inv) -> validate.Result | str:
+    """Validation result, or an error message if the validator itself failed."""
+    try:
+        return validate.validate(ubl.build(inv))
+    except Exception as e:  # missing rules, Saxon problem… – show it, don't break the page
+        return f"Validáciu XML sa nepodarilo spustiť: {e}"
+
+
+@app.get("/faktury/{invoice_id}/upravit", response_class=HTMLResponse)
+def invoice_edit(request: Request, invoice_id: int):
+    inv = _get(invoice_id)
+    return render(request, "invoice_form.html", invoice_id=invoice_id,
+                  **_invoice_form_ctx(inv.row, inv.items, partner_id=inv.partner_id))
+
+
+@app.post("/faktury/{invoice_id}/upravit")
+async def invoice_update(request: Request, invoice_id: int):
+    inv = _get(invoice_id)
+    try:
+        header, lines = await _parse_invoice_form(request)
+        refresh = header.pop("refresh") or str(inv.partner_id) != header["partner_id"]
+        invoices.save(invoice_id, header, lines, refresh)
+    except ValueError as e:
+        return await _invoice_form_error(request, invoice_id, e)
+    return redirect(f"/faktury/{invoice_id}", msg="Faktúra bola uložená")
+
+
+@app.post("/faktury/{invoice_id}/uhrada")
+async def invoice_paid(request: Request, invoice_id: int):
+    form = await request.form()
+    detail = f"/faktury/{invoice_id}"
+    back = form.get("back")
+    if back not in {f"/faktury?status={status}" for status in ("", "unpaid", "overdue", "paid")}:
+        back = detail
+    else:
+        # an empty year is kept: it means all years, a missing one the current year
+        filters = urlencode({key: form[key] for key in ("year", "q") if key in form})
+        if filters:
+            back += "&" + filters
+    try:
+        added = invoices.settle(invoice_id, (form.get("paid_date") or "").strip())
+    except ValueError as e:
+        return redirect(detail, err=str(e))
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    return redirect(back, msg="Úhrada zaznamenaná" if added else "Faktúra je vyrovnaná")
+
+
+@app.post("/faktury/{invoice_id}/uhrady")
+@app.post("/faktury/{invoice_id}/uhrady/{payment_id}")
+async def invoice_payment_save(request: Request, invoice_id: int, payment_id: int | None = None):
+    form = await request.form()
+    detail = f"/faktury/{invoice_id}"
+    try:
+        invoices.save_payment(
+            invoice_id, (form.get("amount") or "").strip(),
+            (form.get("payment_date") or "").strip(), payment_id,
+        )
+    except ValueError as e:
+        return redirect(detail, err=str(e))
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    return redirect(detail, msg="Úhrada bola uložená")
+
+
+@app.post("/faktury/{invoice_id}/uhrady/{payment_id}/zmazat")
+def invoice_payment_delete(invoice_id: int, payment_id: int):
+    try:
+        invoices.delete_payment(invoice_id, payment_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    return redirect(f"/faktury/{invoice_id}", msg="Úhrada bola odstránená")
+
+
+@app.post("/faktury/{invoice_id}/zmazat")
+def invoice_delete(invoice_id: int):
+    invoices.delete(invoice_id)
+    return redirect("/faktury", msg="Faktúra bola zmazaná")
+
+
+@app.get("/faktury/{invoice_id}/pdf")
+def invoice_pdf(invoice_id: int, download: int = 0):
+    inv = _get(invoice_id)
+    disp = "attachment" if download else "inline"
+    return Response(pdf.build(inv), media_type="application/pdf",
+                    headers={"Content-Disposition": pdf.content_disposition(disp, pdf.pdf_filename(inv))})
+
+
+@app.get("/faktury/{invoice_id}/xml")
+def invoice_xml(invoice_id: int):
+    inv = _get(invoice_id)
+    return Response(ubl.build(inv), media_type="application/xml",
+                    headers={"Content-Disposition": pdf.content_disposition("attachment", pdf.xml_filename(inv))})
+
+
+@app.get("/faktury/{invoice_id}/nahlad", response_class=HTMLResponse)
+def invoice_preview(invoice_id: int):
+    return HTMLResponse(pdf.render_html(_get(invoice_id)))
+
+
+@app.get("/faktury/{invoice_id}/odoslat", response_class=HTMLResponse)
+def invoice_send_form(request: Request, invoice_id: int):
+    inv = _get(invoice_id)
+    s = db.get_settings()
+    return render(
+        request, "invoice_send.html", inv=inv,
+        to=inv.buyer.get("email", ""), cc=inv.buyer.get("email_cc", ""),
+        subject=mailer.fill(s["email_subject"], inv, s),
+        body=mailer.fill(s["email_body"], inv, s),
+        email_setup_error=mailer.setup_error(s, db.current_path().stem),
+        check=_check_xml(inv), attach_xml=True, pdf_name=pdf.pdf_filename(inv), xml_name=pdf.xml_filename(inv),
+    )
+
+
+@app.post("/faktury/{invoice_id}/odoslat")
+async def invoice_send(request: Request, invoice_id: int):
+    inv = _get(invoice_id)
+    form = await request.form()
+    s = db.get_settings()
+    retry = form.get("retry") == "1"  # only for the addresses refused before
+    if retry:
+        s["smtp_bcc"] = form.get("bcc", "")
+    atts = [(pdf.pdf_filename(inv), pdf.build(inv), "application", "pdf")]
+    if form.get("attach_xml"):
+        atts.append((pdf.xml_filename(inv), ubl.build(inv), "application", "xml"))
+    try:
+        delivery = mailer.send(settings=s, slug=db.current_path().stem,
+                               to=form.get("to", ""), cc=form.get("cc", ""),
+                               subject=form.get("subject", ""), body=form.get("body", ""),
+                               attachments=atts)
+    except Exception as e:
+        error = f"Odoslanie zlyhalo: {e}"
+        if retry:  # stay with the refused addresses
+            return _retry_form(request, inv, form, form.get("to", ""), form.get("cc", ""), form.get("bcc", ""), error)
+        return redirect(f"/faktury/{invoice_id}/odoslat", err=error)
+    reached = any(address not in delivery.refused for address in delivery.to)
+    invoices.record_delivery(invoice_id, delivery.accepted, reached=reached, append=retry)
+    if not delivery.refused:
+        return redirect(f"/faktury/{invoice_id}", msg="Faktúra bola odoslaná")
+
+    # Offer another attempt for the refused addresses only, so the others get no duplicate.
+    to, cc, bcc = ([a for a in group if a in delivery.refused]
+                   for group in (delivery.to, delivery.cc, delivery.bcc))
+    if not to:
+        to, cc = cc, []
+    if not to:
+        to, bcc = bcc, []
+    return _retry_form(
+        request, inv, form, ", ".join(to), ", ".join(cc), ", ".join(bcc),
+        f"Server odmietol: {delivery.refused_text}. Prijal: {', '.join(delivery.accepted)}. "
+        "Oprav adresu a odošli znova. Správa pôjde iba na adresy uvedené nižšie.",
+    )
+
+
+def _retry_form(request: Request, inv, form, to: str, cc: str, bcc: str, error: str) -> HTMLResponse:
+    return render(
+        request, "invoice_send.html", inv=inv, retry=True, to=to, cc=cc, bcc=bcc,
+        subject=form.get("subject", ""), body=form.get("body", ""), attach_xml=bool(form.get("attach_xml")),
+        email_setup_error="", check=_check_xml(inv), err=error,
+        pdf_name=pdf.pdf_filename(inv), xml_name=pdf.xml_filename(inv),
+    )
+
+
+# ---------------- partners ----------------
+
+@app.get("/partneri", response_class=HTMLResponse)
+def partner_list(request: Request, archiv: int = 0, q: str = ""):
+    rows = _partners(include_archived=bool(archiv))
+    if q:
+        ql = q.lower()
+        rows = [p for p in rows if ql in p["name"].lower() or ql in p["ico"]]
+    return render(request, "partners.html", partners=rows, archiv=archiv, q=q)
+
+
+@app.get("/partneri/novy", response_class=HTMLResponse)
+def partner_new(request: Request):
+    return render(request, "partner_form.html", p={"country": "SK"}, partner_id=None)
+
+
+@app.get("/partneri/{partner_id}", response_class=HTMLResponse)
+def partner_edit(request: Request, partner_id: int):
+    with db.tx() as c:
+        p = c.execute("SELECT * FROM partners WHERE id = ?", (partner_id,)).fetchone()
+        n = c.execute("SELECT count(*) FROM invoices WHERE partner_id = ?", (partner_id,)).fetchone()[0]
+    if not p:
+        raise HTTPException(404)
+    return render(request, "partner_form.html", p=dict(p), partner_id=partner_id, invoice_count=n)
+
+
+def _partner_values(form) -> dict:
+    v = {k: (form.get(k) or "").strip() for k in PARTNER_FIELDS}
+    v["country"] = (v["country"] or "SK").upper()
+    v["due_days"] = invoices.parse_due_days(v["due_days"])
+    if not v["name"]:
+        raise ValueError("Názov partnera je povinný")
+    return v
+
+
+@app.post("/partneri/novy")
+async def partner_create(request: Request):
+    form = await request.form()
+    try:
+        v = _partner_values(form)
+    except ValueError as e:
+        return render(request, "partner_form.html", p=dict(form), partner_id=None, err=str(e))
+    with db.tx() as c:
+        cols = ", ".join(v)
+        pid = c.execute(f"INSERT INTO partners ({cols}) VALUES ({', '.join('?' * len(v))})",
+                        list(v.values())).lastrowid
+    if form.get("then") == "invoice":
+        return redirect(f"/faktury/nova?partner_id={pid}")
+    return redirect("/partneri", msg=f"Partner {v['name']} bol pridaný")
+
+
+@app.post("/partneri/{partner_id}")
+async def partner_update(request: Request, partner_id: int):
+    form = await request.form()
+    try:
+        v = _partner_values(form)
+    except ValueError as e:
+        return render(request, "partner_form.html", p=dict(form), partner_id=partner_id, err=str(e))
+    v["archived"] = 1 if form.get("archived") else 0
+    with db.tx() as c:
+        sets = ", ".join(f"{k} = ?" for k in v)
+        c.execute(f"UPDATE partners SET {sets} WHERE id = ?", [*v.values(), partner_id])
+    return redirect("/partneri", msg="Partner bol uložený")
+
+
+@app.post("/partneri/{partner_id}/zmazat")
+def partner_delete(partner_id: int):
+    with db.tx() as c:
+        n = c.execute("SELECT count(*) FROM invoices WHERE partner_id = ?", (partner_id,)).fetchone()[0]
+        if n:
+            return redirect(f"/partneri/{partner_id}",
+                            err="Partner má faktúry – namiesto zmazania ho archivuj")
+        c.execute("DELETE FROM partners WHERE id = ?", (partner_id,))
+    return redirect("/partneri", msg="Partner bol zmazaný")
+
+
+# ---------------- VAT number check (EU VIES) ----------------
+
+@app.get("/overit-ic-dph")
+@app.get("/firmy/overit-ic-dph")  # also without a company, e.g. in the new company form
+def vat_check(ic_dph: str = ""):
+    return JSONResponse(vies.check(ic_dph).to_dict())
+
+
+# ---------------- settings ----------------
+
+def _render_settings(request: Request, settings: dict, *, preview_number: str = "",
+                     number_format_error: str = "", due_days_error: str = "") -> HTMLResponse:
+    slug = db.current_path().stem
+    gmail_account, gmail_local_error = None, ""
+    try:
+        gmail_account = gmail.account(slug)
+    except gmail.GmailError:
+        pass
+    try:
+        _gmail_origin(request)
+    except gmail.GmailError as exc:
+        gmail_local_error = str(exc)
+    found = logo.get()
+    response = render(request, "settings.html", s=settings, logo_version=found[2] if found else None,
+                      password_env=mailer.password_env(slug),
+                      has_password=bool(mailer.password(slug)), gmail_account=gmail_account,
+                      gmail_local_error=gmail_local_error,
+                      google_configured=gmail.configured(), preview_number=preview_number,
+                      number_format_error=number_format_error, due_days_error=due_days_error)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/nastavenia", response_class=HTMLResponse)
+def settings_form(request: Request):
+    settings = db.get_settings()
+    errors = _settings_errors(settings)
+    preview_number = "" if "number_format_error" in errors else invoices.next_number(settings["number_format"])
+    return _render_settings(request, settings, preview_number=preview_number, **errors)
+
+
+def _settings_errors(values: dict) -> dict[str, str]:
+    """Errors of the submitted or stored settings, named as _render_settings() takes them."""
+    errors = {}
+    try:
+        if "number_format" in values:
+            invoices.validate_number_format(values["number_format"].strip())
+    except invoices.NumberFormatError as e:
+        errors["number_format_error"] = str(e)
+    try:
+        invoices.parse_due_days(values.get("default_due_days", ""))
+    except invoices.DueDaysError as e:
+        errors["due_days_error"] = str(e)
+    return errors
+
+
+@app.post("/nastavenia")
+async def settings_save(request: Request):
+    form = await request.form()
+    values = {k: v for k, v in form.items() if isinstance(v, str)}
+    if errors := _settings_errors(values):
+        return _render_settings(request, db.get_settings() | values, **errors)
+    db.save_settings(values)
+    return redirect("/nastavenia", msg="Nastavenia boli uložené")
+
+
+@app.get("/nastavenia/logo")
+def logo_image():
+    found = logo.get()
+    if not found:
+        raise HTTPException(404)
+    mime, data, _ = found
+    # an SVG opened directly must not run anything, even though uploads are checked
+    return Response(data, media_type=mime, headers={
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+        "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache"})
+
+
+@app.post("/nastavenia/logo")
+async def logo_upload(request: Request):
+    form = await request.form()
+    upload = form.get("file")
+    if not upload or isinstance(upload, str) or not upload.filename:
+        return redirect("/nastavenia", err="Vyber súbor s logom")
+    data = await upload.read(logo.MAX_BYTES + 1)
+    try:
+        logo.save(data)
+    except ValueError as e:
+        return redirect("/nastavenia", err=str(e))
+    return redirect("/nastavenia", msg="Logo bolo uložené")
+
+
+@app.post("/nastavenia/logo/zmazat")
+def logo_delete():
+    logo.delete()
+    return redirect("/nastavenia", msg="Logo bolo odstránené")
+
+
+@app.post("/nastavenia/email/test")
+async def settings_test_email(request: Request):
+    form = await request.form()
+    settings = db.get_settings()
+    for key in ("email_provider", "company_name", "smtp_host", "smtp_port", "smtp_security", "smtp_user", "smtp_from"):
+        if isinstance(value := form.get(key), str):
+            settings[key] = value.strip()
+    if settings["email_provider"] != "gmail" and settings["smtp_security"] not in ("starttls", "ssl", "none"):
+        raise HTTPException(400, "Vyber platné zabezpečenie SMTP.")
+    try:
+        recipient = await run_in_threadpool(
+            mailer.send_test, settings=settings, slug=db.current_path().stem, to=str(form.get("to", "")))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"message": f"Odoslané na {recipient}"}
+
+
+@app.post("/nastavenia/zaloha")
+def settings_backup():
+    try:
+        backups.send_now(db.current_path(), date.today())
+    except (OSError, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"message": "Záloha bola odoslaná e-mailom"}
+
+
+_GMAIL_STATE_COOKIE = "fakturacia_gmail_state"
+_GMAIL_SETTINGS = "/nastavenia/gmail"
+
+
+def _gmail_origin(request: Request) -> str:
+    if (request.url.scheme != "http" or request.url.hostname not in ("127.0.0.1", "::1", "localhost")
+            or not request.client or request.client.host not in ("127.0.0.1", "::1")):
+        raise gmail.GmailError("Nastavenia Gmailu otvor cez lokálnu adresu aplikácie, napríklad http://127.0.0.1:8765.")
+    return request.state.origin
+
+
+@app.post(_GMAIL_SETTINGS + "/heslo")
+async def gmail_app_password(request: Request):
+    form = await request.form()
+    try:
+        _gmail_origin(request)
+        await run_in_threadpool(mailer.connect_gmail, db.current_path().stem,
+                                str(form.get("gmail_email", "")), str(form.get("gmail_app_password", "")))
+    except ValueError as exc:
+        return redirect("/nastavenia", err=str(exc))
+    db.save_settings({"email_provider": "gmail"})
+    return redirect("/nastavenia", msg="Účet Google bol pripojený")
+
+
+@app.post(_GMAIL_SETTINGS + "/pripojit")
+def gmail_connect(request: Request):
+    try:
+        origin = _gmail_origin(request)
+        path = _prefix() + _GMAIL_SETTINGS
+        url, state = gmail.start_authorization(db.current_path().stem, origin + path + "/callback")
+    except gmail.GmailError as exc:
+        return redirect("/nastavenia", err=str(exc))
+    response = RedirectResponse(url, status_code=303, headers={"Cache-Control": "no-store"})
+    response.set_cookie(_GMAIL_STATE_COOKIE, state, max_age=gmail.AUTH_TIMEOUT, httponly=True, path=path)
+    return response
+
+
+@app.get(_GMAIL_SETTINGS + "/callback")
+def gmail_callback(request: Request, state: str = "", code: str = ""):
+    path = _prefix() + _GMAIL_SETTINGS
+    browser_state = request.cookies.get(_GMAIL_STATE_COOKIE, "")
+    try:
+        callback_url = _gmail_origin(request) + path + "/callback"
+        gmail.finish_authorization(db.current_path().stem, callback_url, state, browser_state, code)
+        db.save_settings({"email_provider": "gmail"})
+        response = redirect("/nastavenia", msg="Účet Google bol pripojený")
+    except gmail.GmailError as exc:
+        response = redirect("/nastavenia", err=str(exc))
+    if state and state == browser_state:
+        response.delete_cookie(_GMAIL_STATE_COOKIE, path=path)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@app.post(_GMAIL_SETTINGS + "/odpojit")
+def gmail_disconnect(request: Request):
+    try:
+        _gmail_origin(request)
+        gmail.disconnect(db.current_path().stem)
+    except gmail.GmailError as exc:
+        return redirect("/nastavenia", err=str(exc))
+    except OSError:
+        return redirect("/nastavenia", err="Účet Google sa nepodarilo odpojiť.")
+    response = redirect("/nastavenia", msg="Účet Google bol odpojený z aplikácie")
+    response.delete_cookie(_GMAIL_STATE_COOKIE, path=_prefix() + _GMAIL_SETTINGS)
+    return response
+
+
+# ---------------- companies (billing profiles) ----------------
+
+@app.get("/firmy", response_class=HTMLResponse)
+def company_list(request: Request):
+    return render(request, "companies.html", companies=profiles.list_all(), lookup_source=registry.source(),
+                  archived=profiles.list_all(archived=True))
+
+
+@app.get("/firmy/hladat")
+def company_search(q: str = ""):
+    """Live lookup in public registers for the new-company form."""
+    try:
+        found = registry.search(q)
+    except registry.RegistryError as e:
+        return JSONResponse({"results": [], "error": str(e)}, status_code=502)
+    return {"results": [c.as_json() for c in found], "source": registry.source()}
+
+
+@app.post("/firmy/nova")
+async def company_create(request: Request):
+    form = await request.form()
+    details = {k: v for k, v in form.items() if k.startswith("company_") and isinstance(v, str)}
+    try:
+        p = profiles.create(form.get("name") or "", form.get("slug") or "", details)
+    except ValueError as e:
+        return redirect("/firmy", err=str(e))
+    hint = "skontroluj údaje z registra a doplň bankové spojenie" if details.get("company_ico") \
+        else "doplň jej údaje"
+    return redirect(f"/p/{p.slug}/nastavenia", msg=f"Firma {p.label} bola založená – {hint}")
+
+
+@app.post("/firmy/import")
+async def company_import(request: Request):
+    form = await request.form()
+    upload = form.get("file")
+    if not upload or isinstance(upload, str) or not upload.filename:
+        return redirect("/firmy", err="Vyber súbor s databázou firmy")
+    try:
+        p = profiles.import_bytes(await upload.read(), upload.filename, form.get("slug") or "")
+    except ValueError as e:
+        return redirect("/firmy", err=str(e))
+    return redirect("/firmy", msg=f"Firma {p.label} bola importovaná")
+
+
+@app.get("/firmy/{slug}/export")
+def company_export(slug: str):
+    if not profiles.exists(slug):
+        raise HTTPException(404, "Firma neexistuje")
+    name = f"{slug}-{date.today():%Y%m%d}.sqlite"
+    return Response(profiles.export_bytes(slug), media_type="application/vnd.sqlite3",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.post("/firmy/{slug}/archivovat")
+def company_archive(slug: str):
+    try:
+        profiles.archive(slug)
+    except ValueError as e:
+        return redirect("/firmy", err=str(e))
+    return redirect("/firmy", msg="Firma bola presunutá do archívu")
+
+
+@app.post("/firmy/{slug}/obnovit")
+def company_restore(slug: str):
+    try:
+        profiles.restore(slug)
+    except ValueError as e:
+        return redirect("/firmy", err=str(e))
+    return redirect("/firmy", msg="Firma bola obnovená z archívu")

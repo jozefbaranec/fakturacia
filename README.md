@@ -1,0 +1,318 @@
+# Fakturácia
+
+*A local, single-user invoicing app for Slovak businesses: accessible PDF/A-3 and PDF/UA-1 invoices with PAY by square QR codes and embedded UBL 2.1 / Peppol BIS Billing 3.0 XML. It runs on your own computer and keeps all data there. The interface and documentation are in Slovak. MIT licensed.*
+
+Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a faktúry ukladá iba tam.
+
+![Zoznam faktúr](docs/screenshots/faktury.png)
+
+## Čo vie
+
+- viac vlastných firiem, každá vo vlastnej databáze (export / import / archív)
+- partneri (odberatelia) s vyhľadaním údajov podľa názvu, IČO alebo IČ DPH
+- overenie IČ DPH v registri EÚ VIES
+- vystavenie, úprava a kopírovanie faktúr, číselný rad
+- faktúry bez DPH pre platiteľov v EÚ: služby s prenesením daňovej povinnosti (reverse charge) a dodanie tovaru
+- Prístupné PDF (PDF/A-3a a PDF/UA-1) s QR kódom **PAY by square**, logom a vloženým XML
+- XML **UBL 2.1 / EN 16931 / Peppol BIS Billing 3.0** a jeho kontrola priamo v počítači
+- odoslanie e-mailom cez Gmail alebo vlastný SMTP
+- ručné zadávanie úhrad vrátane čiastočných, odpočet zálohy, prehľad neuhradených a po splatnosti
+- denné zálohy e-mailom
+
+### Čo nevie
+
+- Trojstranný obchod, vývoz mimo EÚ a tuzemské prenesenie daňovej povinnosti. XML by malo nesprávnu kategóriu DPH.
+- Súhrnný výkaz k faktúram do EÚ.
+- Dobropisy a prijaté faktúry.
+- Posielanie do siete Peppol. XML je len súbor, ktorý si stiahneš alebo pošleš e-mailom.
+- Prihlasovanie a viac používateľov. Pozri [Bezpečnosť](#bezpečnosť).
+
+> **Bez záruky.** Aplikácia nenahrádza účtovné ani daňové poradenstvo. Za správnosť vystavených dokladov zodpovedáš ty.
+
+| Faktúra | PDF |
+|---|---|
+| ![Detail faktúry](docs/screenshots/detail.png) | ![Faktúra v PDF](docs/screenshots/pdf.png) |
+
+## Inštalácia
+
+**macOS** (potrebuješ [Homebrew](https://brew.sh)) a **Linux** (Debian, Ubuntu, Fedora):
+
+```bash
+git clone https://github.com/jozefbaranec/fakturacia.git
+```
+
+```bash
+cd fakturacia
+```
+
+```bash
+./install.sh
+```
+
+Skript doplní `uv` a Pango, stiahne pravidlá Peppol na kontrolu XML a vytvorí ikonu aplikácie. Na Linuxe si pri inštalácii Pango vypýta heslo správcu. Spustiť ho môžeš aj opakovane.
+
+Na macOS sa nakoniec otvorí Finder s označenou aplikáciou. Ak ju chceš v Docku, potiahni ju tam.
+
+**Windows:** nainštaluj Git a Pango podľa [ručného postupu](#1-systémové-knižnice-a-uv), stiahni aplikáciu rovnakými príkazmi `git clone` a `cd` a dvakrát klikni na `install.cmd` alebo spusti:
+
+```powershell
+.\install.cmd
+```
+
+Skript `install.ps1` nespúšťaj priamo, Windows to predvolene blokuje.
+
+Na Windows 11 s procesorom ARM, napríklad v Parallels, skript použije Python pre x64, ktorý beží cez emuláciu. Aplikáciu naklonuj na disk Windows, nie do zdieľaného priečinka.
+
+### Odinštalovanie
+
+Na macOS a Linuxe:
+
+```bash
+./uninstall.sh
+```
+
+Na Windows dvakrát klikni na `uninstall.cmd` alebo spusti:
+
+```powershell
+.\uninstall.cmd
+```
+
+Odstráni sa iba ikona. Z Docku ju potiahni von ručne. **Faktúry a nastavenia ostanú v priečinku aplikácie**, preto ho zmaž, až keď ich máš zálohované. Programy `uv` a Pango ostanú tiež, lebo ich môžu používať iné aplikácie.
+
+## Ručná inštalácia
+
+Tieto kroky urobí `install.sh` za teba. Potrebuješ `git`, [uv](https://docs.astral.sh/uv/getting-started/installation/) a knižnicu Pango na tvorbu PDF. Python 3.13 si `uv` stiahne samo.
+
+### 1. Systémové knižnice a uv
+
+**macOS** s [Homebrew](https://brew.sh):
+
+```bash
+brew install uv pango
+```
+
+**Debian a Ubuntu:**
+
+```bash
+sudo apt install git curl libpango-1.0-0 libharfbuzz0b libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core
+```
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+**Fedora:**
+
+```bash
+sudo dnf install git curl pango
+```
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+**Windows.** Tento postup vychádza z návodu knižnice WeasyPrint.
+
+1. Nainštaluj [Git](https://git-scm.com/downloads/win) a [MSYS2](https://www.msys2.org/) s predvolenými nastaveniami.
+2. V okne **MSYS2 UCRT64** spusti `pacman -S mingw-w64-ucrt-x86_64-pango`.
+3. V PowerShelli nainštaluj uv: `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`.
+4. Nastav cestu ku knižniciam: `setx WEASYPRINT_DLL_DIRECTORIES C:\msys64\ucrt64\bin`. Potom otvor nové okno PowerShellu.
+5. Na počítači s procesorom ARM pred prvým `uv run` nastav Python pre x64: `$env:UV_PYTHON = "cpython-3.13-windows-x86_64-none"`.
+
+### 2. Aplikácia
+
+```bash
+git clone https://github.com/jozefbaranec/fakturacia.git
+```
+
+```bash
+cd fakturacia
+```
+
+Stiahni pravidlá Peppol na kontrolu XML. Stačí to raz. S aplikáciou sa nešíria, lebo na to nemajú otvorenú licenciu. Bez nich faktúry vystavíš tiež, ale kontrola XML nebude úplná.
+
+```bash
+uv run --no-dev python scripts/update_rules.py --peppol
+```
+
+### 3. Spustenie
+
+```bash
+uv run --no-dev python -m app
+```
+
+Server sa spustí na http://127.0.0.1:8765 a adresa sa otvorí v prehliadači. Klávesom **ENTER** v termináli ju otvoríš znova, **Ctrl+C** server ukončí. Ak už server beží, príkaz len otvorí prehliadač.
+
+Voľby: `--port 9000`, `--host …`, `--no-browser`, `--auto-exit`, `--window`, `--log-file …`. Pred použitím `--host` si prečítaj časť [Bezpečnosť](#bezpečnosť).
+
+### 4. Spúšťanie ikonou
+
+Aby si nemusel používať terminál, vytvor si ikonu:
+
+```bash
+uv run --no-dev python scripts/install_launcher.py
+```
+
+| Systém | Kde ju nájdeš |
+|---|---|
+| macOS | `Fakturácia` v priečinku `Applications` v domovskom priečinku, dá sa pridať do Docku |
+| Windows | `Fakturacia` v ponuke Štart a na ploche |
+| Linux | `Fakturácia` v menu aplikácií |
+
+Spúšťač pre Windows zatiaľ nebol vyskúšaný a na Linuxe nebol overený v grafickom prostredí.
+
+Ikona spustí server na pozadí a otvorí prehliadač. Po zavretí poslednej stránky aplikácie sa server do pol minúty sám ukončí. Počas pripájania účtu Google čaká najviac 10 minút. Ak prehliadač uspí nepoužívanú kartu, server sa môže ukončiť tiež. Vtedy klikni na ikonu znova.
+
+Kým server beží, vidíš to aj v systéme:
+
+- **macOS:** Fakturácia je v Docku označená ako spustená. Klik na ikonu otvorí stránku a **Ukončiť** (⌘Q) server hneď vypne.
+- **Windows a Linux:** v paneli úloh je minimalizované okno Fakturácie s tlačidlami **Otvoriť** a **Ukončiť**. Zavretie okna server tiež vypne.
+
+Výpis servera je v súbore `data/fakturacia.log`. Pozri sa doň, keď sa aplikácia neotvorí. Po presunutí priečinka s aplikáciou vytvor ikonu znova.
+
+## Prvá faktúra
+
+1. Na stránke **Firmy** začni písať názov alebo IČO svojej firmy, vyber ju zo zoznamu a klikni na **Založiť firmu**. Údaje môžeš zadať aj ručne.
+2. V **Nastaveniach** skontroluj adresu, IČO, DIČ a IČ DPH. Doplň **IBAN**, bez neho na faktúre nebude QR kód. Môžeš nahrať aj logo.
+3. V časti **Partneri** pridaj odberateľa.
+4. Klikni na **+ Nová faktúra**, vyber odberateľa, vyplň položky a klikni na **Vystaviť faktúru**.
+5. Na detaile faktúry skontroluj náhľad a výsledok kontroly XML. Potom stiahni PDF alebo faktúru pošli e-mailom.
+
+## Odosielanie e-mailov
+
+V nastaveniach firmy otvor **E-mail** a vyber spôsob odosielania. Gmail pripojíš priamo v nastaveniach. Pri ostatných spôsoboch ulož prihlasovacie údaje do súboru `.env`, ktorý vytvoríš skopírovaním `.env.example`, a po jeho zmene reštartuj aplikáciu.
+
+- **Gmail s heslom aplikácie.** V účte Google zapni dvojstupňové overenie a na stránke [Heslá aplikácií](https://myaccount.google.com/apppasswords) vytvor heslo. Otvor aplikáciu cez lokálnu adresu `http://127.0.0.1:8765`, vyber **Gmail**, zadaj adresu a heslo aplikácie a klikni na **Pripojiť Gmail**. Heslo sa uloží, až keď ho Google prijme. Ak stránka s heslami nie je dostupná, napríklad ju zakázal správca firemného účtu, použi Google OAuth.
+- **Vlastný SMTP.** Vyplň server, port, zabezpečenie a podľa potreby používateľa a odosielateľa. Heslo ulož ako `FAKTURACIA_SMTP_PASSWORD_<SKRATKA>` alebo použi spoločné `FAKTURACIA_SMTP_PASSWORD`. Skratku napíš veľkými písmenami a pomlčky nahraď znakom `_`, napríklad `FAKTURACIA_SMTP_PASSWORD_MOJA_FIRMA`.
+- **Gmail cez Google OAuth (pokročilé).** V projekte Google Cloud povoľ **Gmail API** a vytvor klienta OAuth typu **Desktop app**. Jeho údaje `client_id` a `client_secret` ulož ako `FAKTURACIA_GOOGLE_CLIENT_ID` a `FAKTURACIA_GOOGLE_CLIENT_SECRET`. Otvor aplikáciu cez lokálnu adresu `http://127.0.0.1:8765`, vyber **Gmail** a v časti **Pokročilé** klikni na **Prihlásiť sa cez Google**. Aplikácia použije adresu pripojeného účtu a oprávnenie `gmail.send`. [Návod Googlu pre aplikácie na počítači](https://developers.google.com/identity/protocols/oauth2/native-app)
+
+Pri OAuth s jediným Google účtom môžeš použiť režim **Personal**. Pri projekte typu **External** v stave **Testing** pridaj svoj účet medzi testovacích používateľov a po siedmich dňoch ho pripoj znova. [Publikum a stav aplikácie v Google Auth Platform](https://support.google.com/cloud/answer/15549945)
+
+Prístup ku Gmailu vrátane hesla aplikácie sa ukladá nešifrovane a samostatne pre každú firmu v `data/gmail/`, mimo databázy firmy, jej exportu a záloh e-mailom. Heslo aplikácie umožňuje aj čítanie pošty, preto tento priečinok chráň. Po importe firmy na inom počítači pripoj účet Google v jej nastaveniach. Odpojenie v aplikácii zmaže iba uložený prístup. Heslo aplikácie zrušíš na stránke [Heslá aplikácií](https://myaccount.google.com/apppasswords), prístup cez OAuth v [nastaveniach účtu Google](https://myaccount.google.com/connections).
+
+## Firmy a dáta
+
+Každá firma (fakturačný profil) má vlastnú databázu `data/profiles/<skratka>.sqlite` s údajmi firmy,
+odberateľmi a faktúrami. Stránky firmy sú pod `/p/<skratka>/…`.
+
+- **Prenos na iný počítač:** na stránke Firmy **Exportovať** a na druhom počítači **Importovať**
+  (alebo skopíruj súbor do `data/profiles/`, keď aplikácia nebeží). Nastavenie odosielania na druhom počítači dokonči podľa zvoleného spôsobu.
+- **Logo:** v **Nastaveniach** firmy nahraj PNG, JPG alebo SVG (do 500 kB). Uloží sa do databázy firmy,
+  takže sa prenesie s exportom, a zobrazí sa v hlavičke PDF všetkých jej faktúr.
+- **Archív:** archivovaná firma sa presunie do `data/profiles/archiv/`, nič sa nemaže.
+- **Údaje z registrov:** pri zakladaní firmy aj pri partnerovi píš do poľa s menom názov, IČO alebo
+  IČ DPH. Aplikácia firmu vyhľadá v Registri právnických osôb (ŠÚ SR, bez kľúča) a doplní adresu,
+  IČO a zápis v registri. IČ DPH sa hľadá vo VIES (aj zahraničné firmy). Pri slovenskej firme sa
+  doplní aj DIČ a IČO z RPO. Vyhľadávanie podľa názvu v RPO trvá niekoľko sekúnd. Ak do `.env`
+  doplníš `FAKTURACIA_AUTOFORM_TOKEN`
+  ([Autoform od Slovensko.Digital](https://ekosystem.slovensko.digital/sluzby/autoform), platený),
+  hľadá sa rýchlejšie a pri hľadaní podľa názvu sa doplní aj DIČ a IČ DPH.
+
+## Zálohovanie a obnova
+
+Všetko podstatné je v priečinku `data/` a v súbore `.env`:
+
+| Čo | Obsah |
+|---|---|
+| `data/profiles/` | databázy firiem vrátane archivovaných |
+| `data/gmail/` | prístupy ku Gmailu |
+| `.env` | heslá a kľúče |
+
+### Ručná záloha
+
+1. Zastav aplikáciu cez **Ctrl+C**, pri spustení ikonou zavri všetky jej stránky a počkaj pol minúty. Počas behu môžu byť posledné zmeny ešte mimo hlavného súboru databázy.
+2. Skopíruj `data/` a `.env` na bezpečné miesto. Obsahujú faktúry, heslá a prístupy, preto zálohu šifruj alebo ju drž na šifrovanom disku.
+
+Jednu firmu môžeš zálohovať aj za behu cez **Firmy → Exportovať**.
+
+Zálohu firmy e-mailom odošleš hneď cez **Nastavenia → Zálohovať teraz**, aj keď sa údaje nezmenili. Má rovnaký obsah ako [automatická záloha](#automatické-zálohy-e-mailom) a potrebuje nastavené odosielanie e-mailov.
+
+### Obnova
+
+- **Celá aplikácia:** nainštaluj ju podľa návodu vyššie, pred prvým spustením do jej priečinka skopíruj `data/` a `.env` a spusti ju.
+- **Jedna firma:** cez **Firmy → Import** vyber súbor `.sqlite` z exportu alebo zo zálohy v e-maile. Ak firma s rovnakou skratkou existuje, zadaj inú.
+
+Obnovu si vyskúšaj skôr, než ju budeš potrebovať.
+
+### Automatické zálohy e-mailom
+
+Pri spustení servera a počas jeho chodu aplikácia skontroluje každú firmu vrátane archivovaných raz za kalendárny deň. Prvú zálohu odošle po nastavení e-mailu a ďalšej dennej kontrole. Potom odošle zálohu iba vtedy, keď sa databáza firmy líši od naposledy úspešne odoslanej zálohy. Pri chybe odoslania sa ďalší pokus vykoná pri nasledujúcej dennej kontrole. Chyba sa zobrazí v logu servera.
+
+Pre každú firmu príde samostatný e-mail na jej vlastnú adresu odosielateľa. Pri Gmaili je to adresa pripojeného účtu. Pri SMTP sa použije nastavený odosielateľ alebo adresa SMTP používateľa.
+
+**Príloha nie je šifrovaná.** Kto má prístup k tejto schránke, má prístup aj k faktúram. Automatické zálohy sa zapnú spolu s nastavením odosielania e-mailov.
+
+Príloha ZIP obsahuje databázu `<skratka>.sqlite`, PDF a UBL XML faktúr vygenerované z tejto databázy a pokyny v súbore `OBNOVA.txt`. Databázu obnovíš cez **Firmy → Import**. E-mailové prihlasovacie údaje treba po obnove doplniť samostatne.
+
+## Aktualizácia
+
+1. Zastav aplikáciu a urob ručnú zálohu.
+2. Stiahni novú verziu:
+
+```bash
+git pull
+```
+
+3. Obnov pravidlá Peppol:
+
+```bash
+uv run --no-dev python scripts/update_rules.py --peppol
+```
+
+4. Spusti aplikáciu ako zvyčajne. Knižnice sa doplnia samé.
+
+Ak nová verzia mení databázu, zmena sa urobí pri prvom otvorení firmy. Pôvodný súbor sa predtým uloží vedľa neho ako `<súbor>.bak-<dátum-čas>`.
+
+**Návrat k staršej verzii:** zastav aplikáciu, vráť sa na starší commit (`git checkout <commit>`) a obnov `data/` zo zálohy. Staršia verzia novšiu databázu neotvorí. Faktúry vystavené po aktualizácii v zálohe nebudú.
+
+## Bezpečnosť
+
+Aplikácia **nemá prihlasovanie**. Kto sa dostane na jej adresu, vidí a môže meniť všetky faktúry a posielať e-maily tvojím menom.
+
+- Spúšťaj ju iba na `127.0.0.1`, čo je predvolené nastavenie.
+- Nesprístupňuj ju do internetu ani do siete, ktorej neveríš. Spojenie nie je šifrované (HTTP).
+- Súbory `.env` a `data/` nikomu neposielaj a nepridávaj do gitu. Repozitár ich ignoruje.
+
+Aplikácia prijíma adresy `localhost`, `127.0.0.1` a `[::1]`. Príkaz `python -m app --host …` pridá aj zadanú adresu. Pri spustení cez uvicorn alebo pri počúvaní na všetkých rozhraniach pridaj ďalšie adresy do `FAKTURACIA_ALLOWED_HOSTS`. Formuláre sú chránené tokenom a kontrolou pôvodu požiadavky, ani to však nenahrádza prihlasovanie.
+
+**Kam aplikácia posiela údaje:** pri vyhľadávaní firmy do Registra právnických osôb, VIES alebo Autoformu odošle hľadaný text. Faktúry a zálohy odchádzajú iba cez e-mailovú službu, ktorú nastavíš. Kontrola XML prebieha v počítači.
+
+Zraniteľnosť nahlás podľa [SECURITY.md](SECURITY.md).
+
+## Premenné prostredia
+
+Nastavujú sa v súbore `.env`, vzor je v [.env.example](.env.example). Všetky sú voliteľné. Po zmene aplikáciu reštartuj.
+
+| Premenná | Význam |
+|---|---|
+| `FAKTURACIA_SMTP_PASSWORD` | spoločné heslo SMTP |
+| `FAKTURACIA_SMTP_PASSWORD_<SKRATKA>` | heslo SMTP jednej firmy, má prednosť |
+| `FAKTURACIA_GOOGLE_CLIENT_ID`, `FAKTURACIA_GOOGLE_CLIENT_SECRET` | klient OAuth pre Gmail |
+| `FAKTURACIA_AUTOFORM_TOKEN` | rýchlejšie vyhľadávanie firiem |
+| `FAKTURACIA_ALLOWED_HOSTS` | ďalšie povolené adresy oddelené čiarkou, bez schémy a portu |
+| `FAKTURACIA_DATA` | iný priečinok s dátami. **V `.env` nefunguje**, zadaj ju pri spustení: `FAKTURACIA_DATA=/cesta/k/datam uv run python -m app`, v PowerShelli `$env:FAKTURACIA_DATA = "C:\cesta\k\datam"; uv run python -m app` |
+
+## Riešenie problémov
+
+- **`cannot load library 'libpango…'`**: chýba Pango alebo ho Python nenašiel. Zopakuj prvý krok inštalácie. Na macOS potom skús `export DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib:$DYLD_FALLBACK_LIBRARY_PATH`, na Windowse skontroluj `WEASYPRINT_DLL_DIRECTORIES`.
+- **„Na http://127.0.0.1:8765 už niečo beží“**: aplikácia už beží v inom okne alebo port používa iný program. Skús `uv run python -m app --port 9000`.
+- **„… je z novšej verzie aplikácie“**: databázu už otvorila novšia verzia. Aktualizuj aplikáciu alebo obnov staršiu zálohu.
+- **„Pravidlá Peppol nie sú nainštalované“**: spusti `uv run python scripts/update_rules.py --peppol` a aplikáciu reštartuj.
+- **V PDF chýba QR kód**: v **Nastaveniach** doplň platný IBAN.
+- **„Nepovolená adresa aplikácie“**: otvor `http://127.0.0.1:8765` alebo adresu pridaj do `FAKTURACIA_ALLOWED_HOSTS`.
+
+## Vývoj
+
+Testy potrebujú stiahnuté [pravidlá Peppol](#2-aplikácia), bez nich niektoré zlyhajú.
+
+```bash
+uv run python -m pytest
+```
+
+Ako prispieť, je v [CONTRIBUTING.md](CONTRIBUTING.md). Chyby a plánované úpravy sú v [GitHub issues](https://github.com/jozefbaranec/fakturacia/issues).
+
+Pravidlá na kontrolu XML sú v `app/rules/`, ich verzie v `app/rules/VERSIONS.txt`. Pri aktualizácii zmeň verzie v `scripts/update_rules.py` a spusti ho bez parametrov.
+
+## Licencia
+
+Kód aplikácie je pod licenciou [MIT](LICENSE). Pravidlá v `app/rules/` pochádzajú od iných autorov a majú vlastné podmienky, pozri [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

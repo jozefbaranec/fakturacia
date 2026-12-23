@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Fakturácia{% endblock %} · Fakturácia</title>
+  <link rel="stylesheet" href="{{ static('style.css') }}">
+</head>
+<body>
+<header class="top">
+  {% if P %}
+  <a class="brand" href="{{ P }}/faktury">Fakturácia</a>
+  <a class="company" href="/firmy" title="Prepnúť firmu">{{ company }} <span class="muted">▾</span></a>
+  <nav>
+    <a href="{{ P }}/faktury" class="{{ 'on' if route.startswith('/faktury') }}">Faktúry</a>
+    <a href="{{ P }}/partneri" class="{{ 'on' if route.startswith('/partneri') }}">Partneri</a>
+    <a href="{{ P }}/nastavenia" class="{{ 'on' if route.startswith('/nastavenia') }}">Nastavenia</a>
+  </nav>
+  <a class="btn primary" href="{{ P }}/faktury/nova">+ Nová faktúra</a>
+  {% else %}
+  <a class="brand" href="/firmy">Fakturácia</a>
+  <nav><a href="/firmy" class="on">Firmy</a></nav>
+  {% endif %}
+</header>
+<main>
+  {% if msg %}<div class="flash ok">{{ msg }}</div>{% endif %}
+  {% if err %}<div class="flash err">{{ err }}</div>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
+{% if auto_exit %}<script src="{{ static('presence.js') }}"></script>{% endif %}
+</body>
+</html>

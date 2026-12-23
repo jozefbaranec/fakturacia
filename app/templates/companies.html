@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Firmy{% endblock %}
+{% block content %}
+<h1>Firmy</h1>
+<p class="muted">Každá firma má vlastnú databázu v súbore <code>data/profiles/&lt;skratka&gt;.sqlite</code>.
+  Na iný počítač ju prenesieš exportom a importom (alebo skopírovaním súboru).</p>
+
+{% if companies %}
+<table class="list">
+  <thead><tr><th>Firma</th><th>Skratka</th><th></th></tr></thead>
+  <tbody>
+  {% for c in companies %}
+  <tr>
+    <td><a href="/p/{{ c.slug }}/faktury"><b>{{ c.label }}</b></a></td>
+    <td class="muted">{{ c.slug }}</td>
+    <td class="r actions">
+      <a class="btn small" href="/firmy/{{ c.slug }}/export">Exportovať</a>
+      <form method="post" action="/firmy/{{ c.slug }}/archivovat" class="inline"
+            onsubmit='return confirm({{ ("Presunúť firmu " ~ c.label ~ " do archívu? Súbor sa nezmaže.")|tojson }})'>
+        {% include "_csrf.html" %}
+        <button class="btn small">Archivovať</button></form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">Zatiaľ žiadna firma. Založ prvú alebo importuj databázu.</p>
+{% endif %}
+
+<h2>Nová firma</h2>
+<form method="post" action="/firmy/nova" class="card grid4" id="new-company">
+  {% include "_csrf.html" %}
+  <div class="span2 lookup">
+    <label for="company-name">Obchodné meno, IČO alebo IČ DPH</label>
+    <input id="company-name" name="name" required autocomplete="off" role="combobox"
+           aria-autocomplete="list" aria-expanded="false" aria-controls="company-suggest"
+           placeholder="Začni písať názov firmy, IČO alebo IČ DPH"
+           data-lookup="/firmy/hladat" data-lookup-reveal="company-details"
+           data-lookup-fill='{"name": "name", "street": "company_street", "zip": "company_zip", "city": "company_city",
+             "country": "company_country", "ico": "company_ico", "dic": "company_dic", "ic_dph": "company_ic_dph",
+             "register": "company_register"}'>
+    <ul id="company-suggest" class="suggest" role="listbox" hidden></ul>
+    <small id="lookup-status" class="lookup-status" aria-live="polite">
+      Firmu vyhľadám v Registri právnických osôb{% if lookup_source == 'autoform' %} (cez Autoform){% endif %}
+      a doplním jej verejné údaje.</small>
+  </div>
+  <label>Skratka <input name="slug" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" placeholder="automaticky">
+    <small>Malé písmená, číslice, pomlčky. Bude v adrese a v názve súboru.</small></label>
+  <label><span>&nbsp;</span><button class="btn primary">Založiť firmu</button></label>
+
+  <div id="company-details" class="span4 grid4 details" hidden>
+    <label class="span2">Ulica a číslo <input name="company_street"></label>
+    <label>PSČ <input name="company_zip"></label>
+    <label>Mesto <input name="company_city"></label>
+    <label>Krajina (kód) <input name="company_country" maxlength="2"></label>
+    <label>IČO <input name="company_ico"></label>
+    <label>DIČ <input name="company_dic"></label>
+    <label>IČ DPH <span class="field-btn"><input name="company_ic_dph" placeholder="SK...">
+      <button type="button" class="btn small" data-vies-url="/firmy/overit-ic-dph" data-vies-input="company_ic_dph"
+        data-vies-fill='{"name": "name", "street": "company_street", "zip": "company_zip", "city": "company_city",
+          "country": "company_country", "dic": "company_dic"}'
+        title="Overiť platnosť IČ DPH v registri EÚ VIES">Overiť</button></span></label>
+    <div data-vies-result hidden></div>
+    <label class="span4">Zápis v registri <input name="company_register"></label>
+  </div>
+  <p class="span4 muted details-toggle" data-lookup-toggle><button type="button" class="btn ghost small">
+    Zadať adresu a IČO ručne</button></p>
+</form>
+
+<h2>Import</h2>
+<form method="post" action="/firmy/import" enctype="multipart/form-data" class="card grid4">
+  {% include "_csrf.html" %}
+  <label class="span2">Súbor databázy (.sqlite) <input type="file" name="file" accept=".sqlite,.db" required></label>
+  <label>Skratka <input name="slug" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" placeholder="podľa názvu súboru"></label>
+  <label><span>&nbsp;</span><button class="btn">Importovať</button></label>
+</form>
+
+{% if archived %}
+<h2>Archív</h2>
+<table class="list">
+  <tbody>
+  {% for c in archived %}
+  <tr class="archived">
+    <td><b>{{ c.label }}</b></td><td class="muted">{{ c.slug }}</td>
+    <td class="r"><form method="post" action="/firmy/{{ c.slug }}/obnovit" class="inline">
+      {% include "_csrf.html" %}
+      <button class="btn small">Obnoviť</button></form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ static('vies.js') }}"></script>
+<script src="{{ static('lookup.js') }}"></script>{% endblock %}

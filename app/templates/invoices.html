@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Faktúry{% endblock %}
+{% block content %}
+{% if not settings_ready %}
+<div class="flash warn">Najprv vyplň údaje svojej firmy a IBAN v <a href="{{ P }}/nastavenia">Nastaveniach</a>.</div>
+{% endif %}
+
+<dl class="stats" id="invoice-stats">
+  <div class="stat">
+    <dt>Neuhradené</dt>
+    <dd>
+      {% for currency, balance in unpaid_totals %}<strong class="value">{{ balance|money(currency) }}</strong>{% endfor %}
+      <span class="sub">{{ unpaid_count }} {{ unpaid_count|faktur }}</span>
+    </dd>
+  </div>
+  <div class="stat{{ ' bad' if overdue_count }}">
+    <dt>Po splatnosti</dt>
+    <dd><span class="sub"><strong class="value">{{ overdue_count }}</strong> {{ overdue_count|faktur }}</span></dd>
+  </div>
+  <div class="stat">
+    <dt>Celkový obrat (s DPH)</dt>
+    <dd>
+      {% for currency, total in turnover_totals %}<strong class="value">{{ total|money(currency) }}</strong>{% endfor %}
+    </dd>
+  </div>
+</dl>
+
+<div class="toolbar invoice-toolbar">
+  <div class="tabs">
+    {% for value, label in [('', 'Všetky'), ('unpaid', 'Neuhradené'), ('overdue', 'Po splatnosti'), ('paid', 'Uhradené')] %}
+    <a href="{{ P }}/faktury?{{ dict(status=value, year=year, q=q)|urlencode }}"
+       class="{{ 'on' if status == value }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+  <form class="search invoice-filters" action="{{ P }}/faktury" method="get" autocomplete="off">
+    <input type="hidden" name="status" value="{{ status }}">
+    <select name="year" aria-label="Rok vystavenia">
+      <option value="" {{ 'selected' if not year }}>Všetky roky</option>
+      {% for option in years %}
+      <option value="{{ option }}" {{ 'selected' if year == option }}>{{ option }}</option>
+      {% endfor %}
+    </select>
+    <input name="q" value="{{ q }}" placeholder="Hľadať číslo alebo odberateľa"
+           aria-label="Hľadať číslo alebo odberateľa">
+  </form>
+</div>
+
+<div class="flash err" id="filter-error" role="alert" hidden>Zoznam sa nepodarilo aktualizovať. Skontroluj, či aplikácia beží, a obnov stránku.</div>
+
+<div id="invoice-results">
+{% if invoices %}
+<table class="list">
+  <thead><tr>
+    <th>Číslo</th><th>Odberateľ</th><th>Vystavená</th><th>Splatnosť</th>
+    <th class="r">Suma s DPH</th><th class="r">Zostatok</th><th>Stav</th><th></th>
+  </tr></thead>
+  <tbody>
+  {% for inv in invoices %}
+    <tr>
+      <td><a href="{{ P }}/faktury/{{ inv.id }}"><b>{{ inv.number }}</b></a></td>
+      <td>{{ inv.buyer.name }}</td>
+      <td>{{ inv.issue_date|d }}</td>
+      <td>{{ inv.due_date|d }}</td>
+      <td class="r">{{ inv.totals.gross|money(inv.currency) }}</td>
+      <td class="r">{{ inv.balance|money(inv.currency) }}</td>
+      <td>
+        {% include "_payment_status.html" %}
+        {% if inv.sent_at %}<span class="badge muted" title="{{ inv.sent_to }}">Odoslaná</span>{% endif %}
+      </td>
+      <td class="r actions">
+        {% if not inv.is_paid %}
+        <form method="post" action="{{ P }}/faktury/{{ inv.id }}/uhrada" class="inline">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="paid_date" value="{{ today }}">
+          <input type="hidden" name="back" value="/faktury?status={{ status }}">
+          <input type="hidden" name="year" value="{{ year }}">
+          <input type="hidden" name="q" value="{{ q }}">
+          <button class="btn small" title="Označiť ako uhradenú dnešným dátumom">Uhradená dnes</button>
+        </form>
+        {% endif %}
+        <a class="btn small" href="{{ P }}/faktury/{{ inv.id }}/pdf" target="_blank">PDF</a>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% elif has_invoices %}
+<p class="empty">Žiadne faktúry nezodpovedajú filtrom.</p>
+{% else %}
+<p class="empty">Žiadne faktúry. <a href="{{ P }}/faktury/nova">Vystaviť prvú faktúru</a></p>
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ static('invoice-filters.js') }}"></script>{% endblock %}

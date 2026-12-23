@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Partneri{% endblock %}
+{% block content %}
+<div class="head-row">
+  <h1>Partneri</h1>
+  <div class="btns"><a class="btn primary" href="{{ P }}/partneri/novy">+ Nový partner</a></div>
+</div>
+<div class="toolbar">
+  <div class="tabs">
+    <a href="{{ P }}/partneri" class="{{ 'on' if not archiv }}">Aktívni</a>
+    <a href="?archiv=1" class="{{ 'on' if archiv }}">Vrátane archivovaných</a>
+  </div>
+  <form class="search"><input type="hidden" name="archiv" value="{{ archiv }}">
+    <input name="q" value="{{ q }}" placeholder="Hľadať názov alebo IČO"></form>
+</div>
+{% if partners %}
+<table class="list">
+  <thead><tr><th>Názov</th><th>IČO</th><th>IČ DPH</th><th>Mesto</th><th>E-mail</th><th></th></tr></thead>
+  <tbody>
+  {% for p in partners %}
+  <tr class="{{ 'archived' if p.archived }}">
+    <td><a href="{{ P }}/partneri/{{ p.id }}"><b>{{ p.name }}</b></a></td>
+    <td>{{ p.ico }}</td><td>{{ p.ic_dph }}</td><td>{{ p.city }}</td><td>{{ p.email }}</td>
+    <td class="r"><a class="btn small" href="{{ P }}/faktury/nova?partner_id={{ p.id }}">Vystaviť faktúru</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">Zatiaľ žiadni partneri. <a href="{{ P }}/partneri/novy">Pridať partnera</a></p>
+{% endif %}
+{% endblock %}

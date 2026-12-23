@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Faktúra {{ inv.number }}{% endblock %}
+{% block content %}
+<div class="head-row">
+  <div>
+    <h1>Faktúra {{ inv.number }}</h1>
+    <p class="muted">{{ inv.buyer.name }} · {{ inv.totals.gross|money(inv.currency) }} · splatná {{ inv.due_date|d }}
+      {% include "_payment_status.html" %}
+      {% if inv.without_vat %}<span class="badge muted">{{ REGIMES[inv.vat_regime].label }}</span>{% endif %}
+      {% if inv.sent_at %}<span class="badge muted">Odoslaná {{ inv.sent_at|replace('T', ' ') }} → {{ inv.sent_to }}</span>
+      {% elif inv.sent_to %}<span class="badge muted">Odberateľovi neodoslaná, prijal iba {{ inv.sent_to }}</span>{% endif %}
+    </p>
+  </div>
+  <div class="btns">
+    <a class="btn primary" href="{{ P }}/faktury/{{ inv.id }}/odoslat">Odoslať e-mailom</a>
+    <a class="btn" href="{{ P }}/faktury/{{ inv.id }}/pdf?download=1">Stiahnuť PDF</a>
+    <a class="btn" href="{{ P }}/faktury/{{ inv.id }}/xml">Stiahnuť XML</a>
+    <a class="btn" href="{{ P }}/faktury/{{ inv.id }}/upravit">Upraviť</a>
+    <a class="btn" href="{{ P }}/faktury/nova?kopia={{ inv.id }}">Kopírovať</a>
+  </div>
+</div>
+
+{% if inv.regime_missing %}
+<div class="flash warn">Odberateľ je platiteľ DPH z iného štátu EÚ, ale faktúra s 0 % DPH má tuzemský režim, preto jej v XML chýba správna kategória DPH.
+  <a href="{{ P }}/faktury/{{ inv.id }}/upravit">Uprav faktúru</a> a vyber režim DPH pre služby alebo tovar do EÚ.</div>
+{% endif %}
+{% include "_xml_check.html" %}
+
+{% set invoice_url = P ~ '/faktury/' ~ inv.id %}
+<section class="card payments">
+  <h2>Úhrady</h2>
+  <dl class="payment-summary">
+    {% if inv.advance_amount %}
+    <div><dt>Odpočet zálohy</dt><dd>{{ inv.advance_amount|money(inv.currency) }}</dd></div>
+    {% endif %}
+    <div><dt>Uhradené</dt><dd>{{ inv.paid_amount|money(inv.currency) }}</dd></div>
+    <div><dt>Zostatok</dt><dd>{{ inv.balance|money(inv.currency) }}</dd></div>
+  </dl>
+  {% for payment in inv.payments %}
+    {% set payment_url = invoice_url ~ '/uhrady/' ~ payment.id %}
+    <form method="post" action="{{ payment_url }}" class="inline payment-entry">
+      {% include "_csrf.html" %}
+      <label>Dátum úhrady
+        <input type="date" name="payment_date" value="{{ payment.payment_date }}" required>
+      </label>
+      <label>Suma ({{ inv.currency }})
+        <input name="amount" value="{{ payment.amount|price }}" inputmode="decimal" required>
+      </label>
+      <button class="btn">Uložiť úhradu</button>
+      <button class="btn ghost danger" formaction="{{ payment_url }}/zmazat" formnovalidate
+              onclick="return confirm('Odstrániť túto úhradu?')">Odstrániť</button>
+    </form>
+  {% endfor %}
+  <div class="payment-actions">
+    <form method="post" action="{{ invoice_url }}/uhrady" class="inline payment-entry">
+      {% include "_csrf.html" %}
+      <label>Dátum úhrady
+        <input type="date" name="payment_date" value="{{ today }}" required>
+      </label>
+      <label>Suma ({{ inv.currency }})
+        <input name="amount" inputmode="decimal" required>
+      </label>
+      <button class="btn">Pridať úhradu</button>
+    </form>
+    {% if not inv.is_paid %}
+    <form method="post" action="{{ invoice_url }}/uhrada" class="inline">
+      {% include "_csrf.html" %}
+      <label>Dátum doplatku
+        <input type="date" name="paid_date" value="{{ today }}" required>
+      </label>
+      <button class="btn">Označiť ako uhradenú</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card">
+  <form method="post" action="{{ invoice_url }}/zmazat" class="inline"
+        onsubmit="return confirm('Naozaj zmazať faktúru {{ inv.number }}? Túto akciu nie je možné vrátiť. Číslo sa už automaticky neponúkne ďalšej faktúre.')">
+    {% include "_csrf.html" %}
+    <button class="btn ghost danger">Zmazať</button>
+  </form>
+</section>
+
+<iframe class="preview" src="{{ invoice_url }}/pdf#view=FitH" title="Náhľad PDF"></iframe>
+{% endblock %}

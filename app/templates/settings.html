@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}Nastavenia{% endblock %}
+{% block content %}
+<div class="head-row">
+  <h1>Nastavenia</h1>
+  <button type="submit" form="backup-form" class="btn" id="backup-now"
+    title="Pošle databázu a faktúry firmy na adresu odosielateľa">Zálohovať teraz</button>
+</div>
+<div role="status"><p id="backup-result" hidden></p></div>
+<form method="post" action="{{ P }}/nastavenia">
+  {% include "_csrf.html" %}
+  <h2>Moja firma (dodávateľ)</h2>
+  <section class="card grid4">
+    <label class="span4">Obchodné meno <input name="company_name" value="{{ s.company_name }}"></label>
+    <label class="span2">Ulica a číslo <input name="company_street" value="{{ s.company_street }}"></label>
+    <label>PSČ <input name="company_zip" value="{{ s.company_zip }}"></label>
+    <label>Mesto <input name="company_city" value="{{ s.company_city }}"></label>
+    <label>Krajina (kód) <input name="company_country" value="{{ s.company_country }}" maxlength="2"></label>
+    <label>IČO <input name="company_ico" value="{{ s.company_ico }}"></label>
+    <label>DIČ <input name="company_dic" value="{{ s.company_dic }}"></label>
+    <label>IČ DPH <span class="field-btn"><input name="company_ic_dph" value="{{ s.company_ic_dph }}" placeholder="SK...">
+      <button type="button" class="btn small" data-vies-url="{{ P }}/overit-ic-dph" data-vies-input="company_ic_dph"
+        data-vies-fill='{"name": "company_name", "street": "company_street", "zip": "company_zip", "city": "company_city", "country": "company_country", "dic": "company_dic"}'
+        title="Overiť platnosť IČ DPH v registri EÚ VIES">Overiť</button></span></label>
+    <div data-vies-result hidden></div>
+    <label class="span4">Zápis v registri <input name="company_register" value="{{ s.company_register }}"
+      placeholder="napr. Zapísaná v OR Okresného súdu Bratislava I, oddiel Sro, vložka č. 12345/B"></label>
+    <label>E-mail <input name="company_email" value="{{ s.company_email }}"></label>
+    <label>Telefón <input name="company_phone" value="{{ s.company_phone }}"></label>
+    <label>Web <input name="company_web" value="{{ s.company_web }}"></label>
+    <label>Vystavil <input name="issued_by" value="{{ s.issued_by }}"></label>
+  </section>
+
+  <h2>Bankové spojenie</h2>
+  <section class="card grid4">
+    <label>Banka <input name="bank_name" value="{{ s.bank_name }}"></label>
+    <label class="span2">IBAN <input name="iban" value="{{ s.iban }}"></label>
+    <label>BIC / SWIFT <input name="bic" value="{{ s.bic }}"></label>
+  </section>
+
+  <h2>Faktúry</h2>
+  <section class="card grid4">
+    <label>Formát čísla <input name="number_format" value="{{ s.number_format }}" required
+      {% if number_format_error %}aria-invalid="true" aria-describedby="number-format-error"{% endif %}>
+      <small>{RRRR} rok, {RR} rok 2-miestne, {MM} mesiac, {C:4} poradie.
+        {% if preview_number %}Ďalšie číslo: <b>{{ preview_number }}</b>{% endif %}</small>
+      {% if number_format_error %}<small class="field-error" id="number-format-error">{{ number_format_error }}</small>{% endif %}</label>
+    <label>Splatnosť (dní) <input name="default_due_days" value="{{ s.default_due_days }}" inputmode="numeric"
+      {% if due_days_error %}aria-invalid="true" aria-describedby="due-days-error"{% endif %}>
+      {% if due_days_error %}<small class="field-error" id="due-days-error">{{ due_days_error }}</small>{% endif %}</label>
+    <label>Predvolená sadzba DPH
+      <select name="default_vat_rate">{% for r in VAT_RATES %}<option {{ 'selected' if s.default_vat_rate == r }}>{{ r }}</option>{% endfor %}</select></label>
+    <span></span>
+    <label class="span2">Predvolená poznámka <textarea name="default_note" rows="2">{{ s.default_note }}</textarea></label>
+    <label class="span2">Predvolený text v pätičke <textarea name="default_footer" rows="2">{{ s.default_footer }}</textarea></label>
+  </section>
+
+  <h2 id="email">E-mail</h2>
+  <section class="card grid4">
+    <label class="span4">Spôsob odosielania
+      <select name="email_provider" id="email-provider">
+        <option value="smtp" {{ 'selected' if s.email_provider != 'gmail' }}>Vlastný SMTP</option>
+        <option value="gmail" {{ 'selected' if s.email_provider == 'gmail' }}>Gmail</option>
+      </select></label>
+    <div class="span4" data-email-provider="gmail">
+      {% if gmail_local_error %}
+        <p>{{ gmail_local_error }}</p>
+        {% if gmail_account %}<p>Pripojený účet <strong>{{ gmail_account.email }}</strong></p>{% endif %}
+      {% else %}
+        {% if gmail_account %}
+        <p>Pripojený účet <strong>{{ gmail_account.email }}</strong> ({{ 'heslo aplikácie' if gmail_account.app_password else 'Google OAuth' }})</p>
+        {% endif %}
+        {% if not gmail_account %}
+        <div class="flash warn">Gmail nie je pripojený. <a href="{{ APP_PASSWORDS_URL }}" target="_blank" rel="noopener noreferrer">Vytvoriť heslo aplikácie v účte Google</a></div>
+        {% endif %}
+        <div class="grid4">
+          <label class="span2">Adresa Gmail
+            <input type="email" name="gmail_email" form="gmail-connection" value="{{ gmail_account.email if gmail_account }}" autocomplete="off"></label>
+          <label class="span2">Heslo aplikácie
+            <input type="password" name="gmail_app_password" form="gmail-connection" autocomplete="new-password"
+              placeholder="{{ 'uložené' if gmail_account and gmail_account.app_password else '16 znakov' }}"></label>
+        </div>
+        <p><small>{% if gmail_account %}Heslo vytvoríš na stránke <a href="{{ APP_PASSWORDS_URL }}" target="_blank" rel="noopener noreferrer">Heslá aplikácií</a>. {% endif %}
+          Účet musí mať zapnuté dvojstupňové overenie. Bežné heslo k účtu Google sem nezadávaj.</small></p>
+        <button type="submit" form="gmail-connection" formaction="{{ P }}/nastavenia/gmail/heslo" class="btn">
+          {{ 'Zmeniť účet Gmail' if gmail_account else 'Pripojiť Gmail' }}</button>
+        {% if gmail_account %}
+        <button type="submit" form="gmail-connection" formaction="{{ P }}/nastavenia/gmail/odpojit" class="btn ghost">Odpojiť v aplikácii</button>
+        {% endif %}
+        <details class="gmail-oauth" {{ 'open' if google_configured }}>
+          <summary>Pokročilé: pripojenie cez Google OAuth</summary>
+          {% if google_configured %}
+          <button type="submit" form="gmail-connection" formaction="{{ P }}/nastavenia/gmail/pripojit" class="btn">Prihlásiť sa cez Google</button>
+          {% else %}
+          <small>Potrebuje vlastný projekt v Google Cloud. Doplň <code>FAKTURACIA_GOOGLE_CLIENT_ID</code> a <code>FAKTURACIA_GOOGLE_CLIENT_SECRET</code> do súboru <code>.env</code> a reštartuj aplikáciu.</small>
+          {% endif %}
+        </details>
+      {% endif %}
+    </div>
+    <label class="span2" data-email-provider="smtp">SMTP server <input name="smtp_host" value="{{ s.smtp_host }}" placeholder="smtp.domena.sk"></label>
+    <label data-email-provider="smtp">Port <input name="smtp_port" value="{{ s.smtp_port }}"></label>
+    <label data-email-provider="smtp">Zabezpečenie
+      <select name="smtp_security">
+        {% for v, t in [('starttls', 'STARTTLS (587)'), ('ssl', 'SSL/TLS (465)'), ('none', 'Žiadne')] %}
+        <option value="{{ v }}" {{ 'selected' if s.smtp_security == v }}>{{ t }}</option>{% endfor %}
+      </select></label>
+    <label class="span2" data-email-provider="smtp">Používateľ <input name="smtp_user" value="{{ s.smtp_user }}"></label>
+    <label class="span2" data-email-provider="smtp">Heslo
+      <input disabled value="{{ 'nastavené v súbore .env' if has_password else 'nie je nastavené – doplň ' ~ password_env ~ ' (alebo spoločné FAKTURACIA_SMTP_PASSWORD) do súboru .env' }}"></label>
+    <label class="span2" data-email-provider="smtp">Odosielateľ <input name="smtp_from" value="{{ s.smtp_from }}" placeholder="Firma s.r.o. <faktury@firma.sk>"></label>
+    <label class="span2">Skrytá kópia sebe (Bcc) <input name="smtp_bcc" value="{{ s.smtp_bcc }}"></label>
+    <label class="span4">Predmet <input name="email_subject" value="{{ s.email_subject }}"></label>
+    <label class="span4">Text správy <textarea name="email_body" rows="6">{{ s.email_body }}</textarea>
+      <small>Premenné: {cislo} {suma} {splatnost} {vs} {firma} {odberatel}</small></label>
+    <div class="span4">
+      <button type="button" class="btn" id="test-email-open" aria-haspopup="dialog"
+        data-gmail-email="{{ gmail_account.email if gmail_account }}">Odoslať testovací e-mail</button>
+      <div role="status"><p id="test-email-result" hidden></p></div>
+    </div>
+  </section>
+
+  <div class="actions-bar"><button class="btn primary">Uložiť nastavenia</button></div>
+</form>
+<h2>Logo na faktúre</h2>
+<section class="card logo-card">
+  <div class="logo-preview">
+    {% if logo_version %}<img src="{{ P }}/nastavenia/logo?v={{ logo_version|urlencode }}" alt="Logo firmy">
+    {% else %}<span class="muted">Bez loga</span>{% endif %}
+  </div>
+  <div class="logo-actions">
+    <form method="post" action="{{ P }}/nastavenia/logo" enctype="multipart/form-data" class="inline">
+      {% include "_csrf.html" %}
+      <input type="file" name="file" accept=".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml" required>
+      <button class="btn">{{ 'Nahradiť logo' if logo_version else 'Nahrať logo' }}</button>
+    </form>
+    {% if logo_version %}
+    <form method="post" action="{{ P }}/nastavenia/logo/zmazat" class="inline"
+          onsubmit="return confirm('Odstrániť logo? Zmizne aj z PDF už vystavených faktúr.')">
+      {% include "_csrf.html" %}
+      <button class="btn ghost danger">Odstrániť logo</button>
+    </form>
+    {% endif %}
+    <small class="muted">PNG, JPG alebo SVG, najviac 500 kB. Na faktúre sa zobrazí vľavo hore, vysoké najviac 18 mm.
+      Platí pre všetky faktúry firmy, aj už vystavené.</small>
+  </div>
+</section>
+<form id="backup-form" method="post" action="{{ P }}/nastavenia/zaloha">
+  {% include "_csrf.html" %}
+</form>
+<form id="gmail-connection" method="post">
+  {% include "_csrf.html" %}
+</form>
+<dialog id="test-email-dialog" class="card" aria-labelledby="test-email-title">
+  <form method="dialog" data-url="{{ P }}/nastavenia/email/test">
+    {% include "_csrf.html" %}
+    <h3 id="test-email-title">Odoslať testovací e-mail</h3>
+    <label>Na ktorý e-mail poslať test?
+      <input type="email" name="to" required autofocus>
+    </label>
+    <div class="actions-bar">
+      <button type="button" class="btn ghost" id="test-email-cancel">Zrušiť</button>
+      <button type="submit" class="btn primary">Odoslať test</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script src="{{ static('vies.js') }}"></script>
+<script src="{{ static('email-settings.js') }}"></script>
+{% endblock %}

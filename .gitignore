@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+data/
+.env
+*.pyc
+data-demo/
+.pytest_cache/
+.claude/worktrees/
+.claude/settings.local.json
+app/rules/peppol/
+app/.rules-*/
