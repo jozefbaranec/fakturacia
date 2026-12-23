@@ -10,9 +10,11 @@ from datetime import date
 from hashlib import sha256
 from pathlib import Path
 from threading import Event
+from urllib.parse import quote
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from . import db, invoices, mailer, pdf, profiles, ubl
+from . import db, invoices, mailer, pdf, profiles, ubl, updates, version
+from .web import templates
 
 log = logging.getLogger(__name__)
 
@@ -27,21 +29,61 @@ def _digest(snapshot: Path) -> str:
     return digest.hexdigest()
 
 
-def _instructions(slug: str, company: str, day: str, archived: bool) -> str:
-    archived_step = " Po importe ju môžeš znova archivovať." if archived else ""
-    return (
-        f"Záloha firmy {company} ({slug}) zo dňa {day}.\n\n"
-        "1. Rozbaľ ZIP a v aplikácii Fakturácia otvor Firmy → Import.\n"
-        f"2. Vyber {slug}.sqlite. Obsahuje údaje firmy, nastavenia, partnerov, faktúry a úhrady. "
-        f"Použi skratku {slug}. Ak už existuje, zadaj voľnú skratku.{archived_step}\n"
-        f"3. Pre SMTP nastav v súbore .env heslo ako {mailer.password_env(slug)} "
+def _message(slug: str, company: str, day: str, archived: bool, invs: list[invoices.InvoiceView]) -> tuple[str, str]:
+    """Plain text (also OBNOVA.txt in the archive) and HTML of the backup e-mail."""
+    facts = [("Skratka firmy", slug), ("Počet faktúr", str(len(invs)))]
+    if invs:
+        facts += [
+            ("Naposledy vystavená", invs[0].number),  # list_all() starts with the newest
+            ("Neuhradené", str(sum(not inv.is_paid for inv in invs))),
+            ("Po splatnosti", str(sum(inv.is_overdue for inv in invs))),
+        ]
+    current = version.CURRENT.version
+    facts.append(("Verzia aplikácie", version.CURRENT.label))
+    contents = [
+        (f"{slug}.sqlite", "údaje firmy, nastavenia, partneri, faktúry a úhrady. Z tohto súboru sa firma obnovuje."),
+        ("faktury/", "PDF a UBL XML vygenerované z dát v zálohe, pomenované podľa čísla faktúry. "
+                     "Môžeš ich otvoriť aj bez aplikácie."),
+        ("OBNOVA.txt", "tento návod."),
+    ]
+    download = (f"Na obnovu potrebuješ aplikáciu Fakturácia vo verzii {current} alebo novšej. "
+                "Je zadarmo pre macOS, Windows a Linux.")
+    links = [
+        # The guide clones the repository; updates do not work in a copy made from the ZIP of a release.
+        ("Stiahnuť a nainštalovať", f"{updates.PROJECT_URL}#{quote('inštalácia')}"),
+        ("Najnovšie vydanie", updates.LATEST_URL),
+        ("Návod na obnovu", f"{updates.PROJECT_URL}#obnova"),
+        ("Nahlásiť problém", f"{updates.PROJECT_URL}/issues"),
+    ]
+    steps = [
+        "Nainštaluj aplikáciu, ak ju v počítači nemáš.",
+        "Rozbaľ ZIP z prílohy a v aplikácii otvor Firmy → Import.",
+        f"Vyber {slug}.sqlite a použi skratku {slug}. Ak už existuje, zadaj voľnú skratku."
+        + (" Po importe môžeš firmu znova archivovať." if archived else ""),
+        "Nastav znova odosielanie e-mailov, heslá v zálohe nie sú. Pri Gmaile pripoj účet v nastaveniach firmy "
+        f"heslom aplikácie. Pri SMTP nastav v súbore .env heslo ako {mailer.password_env(slug)} "
         "alebo FAKTURACIA_SMTP_PASSWORD. Pri inej skratke uprav názov premennej podľa nej. "
-        "Pre Gmail pripoj účet v nastaveniach firmy heslom aplikácie. Pri pripojení cez Google OAuth "
-        "najprv doplň FAKTURACIA_GOOGLE_CLIENT_ID a FAKTURACIA_GOOGLE_CLIENT_SECRET do .env.\n"
-        "4. Ak bola firma pripojená na banku, pripoj ju znova v jej nastaveniach.\n\n"
-        "V priečinku faktury/ sú PDF a UBL XML vygenerované z dát v zálohe. "
-        "Môžeš ich otvoriť aj samostatne. Prihlasovacie údaje treba doplniť samostatne.\n"
-    )
+        "Pri pripojení cez Google OAuth najprv doplň FAKTURACIA_GOOGLE_CLIENT_ID "
+        "a FAKTURACIA_GOOGLE_CLIENT_SECRET do .env.",
+        "Ak bola firma pripojená na banku, pripoj ju znova v jej nastaveniach.",
+    ]
+    warning = ("Príloha nie je šifrovaná a obsahuje faktúry aj údaje partnerov. "
+               "Nepreposielaj ju a chráň prístup k tejto schránke.")
+    footer = ("Zálohu poslala aplikácia Fakturácia z tvojho počítača. Automaticky ju posiela najviac raz denne "
+              "a iba vtedy, keď sa údaje firmy zmenili. Hneď ju odošleš cez Nastavenia → Zálohovať teraz.")
+
+    text = "\n\n".join([
+        f"Záloha firmy {company} ({slug}) zo dňa {day}.",
+        "\n".join(f"{name}: {value}" for name, value in facts),
+        "ČO JE V PRÍLOHE\n" + "\n".join(f"- {name}: {what}" for name, what in contents),
+        f"STIAHNUTIE APLIKÁCIE\n{download}\n" + "\n".join(f"- {name}: {url}" for name, url in links),
+        "AKO OBNOVIŤ ÚDAJE\n" + "\n".join(f"{n}. {step}" for n, step in enumerate(steps, 1)),
+        warning, footer,
+    ]) + "\n"
+    html = templates.get_template("backup_email.html").render(
+        company=company, day=day, facts=facts, contents=contents, download=download, links=links, steps=steps,
+        warning=warning, footer=footer)
+    return text, html
 
 
 def _send_if_changed(path: Path, day: str, previous: str | None, *, force: bool = False) -> str | None:
@@ -59,18 +101,24 @@ def _send_if_changed(path: Path, day: str, previous: str | None, *, force: bool 
                 return previous
 
             company = " ".join(settings["company_name"].split()) or path.stem
-            body = _instructions(path.stem, company, day, path.parent == profiles.archive_dir())
+            invs = invoices.list_all()
+            body, html = _message(path.stem, company, day, path.parent == profiles.archive_dir(), invs)
             out = io.BytesIO()
             with ZipFile(out, "w", compression=ZIP_DEFLATED) as archive:
                 archive.write(snapshot, snapshot.name)
                 archive.writestr("OBNOVA.txt", body)
-                for inv in invoices.list_all():
-                    base = f"faktury/{inv.id}-{profiles.slugify(inv.number)}/faktura"
+                used: set[str] = set()
+                for inv in sorted(invs, key=lambda inv: inv.id):
+                    base = f"faktury/faktura_{pdf.filename_number(inv)}"
+                    # FA/01 and FA-01, or fa1 and FA1 on macOS and Windows, would overwrite each other.
+                    while base.casefold() in used:
+                        base += f"_{inv.id}"
+                    used.add(base.casefold())
                     archive.writestr(f"{base}.pdf", pdf.build(inv))
                     archive.writestr(f"{base}.xml", ubl.build(inv))
             mailer.send(
                 settings=settings, slug=path.stem, to_self=True,
-                subject=f"Fakturácia – záloha {company} ({path.stem}) – {day}", body=body,
+                subject=f"Fakturácia – záloha {company} ({path.stem}) – {day}", body=body, html=html,
                 attachments=[(f"zaloha-{path.stem}-{day}.zip", out.getvalue(), "application", "zip")],
             )
             log.info("Záloha firmy %s bola odoslaná", path.stem)

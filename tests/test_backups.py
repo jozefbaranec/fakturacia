@@ -9,7 +9,7 @@ from zipfile import ZipFile
 import pypdf
 import pytest
 
-from app import backups, calc, db, gmail, invoices, mailer, profiles
+from app import backups, calc, db, gmail, invoices, mailer, profiles, updates
 from app.main import app
 from tests.web_client import FormClient
 
@@ -77,10 +77,16 @@ def test_daily_backups_are_independent_and_restore_from_archive(monkeypatch):
     for slug, address, message in messages:
         assert message["From"].addresses[0].addr_spec == message["To"].addresses[0].addr_spec == address
         assert "Cc" not in message and "Bcc" not in message
+        html = message.get_body(("html",)).get_content()
+        text = message.get_body(("plain",)).get_content()
+        for part in (html, text):
+            assert updates.LATEST_URL in part and f"{updates.PROJECT_URL}#in%C5%A1tal%C3%A1cia" in part
+            assert "FA/01" in part and "Firmy → Import" in part and f"{slug}.sqlite" in part
+        assert ("znova archivovať" in text) == (slug == "druha")
         attachment, = message.iter_attachments()
         assert attachment.get_filename() == f"zaloha-{slug}-2026-12-21.zip"
         with ZipFile(io.BytesIO(attachment.get_payload(decode=True))) as archive:
-            base = "faktury/1-fa-01/faktura"
+            base = "faktury/faktura_FA-01"
             assert set(archive.namelist()) == {f"{slug}.sqlite", "OBNOVA.txt", base + ".pdf", base + ".xml"}
             assert "Firmy → Import" in archive.read("OBNOVA.txt").decode()
             xml = archive.read(base + ".xml")
@@ -165,6 +171,34 @@ def test_backup_now_sends_even_unchanged_data(monkeypatch):
     # The daily check counts it as the last sent backup.
     backups.check_due(date.max)
     assert send.call_count == 2
+
+
+def test_invoices_with_the_same_file_name_do_not_overwrite_each_other(monkeypatch):
+    profile = _company("prva")
+    token = db.use(profile.path)
+    try:
+        for number in ("fa-01", "2026002"):
+            header = invoices.defaults_for_new(db.get_settings(), 1) | {"number": number}
+            invoices.save(None, header, [calc.Line("Práca", Decimal("1"), "ks", Decimal("100"), Decimal("23"))],
+                          refresh_snapshots=True)
+    finally:
+        db.release(token)
+    send = Mock()
+    monkeypatch.setattr(mailer, "send", send)
+    backups.send_now(profile.path, date(2026, 12, 21))
+    with ZipFile(io.BytesIO(send.call_args.kwargs["attachments"][0][1])) as archive:
+        names = [name for name in archive.namelist() if name.startswith("faktury/")]
+        assert names == [f"faktury/faktura_{number}.{extension}"
+                         for number in ("FA-01", "fa-01_2", "2026002") for extension in ("pdf", "xml")]
+        assert b"FA/01" in archive.read("faktury/faktura_FA-01.xml")
+        assert b"fa-01" in archive.read("faktury/faktura_fa-01_2.xml")
+
+
+def test_backup_email_escapes_names_and_works_without_invoices():
+    text, html = backups._message("prva", "<b>Novák & syn</b>", "2026-12-21", False, [])
+    assert "<b>Novák & syn</b>" in text
+    assert "&lt;b&gt;Novák &amp; syn&lt;/b&gt;" in html and "<b>Novák" not in html
+    assert "Počet faktúr: 0" in text and "Naposledy vystavená" not in text
 
 
 def test_backup_now_reports_errors(monkeypatch):
