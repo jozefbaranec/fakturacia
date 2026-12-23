@@ -37,6 +37,8 @@ Zmena štruktúry databázy potrebuje novú migráciu na konci zoznamu `MIGRATIO
 
 Ďalšia banka je nová trieda podľa `Connector` v `app/banks.py`, doplnená do `connectors()`. Rieši iba komunikáciu s bankou. Návod, ako banku pripojiť, je šablóna v `app/templates/bank_guides/` a konektor ju uvádza v `guide`. Prístupové údaje si pýta cez `needs_client` (Client ID a Client secret) alebo `needs_token` (token z internet bankingu). Názov v `bank` určuje, pri ktorej banke sa v nastaveniach zobrazí. Testovacie prostredie tej istej banky je ďalší konektor s rovnakým `bank`, v nastaveniach sa medzi nimi prepína. Ukladanie prístupov, platieb a párovanie sú spoločné. Vývojová kópia ponúka aj testovaciu banku s vymyslenými platbami a testovacie prostredie Tatra banky, vydaná verzia nie.
 
+Ikony do karty prehliadača (`favicon.ico` a oranžová `favicon-dev.ico` pre vývojovú kópiu) vznikajú z `app/static/icon.png`. Po zmene ikony spusti `uv run python scripts/make_favicon.py`.
+
 Odoslaním príspevku súhlasíš, že bude zverejnený pod licenciou [MIT](LICENSE).
 
 ## Nové vydanie

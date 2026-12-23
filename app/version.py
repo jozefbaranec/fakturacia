@@ -23,6 +23,11 @@ class Copy:
         return self.released is False
 
     @property
+    def favicon(self) -> str:
+        """File in app/static, made by scripts/make_favicon.py."""
+        return "favicon-dev.ico" if self.is_dev else "favicon.ico"
+
+    @property
     def label(self) -> str:
         if self.is_dev:
             return f"{self.version} · vývojová kópia ({self.commit})"

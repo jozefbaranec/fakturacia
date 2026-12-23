@@ -12,7 +12,7 @@ from threading import Event, Thread
 from urllib.parse import quote, urlencode
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette._utils import get_route_path
@@ -43,7 +43,7 @@ profiles.migrate_legacy()
 
 _PROFILE_URL = re.compile(r"^/p/([^/]+)(/.*)?$")
 # Paths that do not belong to a single company.
-_GLOBAL_PATHS = ("/firmy", "/static", "/aktualizacia")
+_GLOBAL_PATHS = ("/firmy", "/static", "/aktualizacia", "/favicon.ico")
 
 
 class ProfileMiddleware:
@@ -103,6 +103,12 @@ app.state.allowed_hosts = allowed_hosts()
 app.add_middleware(ProfileMiddleware)
 app.add_middleware(LocalHostMiddleware)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    """Browsers ask for it on their own where no page links to an icon, e.g. for an open PDF."""
+    return FileResponse(BASE / "static" / version.CURRENT.favicon, headers={"Cache-Control": "no-cache"})
 
 
 def _auto_exit() -> bool:
