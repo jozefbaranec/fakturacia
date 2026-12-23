@@ -4,7 +4,7 @@
 {% set stale = connected|selectattr('1.needs_consent')|list %}
 {% set shown = bank_open if bank_open in ids else (connected or options)[0][0].id %}
 <details class="span4 bank-connection" data-connection="{{ bank }}" {{ 'data-connected' if connected }} {{ 'open' if bank_open in ids or stale }}>
-  <summary><b>Načítanie platieb z banky</b> <span class="muted">{{ bank }} · {{ 'treba obnoviť súhlas' if stale else 'pripojená' if connected else 'nepripojená' }}</span></summary>
+  <summary><b>Načítanie platieb z banky</b> <span class="muted">{{ bank }} · {{ ('treba nový token' if options[0][0].needs_token else 'treba obnoviť súhlas') if stale else 'pripojená' if connected else 'nepripojená' }}</span></summary>
   {% if bank_local_error %}<p>{{ bank_local_error }}</p>{% else %}
   {% if options|length > 1 %}
   <div class="bank-environments" role="radiogroup" aria-label="Prostredie banky">
@@ -18,7 +18,9 @@
   <div data-environment="{{ bank.id }}">
     {% if err and bank_open == bank.id %}<div class="flash err">{{ err }}</div>{% endif %}
     {% if connection %}
-      {% if connection.needs_consent %}
+      {% if connection.needs_consent and bank.needs_token %}
+      <div class="flash warn">{{ connection.error }}</div>
+      {% elif connection.needs_consent %}
       <div class="flash warn">Súhlas s prístupom k účtu vypršal. Klikni na <b>Pripojiť znova</b> a potvrď ho v banke.</div>
       {% elif connection.error %}<div class="flash err">Posledné načítanie zlyhalo. {{ connection.error }}</div>{% endif %}
       <ul>{% for account in connection.accounts %}
@@ -39,6 +41,10 @@
       <label class="span2">Client secret <input type="password" name="client_secret" form="bank-form-{{ bank.id }}" autocomplete="new-password"
         placeholder="{{ 'uložené' if connection }}"></label>
     </div>
+    {% endif %}
+    {% if bank.needs_token %}
+    <label>Token <input type="password" name="token" form="bank-form-{{ bank.id }}" autocomplete="new-password"
+      placeholder="{{ 'uložený' if connection }}"></label>
     {% endif %}
     <div class="actions-bar">
       <button type="submit" form="bank-form-{{ bank.id }}" class="btn">{{ 'Pripojiť znova' if connection else 'Pripojiť' }}</button>

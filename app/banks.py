@@ -23,7 +23,7 @@ from tempfile import NamedTemporaryFile
 from . import db, version
 
 AUTH_TIMEOUT = 600
-FIRST_LOAD_DAYS = 90
+FIRST_LOAD_DAYS = 89  # Fio banka locks movements older than 90 days
 OVERLAP_DAYS = 7  # banks may book a payment with an earlier date
 MAX_HISTORY_DAYS = 450
 
@@ -87,6 +87,8 @@ class Connector(ABC):
     environment = ""  # what the switch between them says
     dev_only = False
     needs_client = False  # the user enters client_id and client_secret issued by the bank
+    needs_token = False  # the user enters a token created in the internet banking
+    pause = 0  # seconds the bank requires between two requests
     guide = ""  # how to get them: name of a template in app/templates/bank_guides/
 
     def authorize(self, values: dict, callback_url: str, state: str) -> tuple[str, dict] | None:
@@ -110,9 +112,9 @@ class Connector(ABC):
 
 def connectors() -> dict[str, Connector]:
     """Connectors offered by this copy. Test ones would mix made-up payments into real invoices."""
-    from . import tatrabanka, testbank
+    from . import fio, tatrabanka, testbank
 
-    found = [tatrabanka.PRODUCTION, tatrabanka.SANDBOX, testbank.CONNECTOR]
+    found = [tatrabanka.PRODUCTION, tatrabanka.SANDBOX, fio.CONNECTOR, testbank.CONNECTOR]
     return {c.id: c for c in found if version.CURRENT.is_dev or not c.dev_only}
 
 
@@ -240,9 +242,9 @@ def start(slug: str, connector_id: str, values: dict[str, str], callback_url: st
     """(URL of the bank's page, state), or None when the bank got connected right away."""
     connector = _connector(connector_id)
     credentials = {}
+    previous = connection(slug, connector_id)
+    saved = previous.credentials if previous else {}
     if connector.needs_client:
-        previous = connection(slug, connector_id)
-        saved = previous.credentials if previous else {}
         client_id = values.get("client_id", "").strip() or saved.get("client_id", "")
         client_secret = values.get("client_secret", "").strip()
         if not client_secret and client_id == saved.get("client_id"):
@@ -250,6 +252,11 @@ def start(slug: str, connector_id: str, values: dict[str, str], callback_url: st
         if not client_id or not client_secret:
             raise BankError("Zadaj Client ID aj Client secret aplikácie z portálu banky.")
         credentials = {"client_id": client_id, "client_secret": client_secret}
+    if connector.needs_token:
+        token = values.get("token", "").strip() or saved.get("token", "")
+        if not token:
+            raise BankError("Zadaj token z internet bankingu.")
+        credentials = {"token": token}
     state = secrets.token_urlsafe(32)
     found = connector.authorize(credentials, callback_url, state)
     if found is None:

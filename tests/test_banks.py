@@ -1,12 +1,14 @@
 import json
+import logging
 import re
+import traceback
 from datetime import date, timedelta
 from decimal import Decimal
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from app import bank_payments, banks, db, invoices, profiles, tatrabanka, version
+from app import bank_payments, banks, db, fio, invoices, profiles, tatrabanka, version
 from app.banks import Access, Account, BankError, ConsentExpired, Movement
 from app.calc import Line
 from app.main import app
@@ -175,9 +177,9 @@ def test_equal_instalment_can_be_confirmed():
 # ---------- connection and web ----------
 
 def test_test_connectors_are_not_in_a_release(monkeypatch):
-    assert set(banks.connectors()) == {"tatrabanka", "tatrabanka-sandbox", "test"}
+    assert set(banks.connectors()) == {"tatrabanka", "tatrabanka-sandbox", "fio", "test"}
     monkeypatch.setattr(version, "CURRENT", version.Copy("1.0.0", True, "abc"))
-    assert set(banks.connectors()) == {"tatrabanka"}
+    assert set(banks.connectors()) == {"tatrabanka", "fio"}
 
 
 def test_whole_flow_with_the_test_bank(client, tmp_path):
@@ -219,7 +221,7 @@ def test_sync_continues_from_the_last_load_and_renews_consent(monkeypatch):
     banks.start("firma", "test", {}, "")
     banks.sync("firma", "test")
     banks.sync("firma", "test")
-    assert asked == [TODAY - timedelta(days=90), TODAY - timedelta(days=7)]
+    assert asked == [TODAY - timedelta(days=89), TODAY - timedelta(days=7)]
     old = [Account("1", "SK1", consent_until="2020-01-01")]
     monkeypatch.setattr(connector, "accounts", lambda access: old)
     with pytest.raises(ConsentExpired):
@@ -245,9 +247,9 @@ def test_every_bank_with_access_data_has_a_guide(client, monkeypatch, dev):
     monkeypatch.setattr(version, "CURRENT", version.Copy("1.0.0", not dev, "abc"))
     assert version.CURRENT.is_dev == dev
     page = client.get("/p/firma/nastavenia").text
-    offered = [c for c in banks.connectors().values() if c.needs_client]
-    assert offered and all(c.guide for c in offered)
-    for c in offered:
+    offered = banks.connectors().values()
+    assert all(c.guide for c in offered if c.needs_client or c.needs_token)
+    for c in (c for c in offered if c.needs_client):
         assert f'data-copy="http://127.0.0.1:8766/p/firma/nastavenia/banka/{c.id}/callback"' in page
     assert page.count("Premium Production Plan") == 1  # not in the guide for the sandbox
 
@@ -266,7 +268,7 @@ def test_one_section_for_a_bank_and_no_switch_in_a_release(client, monkeypatch):
     assert page.count('data-connection="Tatra banka"') == 1 and "Testovacie prostredie" in page
     monkeypatch.setattr(version, "CURRENT", version.Copy("1.0.0", True, "abc"))
     page = client.get("/p/firma/nastavenia").text
-    assert page.count("data-connection=") == 1 and "bank-environments" not in page
+    assert page.count("data-connection=") == 2 and "bank-environments" not in page
     assert "Testovacia banka" not in page
 
 
@@ -413,3 +415,115 @@ def test_access_is_readable_only_by_the_owner(tmp_path):
     banks.start("firma", "test", {}, "")
     path = tmp_path / "bank" / "firma" / "test.json"
     assert path.stat().st_mode & 0o077 == 0
+
+
+# ---------- Fio banka ----------
+
+TOKEN = "Tajny0Token1" * 5
+FIO = "/p/firma/nastavenia/banka/fio"
+
+
+def fio_column(number, value):
+    return {f"column{number}": {"value": value, "name": "x", "id": number}}
+
+
+FIO_INCOMING = {**fio_column(22, 1148734530), **fio_column(0, f"{TODAY.isoformat()}+0100"), **fio_column(1, 100.10),
+                **fio_column(14, "EUR"), **fio_column(2, "2212-2900233333"), **fio_column(3, "8330"),
+                **fio_column(10, "Platiteľ"), **fio_column(5, "20260001"), **fio_column(16, "Správa"),
+                "column27": None}
+
+
+def statement(*transactions, iban="SK3112000000198742637541"):
+    return Response({"accountStatement": {
+        "info": {"accountId": "2400222222", "bankId": "8330", "currency": "EUR", "iban": iban},
+        "transactionList": {"transaction": list(transactions)}}})
+
+
+def test_fio_connects_and_loads(client, bank):
+    calls, answers = bank
+    answers.append(statement())
+    location = client.post(FIO + "/pripojit", data={"token": f" {TOKEN} "}).headers["location"]
+    assert location.startswith("/p/firma/banka?msg") and "30" in location
+    page = client.get("/p/firma/nastavenia").text
+    assert TOKEN not in page and "SK31 1200" in page
+    assert TOKEN not in db.get_settings().values()
+
+    answers.append(statement(FIO_INCOMING, FIO_INCOMING | fio_column(22, 2) | fio_column(1, -5)))
+    assert "msg" in client.post("/p/firma/banka/nacitat").headers["location"]
+    assert len(calls) == 2  # the bank refuses two requests within 30 seconds
+    method, url, options = calls[1]
+    first = TODAY - timedelta(days=89)
+    assert (method, url) == ("GET", f"https://fioapi.fio.cz/v1/rest/periods/{TOKEN}/{first}/{TODAY}/transactions.json")
+    assert options["allow_redirects"] is False
+    [p] = bank_payments.list_all()
+    assert (p.amount, p.variable_symbol, p.counterparty_name, p.message, p.booked_on) == (
+        Decimal("100.10"), "20260001", "Platiteľ", "Správa", TODAY.isoformat())
+    assert "2212-2900233333/8330" in client.get(f"/p/firma/banka/{p.id}").text
+
+
+@pytest.mark.parametrize("token", ["", "../../x", "abc def"])
+def test_fio_token_is_checked_before_it_is_sent(client, bank, token):
+    assert "err" in client.post(FIO + "/pripojit", data={"token": token}).headers["location"]
+    assert not bank[0]
+
+
+@pytest.mark.parametrize(("status", "message"), [
+    (409, "30 sekúnd"), (413, "50 000"), (422, "odomknutí"), (404, "HTTP 404"), (302, "HTTP 302")])
+def test_fio_errors(bank, status, message):
+    bank[1].append(Response({}, status))
+    with pytest.raises(BankError, match=message) as caught:
+        fio.CONNECTOR.accounts(Access({"token": TOKEN}))
+    assert caught.type is BankError
+
+
+@pytest.mark.parametrize("body", [[], {}, {"accountStatement": None}, {"accountStatement": {"info": None}},
+                                  {"accountStatement": {"info": {"accountId": "1", "iban": None, "currency": "EUR"}}}])
+def test_fio_unexpected_answer(bank, body):
+    bank[1].append(Response(body))
+    with pytest.raises(BankError, match="neočakávan"):
+        fio.CONNECTOR.accounts(Access({"token": TOKEN}))
+
+
+def test_fio_asks_for_a_new_token(client, bank):
+    bank[1].extend([statement(), Response({}, 500), statement()])
+    client.post(FIO + "/pripojit", data={"token": TOKEN})
+    assert "err" in client.post("/p/firma/banka/nacitat").headers["location"]
+    assert banks.connection("firma", "fio").needs_consent
+    assert "banka token neprijala" in client.get("/p/firma/banka").text
+    page = client.get("/p/firma/nastavenia").text
+    assert "treba nový token" in page and "Súhlas s prístupom k účtu vypršal" not in page
+    client.post(FIO + "/pripojit", data={"token": "Novy1"})
+    saved = banks.connection("firma", "fio")
+    assert saved.credentials["token"] == "Novy1" and not saved.needs_consent
+
+
+def test_fio_token_stays_out_of_errors_and_logs(monkeypatch, caplog):
+    def fail(method, url, **kwargs):
+        raise fio.requests.ConnectionError(f"Max retries exceeded with url: {url}")
+
+    monkeypatch.setattr(fio.requests, "request", fail)
+    with pytest.raises(BankError, match="neodpovedá") as caught:
+        fio.CONNECTOR.accounts(Access({"token": TOKEN}))
+    assert TOKEN not in "".join(traceback.format_exception(caught.value))
+    log = logging.getLogger("urllib3.connectionpool")
+    with caplog.at_level(logging.DEBUG):
+        log.warning("Failed to parse headers (url=%s)", f"{fio.BASE}{TOKEN}/x")
+        log.warning("other")
+    assert [r.getMessage() for r in caplog.records if r.name == log.name] == ["other"]
+
+
+def test_fio_refuses_movements_of_another_account(bank):
+    bank[1].append(statement(FIO_INCOMING, iban="SK00"))
+    with pytest.raises(BankError, match="iného účtu"):
+        fio.CONNECTOR.movements(Access({"token": TOKEN}), Account("1", "SK1"), TODAY)
+
+
+@pytest.mark.parametrize(("change", "attribute", "expected"), [
+    (fio_column(0, 1340661600000), "booked_on", date(2012, 6, 26)),  # summer time, from the manual
+    (fio_column(0, 1356994800000), "booked_on", date(2013, 1, 1)),  # winter time
+    (fio_column(2, "SK3112000000198742637541"), "counterparty_iban", "SK3112000000198742637541"),
+    ({"column2": None}, "counterparty_iban", ""),
+    ({"column5": None, **fio_column(27, "/VS123/SS/KS")}, "variable_symbol", "123"),
+])
+def test_fio_movement(change, attribute, expected):
+    assert getattr(fio._movement(FIO_INCOMING | change), attribute) == expected

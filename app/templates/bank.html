@@ -4,8 +4,8 @@
 <h1>Platby z banky</h1>
 {% for id, c in connections.items() %}
   {% if c.needs_consent %}
-  <div class="flash warn">{{ labels[id] }}: súhlas s prístupom k účtu vypršal. <a href="{{ P }}/nastavenia?banka={{ id }}#banka">Pripoj banku znova</a>.</div>
-  {% elif c.error and not err %}<div class="flash err">{{ labels[id] }}: posledné načítanie zlyhalo. {{ c.error }}</div>{% endif %}
+  <div class="flash warn">{{ connectors[id].label }}: {{ 'banka token neprijala, asi už neplatí' if connectors[id].needs_token else 'súhlas s prístupom k účtu vypršal' }}. <a href="{{ P }}/nastavenia?banka={{ id }}#banka">Pripoj banku znova</a>.</div>
+  {% elif c.error and not err %}<div class="flash err">{{ connectors[id].label }}: posledné načítanie zlyhalo. {{ c.error }}</div>{% endif %}
 {% endfor %}
 {% if connections %}
 <section class="card">
@@ -13,7 +13,7 @@
     {% include "_csrf.html" %}
     <label>Načítať platby od <input type="date" name="since" value="{{ since }}" min="{{ earliest }}" required></label>
     <button class="btn primary">Načítať z banky</button>
-    <span class="muted">{% for id, c in connections.items() %}{{ labels[id] }}:
+    <span class="muted">{% for id, c in connections.items() %}{{ connectors[id].label }}:
       {% if c.last_sync %}naposledy {{ c.last_sync|d }} o {{ c.last_sync[11:16] }}{% else %}ešte nenačítané{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</span>
   </form>
 </section>

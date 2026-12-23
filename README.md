@@ -17,7 +17,7 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
 - XML **UBL 2.1 / EN 16931 / Peppol BIS Billing 3.0** a jeho kontrola priamo v počítači
 - odoslanie e-mailom cez Gmail alebo vlastný SMTP
 - ručné zadávanie úhrad vrátane čiastočných, odpočet zálohy, prehľad neuhradených a po splatnosti
-- načítanie prijatých platieb z Tatra banky a ich priradenie k faktúram po potvrdení
+- načítanie prijatých platieb z Tatra banky a Fio banky a ich priradenie k faktúram po potvrdení
 - denné zálohy e-mailom
 - oznam o novom vydaní a aktualizácia so zálohou priamo z aplikácie
 
@@ -226,7 +226,7 @@ Prístup ku Gmailu vrátane hesla aplikácie sa ukladá nešifrovane a samostatn
 
 ## Platby z banky
 
-Aplikácia vie načítať prijaté platby a navrhnúť k nim faktúru. Zatiaľ podporuje Tatra banku. Úhradu zapíše až po tvojom potvrdení a do banky nič nezadáva, pýta si iba čítanie účtov.
+Aplikácia vie načítať prijaté platby a navrhnúť k nim faktúru. Zatiaľ podporuje Tatra banku a Fio banku. Úhradu zapíše až po tvojom potvrdení a do banky nič nezadáva, pýta si iba čítanie účtov.
 
 ### Pripojenie Tatra banky
 
@@ -246,6 +246,22 @@ Pripojenie, návrat na lokálnu adresu aj načítanie platieb sú vyskúšané v
 
 Súhlas platí najviac 180 dní. Po jeho skončení ťa aplikácia vyzve, aby si banku pripojil znova. Banka sprístupňuje najviac 15 mesiacov histórie, pri účtoch iných bánk pridaných cez Tatra banku 13.
 
+### Pripojenie Fio banky
+
+[API Bankovníctvo](https://www.fio.sk/bankove-sluzby/api-bankovnictvo) je zadarmo a netreba si nič registrovať. Stačí token, ktorý v internet bankingu vytvorí majiteľ účtu alebo oprávnená osoba.
+
+Aplikáciu otvor cez lokálnu adresu `http://127.0.0.1:8765`. V **Nastaveniach** v časti **Bankové spojenie** vyber **Fio banka** a rozbaľ **Načítanie platieb z banky**, kde je celý návod:
+
+1. v internet bankingu otvor **Nastavenia → API** a vytvor token iba s právom **Sledovanie účtu** a s automatickým predlžovaním,
+2. po potvrdení počkaj 5 minút,
+3. vlož token do nastavení a klikni na **Pripojiť**.
+
+Token platí pre jeden účet a najviac 180 dní. Pri automatickom predlžovaní sa platnosť obnoví každým prihlásením do internet bankingu alebo Smartbankingu. Keď ho banka prestane prijímať, aplikácia ťa vyzve na nový.
+
+Banka dovoľuje jedno načítanie za 30 sekúnd, preto po pripojení chvíľu počkaj. Pohyby staršie ako 90 dní treba najprv odomknúť v **Nastavenia → API** kliknutím na zámok pri tokene, prístup k nim potom trvá 10 minút.
+
+Banka nemá testovacie prostredie. Konektor je napísaný podľa jej manuálu a so skutočným účtom ešte vyskúšaný nebol.
+
 ### Priradenie k faktúram
 
 Na stránke **Banka** klikni na **Načítať z banky**. Opakované načítanie platby nezdvojí. Faktúra sa hľadá podľa meny a variabilného symbolu, potom podľa symbolu v správe a nakoniec podľa rovnakého zostatku.
@@ -255,7 +271,7 @@ Na stránke **Banka** klikni na **Načítať z banky**. Opakované načítanie p
 - Ak si už úhradu zadal ručne, aplikácia ťa upozorní a ponúkne jej prepojenie s platbou.
 - Priradenie zrušíš v detaile platby alebo faktúry. Ručne zadaná úhrada pritom ostane.
 
-Prístupy k banke sa ukladajú nešifrovane a pre každú firmu samostatne v `data/bank/`, mimo jej databázy, exportu a záloh e-mailom. Načítané platby sú v databáze firmy, preto v exporte a zálohách sú. **Odpojiť v aplikácii** zmaže iba uložený prístup, súhlas zrušíš v banke.
+Prístupy k banke sa ukladajú nešifrovane a pre každú firmu samostatne v `data/bank/`, mimo jej databázy, exportu a záloh e-mailom. Načítané platby sú v databáze firmy, preto v exporte a zálohách sú. **Odpojiť v aplikácii** zmaže iba uložený prístup, súhlas alebo token zrušíš v banke.
 
 ## Firmy a dáta
 
