@@ -17,6 +17,7 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
 - XML **UBL 2.1 / EN 16931 / Peppol BIS Billing 3.0** a jeho kontrola priamo v počítači
 - odoslanie e-mailom cez Gmail alebo vlastný SMTP
 - ručné zadávanie úhrad vrátane čiastočných, odpočet zálohy, prehľad neuhradených a po splatnosti
+- načítanie prijatých platieb z Tatra banky a ich priradenie k faktúram po potvrdení
 - denné zálohy e-mailom
 - oznam o novom vydaní a aktualizácia so zálohou priamo z aplikácie
 
@@ -194,7 +195,7 @@ Iný port zvolíš pridaním `--port 9000`.
 
 Spúšťač pre Windows zatiaľ nebol vyskúšaný a na Linuxe nebol overený v grafickom prostredí.
 
-Ikona spustí server na pozadí a otvorí prehliadač. Po zavretí poslednej stránky aplikácie sa server do pol minúty sám ukončí. Počas pripájania účtu Google čaká najviac 10 minút. Ak prehliadač uspí nepoužívanú kartu, server sa môže ukončiť tiež. Vtedy klikni na ikonu znova.
+Ikona spustí server na pozadí a otvorí prehliadač. Po zavretí poslednej stránky aplikácie sa server do pol minúty sám ukončí. Počas pripájania účtu Google alebo banky čaká najviac 10 minút. Ak prehliadač uspí nepoužívanú kartu, server sa môže ukončiť tiež. Vtedy klikni na ikonu znova.
 
 Kým server beží, vidíš to aj v systéme:
 
@@ -223,6 +224,39 @@ Pri OAuth s jediným Google účtom môžeš použiť režim **Personal**. Pri p
 
 Prístup ku Gmailu vrátane hesla aplikácie sa ukladá nešifrovane a samostatne pre každú firmu v `data/gmail/`, mimo databázy firmy, jej exportu a záloh e-mailom. Heslo aplikácie umožňuje aj čítanie pošty, preto tento priečinok chráň. Po importe firmy na inom počítači pripoj účet Google v jej nastaveniach. Odpojenie v aplikácii zmaže iba uložený prístup. Heslo aplikácie zrušíš na stránke [Heslá aplikácií](https://myaccount.google.com/apppasswords), prístup cez OAuth v [nastaveniach účtu Google](https://myaccount.google.com/connections).
 
+## Platby z banky
+
+Aplikácia vie načítať prijaté platby a navrhnúť k nim faktúru. Zatiaľ podporuje Tatra banku. Úhradu zapíše až po tvojom potvrdení a do banky nič nezadáva, pýta si iba čítanie účtov.
+
+### Pripojenie Tatra banky
+
+Potrebuješ službu [Premium API – účty](https://www.tatrabanka.sk/sk/business/ucty-platby/premium-api-ucty/). Je určená pre účty firmy, ktorá si aplikáciu na portáli zaregistruje, preto má každá firma vlastné prístupové údaje. Na ostrú prevádzku treba s bankou podpísať zmluvu. Cenu a podmienky si over v banke.
+
+Aplikáciu otvor cez lokálnu adresu `http://127.0.0.1:8765`. V **Nastaveniach** v časti **Bankové spojenie** vyber **Tatra banka** a rozbaľ **Načítanie platieb z banky**. Nájdeš tam návod s odkazmi na portál banky a s hodnotami, ktoré stačí skopírovať:
+
+1. registrácia na [developerskom portáli](https://developer.tatrabanka.sk/), schvaľuje ju banka, zvyčajne do jedného pracovného dňa,
+2. pridanie aplikácie na portáli,
+3. žiadosť o produkčný plán a zmluva s bankou,
+4. skopírovanie **Client ID** a **Client secret** do nastavení,
+5. pripojenie, výber účtov a potvrdenie prístupu v banke.
+
+Redirect URL obsahuje port a skratku firmy. Po ich zmene ju uprav aj na portáli.
+
+Pripojenie, návrat na lokálnu adresu aj načítanie platieb sú vyskúšané v testovacom prostredí banky (sandbox). So skutočným účtom a produkčným plánom ešte vyskúšané neboli.
+
+Súhlas platí najviac 180 dní. Po jeho skončení ťa aplikácia vyzve, aby si banku pripojil znova. Banka sprístupňuje najviac 15 mesiacov histórie, pri účtoch iných bánk pridaných cez Tatra banku 13.
+
+### Priradenie k faktúram
+
+Na stránke **Banka** klikni na **Načítať z banky**. Opakované načítanie platby nezdvojí. Faktúra sa hľadá podľa meny a variabilného symbolu, potom podľa symbolu v správe a nakoniec podľa rovnakého zostatku.
+
+- Ak je faktúra jednoznačná, stačí **Potvrdiť**. Inak ju vyber v detaile platby.
+- Nižšia platba sa zapíše ako čiastočná úhrada. Preplatok ostane na platbe a môžeš ho priradiť k ďalšej faktúre alebo odložiť.
+- Ak si už úhradu zadal ručne, aplikácia ťa upozorní a ponúkne jej prepojenie s platbou.
+- Priradenie zrušíš v detaile platby alebo faktúry. Ručne zadaná úhrada pritom ostane.
+
+Prístupy k banke sa ukladajú nešifrovane a pre každú firmu samostatne v `data/bank/`, mimo jej databázy, exportu a záloh e-mailom. Načítané platby sú v databáze firmy, preto v exporte a zálohách sú. **Odpojiť v aplikácii** zmaže iba uložený prístup, súhlas zrušíš v banke.
+
 ## Firmy a dáta
 
 Každá firma (fakturačný profil) má vlastnú databázu `data/profiles/<skratka>.sqlite` s údajmi firmy,
@@ -249,6 +283,7 @@ Všetko podstatné je v priečinku `data/` a v súbore `.env`:
 |---|---|
 | `data/profiles/` | databázy firiem vrátane archivovaných |
 | `data/gmail/` | prístupy ku Gmailu |
+| `data/bank/` | prístupy k bankám |
 | `.env` | heslá a kľúče |
 
 ### Ručná záloha
@@ -275,7 +310,7 @@ Pre každú firmu príde samostatný e-mail na jej vlastnú adresu odosielateľa
 
 **Príloha nie je šifrovaná.** Kto má prístup k tejto schránke, má prístup aj k faktúram. Automatické zálohy sa zapnú spolu s nastavením odosielania e-mailov.
 
-Príloha ZIP obsahuje databázu `<skratka>.sqlite`, PDF a UBL XML faktúr vygenerované z tejto databázy a pokyny v súbore `OBNOVA.txt`. Databázu obnovíš cez **Firmy → Import**. E-mailové prihlasovacie údaje treba po obnove doplniť samostatne.
+Príloha ZIP obsahuje databázu `<skratka>.sqlite`, PDF a UBL XML faktúr vygenerované z tejto databázy a pokyny v súbore `OBNOVA.txt`. Databázu obnovíš cez **Firmy → Import**. E-mailové prihlasovacie údaje a pripojenie na banku treba po obnove doplniť samostatne.
 
 ## Aktualizácia
 
@@ -342,7 +377,7 @@ Aplikácia **nemá prihlasovanie**. Kto sa dostane na jej adresu, vidí a môže
 
 Aplikácia prijíma adresy `localhost`, `127.0.0.1` a `[::1]`. Príkaz `python -m app --host …` pridá aj zadanú adresu. Pri spustení cez uvicorn alebo pri počúvaní na všetkých rozhraniach pridaj ďalšie adresy do `FAKTURACIA_ALLOWED_HOSTS`. Formuláre sú chránené tokenom a kontrolou pôvodu požiadavky, ani to však nenahrádza prihlasovanie.
 
-**Kam aplikácia posiela údaje:** pri vyhľadávaní firmy do Registra právnických osôb, VIES alebo Autoformu odošle hľadaný text. Faktúry a zálohy odchádzajú iba cez e-mailovú službu, ktorú nastavíš. Pri dennej kontrole nových vydaní si aplikácia z GitHubu zistí číslo posledného vydania a stiahne poznámky k vydaniam. Neposiela pritom žiadne údaje o tebe, firme ani faktúrach, GitHub však ako každý server vidí tvoju IP adresu. Kontrolu môžeš vypnúť v **Nastaveniach**. Kontrola XML prebieha v počítači.
+**Kam aplikácia posiela údaje:** pri vyhľadávaní firmy do Registra právnických osôb, VIES alebo Autoformu odošle hľadaný text. Faktúry a zálohy odchádzajú iba cez e-mailovú službu, ktorú nastavíš. Ak pripojíš banku, aplikácia sa jej pri načítaní pýta na účty a pohyby, údaje o faktúrach jej neposiela. Pri dennej kontrole nových vydaní si aplikácia z GitHubu zistí číslo posledného vydania a stiahne poznámky k vydaniam. Neposiela pritom žiadne údaje o tebe, firme ani faktúrach, GitHub však ako každý server vidí tvoju IP adresu. Kontrolu môžeš vypnúť v **Nastaveniach**. Kontrola XML prebieha v počítači.
 
 Zraniteľnosť nahlás podľa [SECURITY.md](SECURITY.md).
 

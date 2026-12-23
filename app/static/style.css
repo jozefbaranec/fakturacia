@@ -202,3 +202,38 @@ iframe.preview { width: 100%; height: 1100px; border: 1px solid var(--line); bor
 #update-check-result { overflow-wrap: anywhere; }
 .flash.update { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 .flash.update span { overflow-wrap: anywhere; }
+
+/* bank payments */
+.bank-sync { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px 16px; }
+.bank-payment h2 { margin: 0 0 10px; color: var(--ink); font-size: 15px; }
+.bank-connection ul { margin: 0 0 8px; padding-left: 18px; }
+.bank-payment form.inline { flex-wrap: wrap; }
+.bank-payment input[name=amount] { width: 110px; }
+.bank-suggestion { padding: 12px 0; border-top: 1px solid var(--line); }
+.bank-suggestion p { margin: 0 0 8px; }
+td .sub { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+#banka { scroll-margin-top: 70px; }
+.bank-choice { display: grid; gap: 14px; align-content: start; }
+.bank-connection { padding-top: 14px; border-top: 1px solid var(--line); }
+.bank-connection > summary { cursor: pointer; }
+.bank-connection > summary .muted { margin-left: 6px; }
+.bank-connection[open] > summary { margin-bottom: 14px; }
+.bank-environments { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 14px; }
+.bank-guide { margin: 0 0 16px; padding: 12px 14px; border-radius: 8px; background: var(--bg); line-height: 1.5; }
+.bank-guide summary { cursor: pointer; font-weight: 600; }
+.bank-guide ul { margin: 10px 0; }
+.bank-guide ol { margin: 14px 0; padding-left: 22px; }
+.bank-guide ol > li { margin-bottom: 14px; }
+.bank-guide h4, .bank-guide p { margin: 0 0 6px; font-size: inherit; }
+.bank-values { width: 100%; border-collapse: collapse; background: var(--card); }
+.bank-values th, .bank-values td { padding: 6px 10px; border: 0; border-bottom: 1px solid var(--line); text-align: left;
+  font: inherit; color: inherit; overflow-wrap: anywhere; }
+.bank-values th { width: 190px; color: var(--muted); }
+.bank-values td.r { width: 120px; text-align: right; }
+.bank-request { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 10px; background: var(--card); }
+@media (max-width: 700px) {
+  .bank-values, .bank-values tbody, .bank-values tr, .bank-values th, .bank-values td, .bank-values td.r { display: block; width: auto; }
+  .bank-values th, .bank-values td:not(.r) { padding-bottom: 0; border: 0; }
+  .bank-values td.r { text-align: left; }
+  .bank-request { flex-wrap: wrap; }
+}

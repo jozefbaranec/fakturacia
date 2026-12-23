@@ -18,8 +18,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette._utils import get_route_path
 from starlette.websockets import WebSocket
 
-from . import (backups, db, gmail, invoices, logo, mailer, pdf, profiles, registry, ubl, updates, validate, vat, vies,
-                version)
+from . import (backups, bank_payments, banks, db, gmail, invoices, logo, mailer, pdf, profiles, registry, ubl, updates, validate, vat,
+                version, vies)
 from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
 from .invoices import PARTNER_FIELDS
 from .autoexit import SOCKET_PATH
@@ -543,6 +543,131 @@ def _retry_form(request: Request, inv, form, to: str, cc: str, bcc: str, error: 
     )
 
 
+# ---------------- bank payments ----------------
+
+@app.get("/banka", response_class=HTMLResponse)
+def bank_list(request: Request, stav: str = "open"):
+    payments = bank_payments.list_all()
+    stav = stav if stav in bank_payments.STATES else "open"
+    shown = [p for p in payments if not stav or p.state == stav]
+    all_invoices = invoices.list_all() if any(p.state == "open" for p in shown) else []
+    connected = banks.connections(db.current_path().stem)
+    return render(
+        request, "bank.html", rows=[(p, bank_payments.suggest(p, all_invoices)) for p in shown],
+        stav=stav, STATES=bank_payments.STATES, has_payments=bool(payments),
+        connections=connected, labels=_bank_labels(), earliest=banks.earliest_date().isoformat(),
+        since=min((c.since for c in connected.values()), default=date.today()).isoformat(),
+    )
+
+
+def _bank_labels() -> dict[str, str]:
+    return {c.id: c.label for c in banks.connectors().values()}
+
+
+@app.post("/banka/nacitat")
+async def bank_sync(request: Request):
+    text = str((await request.form()).get("since") or "").strip()
+    try:
+        since = date.fromisoformat(text) if text else None
+    except ValueError:
+        return redirect("/banka", err="Zadaj platný dátum, od ktorého sa majú platby načítať.")
+    slug = db.current_path().stem
+    connected = banks.connections(slug)
+    if not connected:
+        return redirect("/banka", err="Banka nie je pripojená. Pripoj ju v nastaveniach.")
+    added, errors = 0, []
+    for connector_id in connected:
+        try:
+            added += await run_in_threadpool(banks.sync, slug, connector_id, since)
+        except banks.BankError as exc:
+            errors.append(str(exc))
+    if errors:
+        return redirect("/banka", err=" ".join(errors))
+    return redirect("/banka", msg=f"Nové platby: {added}" if added else "Žiadne nové platby")
+
+
+def _bank_payment(transaction_id: int) -> bank_payments.BankPayment:
+    payment = bank_payments.get(transaction_id)
+    if not payment:
+        raise HTTPException(404, "Platba neexistuje")
+    return payment
+
+
+@app.get("/banka/{transaction_id}", response_class=HTMLResponse)
+def bank_payment_detail(request: Request, transaction_id: int, faktura: int | None = None):
+    payment = _bank_payment(transaction_id)
+    all_invoices = invoices.list_all()
+    suggestions = bank_payments.suggest(payment, all_invoices)
+    if faktura is not None:
+        picked = next((v for v in all_invoices if v.id == faktura), None)
+        found = bank_payments.chosen(payment, picked) if picked else None
+        suggestions = [found] if found else suggestions
+    return render(request, "bank_payment.html", p=payment, suggestions=suggestions, labels=_bank_labels(),
+                  choices=bank_payments.choices(payment, all_invoices), picked=faktura)
+
+
+def _bank_id(form, name: str) -> int:
+    try:
+        return int(form.get(name) or "")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Vyber faktúru.") from exc
+
+
+@app.post("/banka/{transaction_id}/priradit")
+async def bank_payment_assign(request: Request, transaction_id: int):
+    form = await request.form()
+    detail = f"/banka/{transaction_id}"
+    try:
+        invoice_id = _bank_id(form, "invoice_id")
+        bank_payments.assign(transaction_id, invoice_id, str(form.get("amount") or ""),
+                             duplicate_ok=form.get("duplicate") == "1")
+    except bank_payments.DuplicatePayment as e:
+        return redirect(f"{detail}?faktura={e.invoice_id}", err=str(e))
+    except ValueError as e:
+        return redirect(detail, err=str(e))
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    return _bank_assigned(transaction_id)
+
+
+def _bank_assigned(transaction_id: int) -> RedirectResponse:
+    """Back to the list, or to the rest of the payment that is still to be assigned."""
+    left = bank_payments.get(transaction_id).remaining
+    return redirect(f"/banka/{transaction_id}" if left else "/banka",
+                    msg="Úhrada bola zapísaná na faktúru" + (". Zvyšok platby ostal nepriradený" if left else ""))
+
+
+@app.post("/banka/{transaction_id}/prepojit")
+async def bank_payment_link(request: Request, transaction_id: int):
+    form = await request.form()
+    try:
+        bank_payments.link(transaction_id, _bank_id(form, "invoice_id"), _bank_id(form, "payment_id"))
+    except ValueError as e:
+        return redirect(f"/banka/{transaction_id}", err=str(e))
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    return _bank_assigned(transaction_id)
+
+
+@app.post("/banka/{transaction_id}/odlozit")
+async def bank_payment_ignore(request: Request, transaction_id: int):
+    ignored = (await request.form()).get("ignored") == "1"
+    try:
+        bank_payments.set_ignored(transaction_id, ignored)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    return redirect("/banka", msg="Platba bola odložená" if ignored else "Platba je znova na priradenie")
+
+
+@app.post("/banka/{transaction_id}/uhrady/{payment_id}/zrusit")
+def bank_payment_unassign(transaction_id: int, payment_id: int):
+    try:
+        bank_payments.unassign(transaction_id, payment_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    return redirect(f"/banka/{transaction_id}", msg="Priradenie bolo zrušené")
+
+
 # ---------------- partners ----------------
 
 @app.get("/partneri", response_class=HTMLResponse)
@@ -629,6 +754,14 @@ def vat_check(ic_dph: str = ""):
 
 # ---------------- settings ----------------
 
+def _bank_connectors(slug: str, origin: str) -> dict[str, list[tuple]]:
+    """Bank → (connector, its connection, callback URL) of every environment."""
+    found = {}
+    for c in banks.connectors().values():
+        found.setdefault(c.bank, []).append((c, banks.connection(slug, c.id), origin + _bank_path(c.id) + "/callback"))
+    return found
+
+
 def _render_settings(request: Request, settings: dict, *, preview_number: str = "",
                      number_format_error: str = "", due_days_error: str = "") -> HTMLResponse:
     slug = db.current_path().stem
@@ -641,8 +774,15 @@ def _render_settings(request: Request, settings: dict, *, preview_number: str = 
         _gmail_origin(request)
     except gmail.GmailError as exc:
         gmail_local_error = str(exc)
+    try:
+        bank_origin, bank_local_error = _bank_origin(request), ""
+    except banks.BankError as exc:
+        bank_origin, bank_local_error = "", str(exc)
     found = logo.get()
-    response = render(request, "settings.html", s=settings, logo_version=found[2] if found else None,
+    response = render(request, "settings.html", s=settings, slug=slug, bank_local_error=bank_local_error,
+                      bank_open=request.query_params.get("banka", ""),
+                      bank_connectors=_bank_connectors(slug, bank_origin), bank_names=banks.names(),
+                      bank_listed=banks.listed(settings["bank_name"]), logo_version=found[2] if found else None,
                       password_env=mailer.password_env(slug),
                       has_password=bool(mailer.password(slug)), gmail_account=gmail_account,
                       gmail_local_error=gmail_local_error,
@@ -769,12 +909,21 @@ _GMAIL_STATE_COOKIE = "fakturacia_gmail_state"
 _GMAIL_SETTINGS = "/nastavenia/gmail"
 
 
-def _gmail_origin(request: Request) -> str:
+def _local_origin(request: Request, error: type[ValueError], what: str) -> str:
+    """Access data may be entered, and a bank or Google may return, only over the local address."""
     if (request.url.scheme != "http" or request.url.hostname not in ("127.0.0.1", "::1", "localhost")
             or not request.client or request.client.host not in ("127.0.0.1", "::1")):
         port = request.scope["server"][1]  # where the server listens, a proxy may use another one
-        raise gmail.GmailError(f"Nastavenia Gmailu otvor cez lokálnu adresu aplikácie http://127.0.0.1:{port}.")
+        raise error(f"Nastavenia {what} otvor cez lokálnu adresu aplikácie http://127.0.0.1:{port}.")
     return request.state.origin
+
+
+def _gmail_origin(request: Request) -> str:
+    return _local_origin(request, gmail.GmailError, "Gmailu")
+
+
+def _bank_origin(request: Request) -> str:
+    return _local_origin(request, banks.BankError, "banky")
 
 
 @app.post(_GMAIL_SETTINGS + "/heslo")
@@ -833,6 +982,72 @@ def gmail_disconnect(request: Request):
     response = redirect("/nastavenia", msg="Účet Google bol odpojený z aplikácie")
     response.delete_cookie(_GMAIL_STATE_COOKIE, path=_prefix() + _GMAIL_SETTINGS)
     return response
+
+
+_BANK_STATE_COOKIE = "fakturacia_bank_state"
+
+
+def _bank_path(connector_id: str) -> str:
+    return f"{_prefix()}/nastavenia/banka/{connector_id}"
+
+
+def _bank_error(connector_id: str, message: str) -> RedirectResponse:
+    """Back to the settings of that bank, which stay open and show the message."""
+    query = urlencode({"banka": connector_id, "err": message})
+    return redirect(f"/nastavenia?{query}#banka")
+
+
+@app.post("/nastavenia/banka/{connector_id}/pripojit")
+async def bank_connect(request: Request, connector_id: str):
+    form = await request.form()
+    try:
+        callback_url = _bank_origin(request) + _bank_path(connector_id) + "/callback"
+        # the rest of the settings form comes along, so that leaving for the bank does not lose it
+        values = {k: v for k, v in form.items() if k in db.DEFAULT_SETTINGS and isinstance(v, str)}
+        if errors := _settings_errors(values):
+            return _render_settings(request, db.get_settings() | values, **errors)
+        db.save_settings(values)
+        found = await run_in_threadpool(
+            banks.start, db.current_path().stem, connector_id,
+            {k: str(form.get(k) or "") for k in ("client_id", "client_secret")}, callback_url)
+    except banks.BankError as exc:
+        return _bank_error(connector_id, str(exc))
+    if found is None:
+        return redirect("/banka", msg="Banka bola pripojená. Teraz môžeš načítať platby")
+    url, state = found
+    response = RedirectResponse(url, status_code=303, headers={"Cache-Control": "no-store"})
+    response.set_cookie(_BANK_STATE_COOKIE, state, max_age=banks.AUTH_TIMEOUT, httponly=True,
+                        path=_bank_path(connector_id))
+    return response
+
+
+@app.get("/nastavenia/banka/{connector_id}/callback")
+def bank_callback(request: Request, connector_id: str, state: str = "", code: str = ""):
+    browser_state = request.cookies.get(_BANK_STATE_COOKIE, "")
+    path = _bank_path(connector_id)
+    try:
+        banks.finish(db.current_path().stem, connector_id, _bank_origin(request) + path + "/callback",
+                     state, browser_state, code)
+        response = redirect("/banka", msg="Banka bola pripojená. Teraz môžeš načítať platby")
+    except banks.BankError as exc:
+        response = _bank_error(connector_id, str(exc))
+    if state and state == browser_state:
+        response.delete_cookie(_BANK_STATE_COOKIE, path=path)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@app.post("/nastavenia/banka/{connector_id}/odpojit")
+def bank_disconnect(request: Request, connector_id: str):
+    try:
+        _bank_origin(request)
+        banks.disconnect(db.current_path().stem, connector_id)
+    except banks.BankError as exc:
+        return _bank_error(connector_id, str(exc))
+    except OSError:
+        return _bank_error(connector_id, "Banku sa nepodarilo odpojiť.")
+    return redirect("/nastavenia", msg="Banka bola odpojená z aplikácie. Načítané platby ostali uložené")
 
 
 # ---------------- updates ----------------

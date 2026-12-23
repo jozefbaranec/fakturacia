@@ -35,6 +35,8 @@ Napíš, čo si robil, čo si čakal a čo sa stalo. Pomôže aj operačný syst
 
 Zmena štruktúry databázy potrebuje novú migráciu na konci zoznamu `MIGRATIONS` v `app/db.py`. Existujúce migrácie nemeň, používatelia ich už majú spustené.
 
+Ďalšia banka je nová trieda podľa `Connector` v `app/banks.py`, doplnená do `connectors()`. Rieši iba komunikáciu s bankou. Návod, ako banku pripojiť, je šablóna v `app/templates/bank_guides/` a konektor ju uvádza v `guide`. Názov v `bank` určuje, pri ktorej banke sa v nastaveniach zobrazí. Testovacie prostredie tej istej banky je ďalší konektor s rovnakým `bank`, v nastaveniach sa medzi nimi prepína. Ukladanie prístupov, platieb a párovanie sú spoločné. Vývojová kópia ponúka aj testovaciu banku s vymyslenými platbami a testovacie prostredie Tatra banky, vydaná verzia nie.
+
 Odoslaním príspevku súhlasíš, že bude zverejnený pod licenciou [MIT](LICENSE).
 
 ## Nové vydanie

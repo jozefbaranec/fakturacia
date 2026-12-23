@@ -37,7 +37,8 @@ def _instructions(slug: str, company: str, day: str, archived: bool) -> str:
         f"3. Pre SMTP nastav v súbore .env heslo ako {mailer.password_env(slug)} "
         "alebo FAKTURACIA_SMTP_PASSWORD. Pri inej skratke uprav názov premennej podľa nej. "
         "Pre Gmail pripoj účet v nastaveniach firmy heslom aplikácie. Pri pripojení cez Google OAuth "
-        "najprv doplň FAKTURACIA_GOOGLE_CLIENT_ID a FAKTURACIA_GOOGLE_CLIENT_SECRET do .env.\n\n"
+        "najprv doplň FAKTURACIA_GOOGLE_CLIENT_ID a FAKTURACIA_GOOGLE_CLIENT_SECRET do .env.\n"
+        "4. Ak bola firma pripojená na banku, pripoj ju znova v jej nastaveniach.\n\n"
         "V priečinku faktury/ sú PDF a UBL XML vygenerované z dát v zálohe. "
         "Môžeš ich otvoriť aj samostatne. Prihlasovacie údaje treba doplniť samostatne.\n"
     )

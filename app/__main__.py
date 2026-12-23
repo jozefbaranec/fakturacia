@@ -150,11 +150,11 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def _auto_exit_server(app, options: dict) -> uvicorn.Server:
-    from . import gmail
+    from . import banks, gmail
     from .autoexit import AutoExit
 
     app.state.auto_exit = True
-    guard = AutoExit(app, busy=gmail.authorization_pending)
+    guard = AutoExit(app, busy=lambda: gmail.authorization_pending() or banks.authorization_pending())
     # No pings: a sleeping tab would miss them, and a closed local connection is noticed anyway.
     server = uvicorn.Server(uvicorn.Config(guard, ws_ping_interval=None, **options))
 

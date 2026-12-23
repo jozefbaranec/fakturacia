@@ -1,0 +1,7 @@
+{# Shared parts of the guides, so that every bank looks the same. #}
+{% macro link(url, text) %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ text }}</a>{% endmacro %}
+
+{% macro value(name, text, copy=true) %}
+<tr><th scope="row">{{ name }}</th><td>{{ text }}</td>
+  <td class="r">{% if copy %}<button type="button" class="btn small" data-copy="{{ text }}" aria-label="Kopírovať {{ name }}">Kopírovať</button>{% endif %}</td></tr>
+{% endmacro %}

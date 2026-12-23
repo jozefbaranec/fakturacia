@@ -38,6 +38,14 @@
   </dl>
   {% for payment in inv.payments %}
     {% set payment_url = invoice_url ~ '/uhrady/' ~ payment.id %}
+    {% if payment.bank_transaction_id %}
+    <form method="post" action="{{ P }}/banka/{{ payment.bank_transaction_id }}/uhrady/{{ payment.id }}/zrusit" class="inline payment-entry">
+      {% include "_csrf.html" %}
+      <span>{{ payment.payment_date|d }} · {{ payment.amount|money(inv.currency) }} ·
+        <a href="{{ P }}/banka/{{ payment.bank_transaction_id }}">platba z banky</a></span>
+      <button class="btn small">Zrušiť priradenie</button>
+    </form>
+    {% else %}
     <form method="post" action="{{ payment_url }}" class="inline payment-entry">
       {% include "_csrf.html" %}
       <label>Dátum úhrady
@@ -50,6 +58,7 @@
       <button class="btn ghost danger" formaction="{{ payment_url }}/zmazat" formnovalidate
               onclick="return confirm('Odstrániť túto úhradu?')">Odstrániť</button>
     </form>
+    {% endif %}
   {% endfor %}
   <div class="payment-actions">
     <form method="post" action="{{ invoice_url }}/uhrady" class="inline payment-entry">
