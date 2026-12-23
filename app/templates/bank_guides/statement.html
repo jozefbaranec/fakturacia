@@ -1,0 +1,12 @@
+{# Tatra banka and Fio banka according to their own pages, the others according to
+   https://esoul.sk/blog/vypis-uctu-banka-sepa-xml from 2020. #}
+{% from "bank_guides/_macros.html" import link %}
+<p>V internet bankingu hľadaj výpisy z účtu alebo export pre účtovníctvo a zvoľ formát <b>XML</b>, <b>SEPA XML</b> alebo <b>camt.053</b>. PDF ani CSV aplikácia nečíta. Ak banka pošle ZIP, najprv ho rozbaľ.</p>
+<ul>
+  <li><b>Tatra banka</b>: v časti <b>Účty</b> otvor {{ link('https://www.tatrabanka.sk/sk/personal/ucet-platby/internet-banking/vypis-do-uctovnictva/', 'Výpis do účtovníctva') }} a zvoľ <b>XML – camt.053 SK štandard</b>. Súbor príde do Schránky správ.</li>
+  <li><b>Fio banka</b>: <b>Prehľady → Výpisy z účtu</b>, formát <b>SBA XML (camt.053)</b>.</li>
+  <li><b>Slovenská sporiteľňa</b>: v George pri účte <b>Výpisy z účtu → Nový výpis</b>, formát <b>SEPA XML</b>.</li>
+  <li><b>VÚB banka</b>: <b>Účty → Pravidelné exporty → Zriadiť export</b>.</li>
+  <li><b>ČSOB</b>: <b>Účty a platby → výpisy z účtov</b>. O formát XML treba požiadať v pobočke.</li>
+</ul>
+<p class="muted">Banky môžu názvy zmeniť. Či si za výpis účtujú poplatok, si over v cenníku.</p>

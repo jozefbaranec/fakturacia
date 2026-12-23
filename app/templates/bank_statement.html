@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Výpis zo súboru{% endblock %}
+{% block content %}
+<p><a href="{{ P }}/banka">← Platby z banky</a></p>
+<h1>Výpis zo súboru</h1>
+{% for a in accounts %}
+<section class="card">
+  {% if not a.own %}
+  <div class="flash warn">{% if company_iban %}Tento účet nie je v nastaveniach firmy {{ company }}. Skontroluj, či výpis patrí jej.
+    {% else %}Firma {{ company }} nemá v nastaveniach IBAN. Skontroluj, či je tento účet jej.{% endif %}</div>
+  {% endif %}
+  <dl class="payment-summary">
+    <div><dt>Účet</dt><dd>{{ a.statement.account|iban }}</dd></div>
+    <div><dt>Obdobie</dt><dd>{% if a.statement.since %}{{ a.statement.since|d }} – {{ a.statement.until|d }}{% else %}neuvedené{% endif %}</dd></div>
+    <div><dt>Prijaté platby</dt><dd>{{ a.statement.incoming }}</dd></div>
+    <div><dt>Už načítané</dt><dd>{{ a.statement.incoming - a.new }}</dd></div>
+    <div><dt>Nové platby</dt><dd><b>{{ a.new }}</b></dd></div>
+  </dl>
+</section>
+{% endfor %}
+{% if new %}
+<form method="post" action="{{ P }}/banka/vypis/{{ token }}">
+  {% include "_csrf.html" %}
+  <button class="btn primary">Uložiť nové platby ({{ new }})</button>
+  <a class="btn" href="{{ P }}/banka">Zrušiť</a>
+</form>
+<p class="muted">Odchádzajúce platby sa neukladajú. K faktúram platby priradíš až v ďalšom kroku.</p>
+{% else %}<p class="empty">Vo výpise nie sú žiadne nové prijaté platby. <a href="{{ P }}/banka">Späť na platby</a></p>
+{% endif %}
+{% endblock %}

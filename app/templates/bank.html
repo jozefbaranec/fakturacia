@@ -18,6 +18,18 @@
   </form>
 </section>
 {% endif %}
+<details class="card bank-upload" {{ 'open' if not connections and not has_payments }}>
+  <summary><b>Nahrať výpis zo súboru</b> <span class="muted">bez pripojenia banky</span></summary>
+  <form method="post" action="{{ P }}/banka/vypis" enctype="multipart/form-data" class="bank-sync">
+    {% include "_csrf.html" %}
+    <label>Výpis vo formáte XML camt.053, najviac 10 MB <input type="file" name="file" accept=".xml,text/xml,application/xml" required></label>
+    <button class="btn">Skontrolovať výpis</button>
+  </form>
+  <details class="bank-guide">
+    <summary>Kde výpis v banke stiahnuť</summary>
+    {% include "bank_guides/statement.html" %}
+  </details>
+</details>
 {% if has_payments %}
 <div class="toolbar">
   <div class="tabs">{% for key, label in STATES.items() %}
@@ -65,6 +77,6 @@
 </table>
 {% elif has_payments %}<p class="empty">V tejto časti nie sú žiadne platby.</p>
 {% elif connections %}<p class="empty">Zatiaľ žiadne platby. Načítaj ich z banky.</p>
-{% else %}<p class="empty">Banka nie je pripojená. <a href="{{ P }}/nastavenia#banka">Pripojiť banku</a></p>
+{% else %}<p class="empty">Banka nie je pripojená. <a href="{{ P }}/nastavenia#banka">Pripojiť banku</a> alebo vyššie nahraj výpis.</p>
 {% endif %}
 {% endblock %}
