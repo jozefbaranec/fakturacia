@@ -335,7 +335,9 @@ Pre každú firmu príde samostatný e-mail na jej vlastnú adresu odosielateľa
 
 **Príloha nie je šifrovaná.** Kto má prístup k tejto schránke, má prístup aj k faktúram. Automatické zálohy sa zapnú spolu s nastavením odosielania e-mailov.
 
-Príloha ZIP obsahuje databázu `<skratka>.sqlite`, PDF a UBL XML faktúr vygenerované z tejto databázy a pokyny v súbore `OBNOVA.txt`. Databázu obnovíš cez **Firmy → Import**. E-mailové prihlasovacie údaje a pripojenie na banku treba po obnove doplniť samostatne.
+E-mail obsahuje aj prehľad faktúr, odkazy na stiahnutie aplikácie a postup obnovy.
+
+Príloha ZIP obsahuje databázu `<skratka>.sqlite`, PDF a UBL XML faktúr vygenerované z tejto databázy a pokyny v súbore `OBNOVA.txt`. Faktúry sú spolu v priečinku `faktury/` ako `faktura_<číslo>.pdf` a `faktura_<číslo>.xml`. Znaky, ktoré názov súboru nemôže obsahovať, napríklad lomku, nahradí pomlčka. Databázu obnovíš cez **Firmy → Import**. E-mailové prihlasovacie údaje a pripojenie na banku treba po obnove doplniť samostatne.
 
 ## Aktualizácia
 

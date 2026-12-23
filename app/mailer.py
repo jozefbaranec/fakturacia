@@ -160,8 +160,10 @@ def _counted():
 @_counted()
 def send(*, settings: dict, slug: str, subject: str, body: str,
          attachments: list[tuple[str, bytes, str, str]], to: str = "", cc: str = "",
-         to_self: bool = False) -> Delivery:
-    """Raises when no recipient was accepted; some may still be in Delivery.refused."""
+         to_self: bool = False, html: str = "") -> Delivery:
+    """html: formatted version of body for clients that can show it.
+
+    Raises when no recipient was accepted; some may still be in Delivery.refused."""
     account = None
     if settings.get("email_provider") == "gmail":
         account = gmail.account(slug)
@@ -193,6 +195,8 @@ def send(*, settings: dict, slug: str, subject: str, body: str,
     msg["Subject"] = subject
     msg["Message-ID"] = make_msgid(domain=addr.split("@")[-1] if "@" in addr else None)
     msg.set_content(body)
+    if html:
+        msg.add_alternative(html, subtype="html")
     for filename, data, maintype, subtype in attachments:
         msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=filename)
 

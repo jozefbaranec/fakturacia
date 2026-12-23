@@ -68,10 +68,13 @@ def qr_svg(inv: InvoiceView) -> str | None:
     return buf.getvalue().decode()
 
 
-def _filename(inv: InvoiceView, extension: str) -> str:
+def filename_number(inv: InvoiceView) -> str:
     """The invoice number is free text: replace what file systems and headers cannot hold."""
-    number = re.sub(r'[\x00-\x1f\x7f<>:"/\\|?*]+', "-", inv.number)
-    return f"faktura-{number}.{extension}"
+    return re.sub(r'[\x00-\x1f\x7f<>:"/\\|?*]+', "-", inv.number)
+
+
+def _filename(inv: InvoiceView, extension: str) -> str:
+    return f"faktura-{filename_number(inv)}.{extension}"
 
 
 def _ascii(filename: str) -> str:
