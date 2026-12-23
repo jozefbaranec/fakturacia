@@ -377,7 +377,7 @@ Každá aktualizácia vytvorí priečinok `zalohy/<dátum-čas>-v<pôvodná verz
 
 ### Verzia a databáza
 
-Číslo verzie je v pätičke každej stránky. Štítok **DEV** v hlavičke znamená, že kópia nestojí na vydanej verzii, a skutočné faktúry v nej nevystavuj. Ak je pri verzii „neoverená kópia“, aplikácia to nevedela zistiť, napríklad preto, že bola stiahnutá ako ZIP bez gitu.
+Číslo verzie je v pätičke každej stránky. Štítok **DEV** v hlavičke a oranžová ikona v karte prehliadača znamenajú, že kópia nestojí na vydanej verzii, a skutočné faktúry v nej nevystavuj. Ak je pri verzii „neoverená kópia“, aplikácia to nevedela zistiť, napríklad preto, že bola stiahnutá ako ZIP bez gitu.
 
 Ak nová verzia mení databázu, zmena sa urobí pri prvom otvorení firmy. Pôvodný súbor sa predtým uloží vedľa neho ako `<súbor>.bak-<dátum-čas>`.
 
