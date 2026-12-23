@@ -28,7 +28,7 @@ templates.filters["unit_price"] = lambda d, cur="EUR": fmt_unit_price(dec(d), cu
 templates.filters["num"] = lambda d: fmt_num(dec(d))
 templates.filters["price"] = lambda d: fmt_price(dec(d))
 templates.filters["d"] = _date
-templates.filters["iban"] = lambda s: " ".join(
+templates.filters["iban"] = lambda s: s if "/" in (s or "") else " ".join(
     (s or "").replace(" ", "")[i : i + 4] for i in range(0, len((s or "").replace(" ", "")), 4)
 )
 

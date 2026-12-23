@@ -555,7 +555,7 @@ def bank_list(request: Request, stav: str = "open"):
     return render(
         request, "bank.html", rows=[(p, bank_payments.suggest(p, all_invoices)) for p in shown],
         stav=stav, STATES=bank_payments.STATES, has_payments=bool(payments),
-        connections=connected, labels=_bank_labels(), earliest=banks.earliest_date().isoformat(),
+        connections=connected, connectors=banks.connectors(), earliest=banks.earliest_date().isoformat(),
         since=min((c.since for c in connected.values()), default=date.today()).isoformat(),
     )
 
@@ -1009,11 +1009,13 @@ async def bank_connect(request: Request, connector_id: str):
         db.save_settings(values)
         found = await run_in_threadpool(
             banks.start, db.current_path().stem, connector_id,
-            {k: str(form.get(k) or "") for k in ("client_id", "client_secret")}, callback_url)
+            {k: str(form.get(k) or "") for k in ("client_id", "client_secret", "token")}, callback_url)
     except banks.BankError as exc:
         return _bank_error(connector_id, str(exc))
     if found is None:
-        return redirect("/banka", msg="Banka bola pripojená. Teraz môžeš načítať platby")
+        pause = banks.connectors()[connector_id].pause
+        return redirect("/banka", msg="Banka bola pripojená. " + (
+            f"Platby môžeš načítať o {pause} sekúnd" if pause else "Teraz môžeš načítať platby"))
     url, state = found
     response = RedirectResponse(url, status_code=303, headers={"Cache-Control": "no-store"})
     response.set_cookie(_BANK_STATE_COOKIE, state, max_age=banks.AUTH_TIMEOUT, httponly=True,

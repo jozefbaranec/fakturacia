@@ -1,0 +1,32 @@
+{# Names of fields and buttons are the ones in the bank's manual. After a change there, fix them and the date below. #}
+{% from "bank_guides/_macros.html" import link %}
+<ul>
+  <li>Prístup je zadarmo a netreba žiadať banku ani registrovať aplikáciu. Token vytvorí majiteľ účtu alebo oprávnená osoba.</li>
+  <li>Token platí pre jeden účet, najviac 180 dní. Pri automatickom predlžovaní sa platnosť obnoví každým prihlásením do internet bankingu alebo Smartbankingu.</li>
+  <li>Fakturácia bude účet iba čítať, platby nezadáva.</li>
+</ul>
+<ol>
+  <li>
+    <h4>Otvor nastavenie API</h4>
+    <p>Prihlás sa do {{ link('https://ib.fio.sk/ib/login', 'internet bankingu') }}, vpravo hore klikni na <b>Nastavenia</b> a otvor záložku <b>API</b>.</p>
+  </li>
+  <li>
+    <h4>Vytvor token</h4>
+    <ul>
+      <li>Vyber účet, na ktorý ti chodia platby za faktúry.</li>
+      <li>Ako právo zvoľ iba <b>Sledovanie účtu</b>. Taký token nevie zadávať platby, ani keby sa k nemu dostal niekto iný.</li>
+      <li>Zapni automatické predlžovanie platnosti, inak budeš musieť token po jej skončení vytvoriť znova.</li>
+    </ul>
+    <p>Token potvrď SMS alebo v mobile. Ak účet vyžaduje podpis viacerých osôb, musia ho potvrdiť všetky.</p>
+  </li>
+  <li>
+    <h4>Počkaj 5 minút</h4>
+    <p>Skôr banka nový token neprijme.</p>
+  </li>
+  <li>
+    <h4>Pripoj banku</h4>
+    <p>Skopíruj token z prehľadu v banke, vlož ho do poľa nižšie a klikni na <b>Pripojiť</b>.</p>
+  </li>
+</ol>
+<p class="muted">Pohyby staršie ako 90 dní treba v banke najprv odomknúť: v <b>Nastavenia → API</b> klikni pri tokene na zámok a potvrď to. Prístup k nim potom trvá 10 minút.</p>
+<p class="muted">Postup je podľa manuálu banky zo 16.10.2025.</p>
