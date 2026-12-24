@@ -42,7 +42,7 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     }
 }
 
-# Always x64, on ARM it runs emulated: saxonche has no ARM64 build and Pango from the README is x64 too.
+# Always x64, on ARM it runs emulated: saxonche has no ARM64 build and Pango (app/pango.py) is x64 too.
 $env:UV_PYTHON = "cpython-$((Get-Content .python-version -TotalCount 1).Trim())-windows-x86_64-none"
 
 Say 'Pripravujem Python a knižnice'
@@ -53,9 +53,10 @@ if ($LASTEXITCODE) { Fail 'Knižnice sa nepodarilo nainštalovať.' }
 if (-not $env:WEASYPRINT_DLL_DIRECTORIES) {
     $env:WEASYPRINT_DLL_DIRECTORIES = [Environment]::GetEnvironmentVariable('WEASYPRINT_DLL_DIRECTORIES', 'User')
 }
-uv run --locked python -c 'import weasyprint'
+Say 'Pripravujem Pango na tvorbu PDF'
+uv run --locked python -m app.pango
 if ($LASTEXITCODE) {
-    Fail 'Chýba knižnica Pango na tvorbu PDF. Nainštaluj ju podľa časti Windows v README.md a spusti skript znova.'
+    Fail 'Bez knižnice Pango sa nedá vytvoriť PDF. Skontroluj pripojenie a antivírus a spusti skript znova. Ďalšie možnosti sú v README.md v časti Riešenie problémov.'
 }
 
 Say 'Sťahujem pravidlá Peppol'

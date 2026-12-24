@@ -63,13 +63,15 @@ Na začiatku sa opýta na port, na ktorom má aplikácia bežať. Stlač **Enter
 
 Na macOS sa nakoniec otvorí Finder s označenou aplikáciou. Ak ju chceš v Docku, potiahni ju tam.
 
-**Windows:** nainštaluj Git a Pango podľa [ručného postupu](#1-systémové-knižnice-a-uv), v PowerShelli stiahni aplikáciu rovnakými príkazmi `git clone`, `cd` a `git checkout` a dvakrát klikni na `install.cmd` alebo spusti:
+**Windows:** nainštaluj [Git](https://git-scm.com/downloads/win) s predvolenými nastaveniami, v PowerShelli stiahni aplikáciu rovnakými príkazmi `git clone`, `cd` a `git checkout` a dvakrát klikni na `install.cmd` alebo spusti:
 
 ```powershell
 .\install.cmd
 ```
 
 Skript `install.ps1` nespúšťaj priamo, Windows to predvolene blokuje.
+
+Pango na Windows stiahne skript z [vydania knižnice WeasyPrint](https://github.com/Kozea/WeasyPrint/releases) (32 MB) do priečinka `.pango/` v aplikácii. Ak už máš funkčné Pango z MSYS2, použije ho a nič nesťahuje.
 
 Na Windows 11 s procesorom ARM, napríklad v Parallels, skript použije Python pre x64, ktorý beží cez emuláciu. Aplikáciu naklonuj na disk Windows, nie do zdieľaného priečinka.
 
@@ -103,11 +105,11 @@ Na Windows dvakrát klikni na `uninstall.cmd` alebo spusti:
 .\uninstall.cmd
 ```
 
-Odstráni sa iba ikona. Z Docku ju potiahni von ručne. **Faktúry a nastavenia ostanú v priečinku aplikácie**, preto ho zmaž, až keď ich máš zálohované. Programy `uv` a Pango ostanú tiež, lebo ich môžu používať iné aplikácie.
+Odstráni sa iba ikona. Z Docku ju potiahni von ručne. **Faktúry a nastavenia ostanú v priečinku aplikácie**, preto ho zmaž, až keď ich máš zálohované. Programy `uv` a Pango ostanú tiež, lebo ich môžu používať iné aplikácie. Pango stiahnuté na Windows je v priečinku aplikácie a zmaže sa s ním.
 
 ## Ručná inštalácia
 
-Tieto kroky urobí `install.sh` za teba. Potrebuješ `git`, [uv](https://docs.astral.sh/uv/getting-started/installation/) a knižnicu Pango na tvorbu PDF. Python 3.13 si `uv` stiahne samo.
+Tieto kroky urobí `install.sh` alebo `install.cmd` za teba. Potrebuješ `git`, [uv](https://docs.astral.sh/uv/getting-started/installation/) a knižnicu Pango na tvorbu PDF. Python 3.13 si `uv` stiahne samo.
 
 ### 1. Systémové knižnice a uv
 
@@ -137,13 +139,11 @@ sudo dnf install git curl pango
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-**Windows.** Tento postup vychádza z návodu knižnice WeasyPrint.
+**Windows:**
 
-1. Nainštaluj [Git](https://git-scm.com/downloads/win) a [MSYS2](https://www.msys2.org/) s predvolenými nastaveniami.
-2. V okne **MSYS2 UCRT64** spusti `pacman -S mingw-w64-ucrt-x86_64-pango`.
-3. V PowerShelli nainštaluj uv: `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`.
-4. Nastav cestu ku knižniciam: `setx WEASYPRINT_DLL_DIRECTORIES C:\msys64\ucrt64\bin`. Potom otvor nové okno PowerShellu.
-5. Na počítači s procesorom ARM pred prvým `uv run` nastav Python pre x64: `$env:UV_PYTHON = "cpython-3.13-windows-x86_64-none"`.
+1. Nainštaluj [Git](https://git-scm.com/downloads/win) s predvolenými nastaveniami.
+2. V PowerShelli nainštaluj uv: `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`.
+3. Otvor nové okno PowerShellu. Na počítači s procesorom ARM pred prvým `uv run` nastav Python pre x64: `$env:UV_PYTHON = "cpython-3.13-windows-x86_64-none"`.
 
 ### 2. Aplikácia
 
@@ -159,6 +159,12 @@ Prepni sa na posledné vydanie:
 
 ```bash
 git checkout $(git describe --tags --abbrev=0 origin/main)
+```
+
+Na Windows stiahni Pango:
+
+```powershell
+uv run --no-dev python -m app.pango
 ```
 
 Stiahni pravidlá Peppol na kontrolu XML. Stačí to raz. S aplikáciou sa nešíria, lebo na to nemajú otvorenú licenciu. Bez nich faktúry vystavíš tiež, ale kontrola XML nebude úplná.
@@ -423,7 +429,8 @@ Nastavujú sa v súbore `.env`, vzor je v [.env.example](.env.example). Všetky 
 
 ## Riešenie problémov
 
-- **`cannot load library 'libpango…'`**: chýba Pango alebo ho Python nenašiel. Zopakuj prvý krok inštalácie. Na macOS potom skús `export DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib:$DYLD_FALLBACK_LIBRARY_PATH`, na Windowse skontroluj `WEASYPRINT_DLL_DIRECTORIES`.
+- **`cannot load library 'libpango…'`**: chýba Pango alebo ho Python nenašiel. Zopakuj prvý krok inštalácie. Na macOS potom skús `export DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib:$DYLD_FALLBACK_LIBRARY_PATH`, na Windowse spusti znova `install.cmd`.
+- **Pango sa na Windows nedá stiahnuť alebo načítať**: súbor mohol zablokovať antivírus, [WeasyPrint býva falošne označený za malvér](https://github.com/Kozea/WeasyPrint/issues/2081). Ak chceš Pango stiahnuť znova, zmaž priečinok `.pango` a spusti `install.cmd`. Druhá možnosť je [MSYS2](https://www.msys2.org/): v okne **MSYS2 UCRT64** spusti `pacman -S mingw-w64-ucrt-x86_64-pango`, zmaž priečinok `.pango` a spusti `install.cmd`.
 - **„Na http://127.0.0.1:8765 už niečo beží“**: aplikácia už beží v inom okne alebo port používa iný program. Pri spúšťaní ikonou sa v tom prípade otvorí cudzia stránka alebo chyba. [Zmeň port](#zmena-portu), pri spúšťaní z terminálu použi `uv run --no-dev python -m app --port 9000`.
 - **„… je z novšej verzie aplikácie“**: databázu už otvorila novšia verzia. Aktualizuj aplikáciu alebo obnov staršiu zálohu.
 - **„Pravidlá Peppol nie sú nainštalované“**: spusti `uv run python scripts/update_rules.py --peppol` a aplikáciu reštartuj.

@@ -154,6 +154,13 @@ def _sync(uv: str) -> None:
     _run("Knižnice sa nepodarilo nainštalovať.", uv, "sync", "--locked", "--no-dev")
 
 
+def _install_pango(uv: str) -> None:
+    """Windows only: the new version may need newer libraries than the installed ones."""
+    if sys.platform == "win32" and (REPO / "app" / "pango.py").exists():
+        _run("Knižnicu Pango sa nepodarilo pripraviť.",
+             uv, "run", "--locked", "--no-dev", "python", "-m", "app.pango")
+
+
 def _update_rules(uv: str, original: str) -> str:
     """Warning when the rules could not be downloaded; the app works without them too."""
     changed = _git("Zmeny sa nepodarilo zistiť.", "diff", "--name-only", original, "HEAD", "--", RULES_SCRIPT)
@@ -234,6 +241,7 @@ def update(tag: str = "") -> dict:
         _say("Inštalujem novú verziu")
         _git(f"Na vydanie {tag} sa nepodarilo prepnúť.", "checkout", "--detach", f"refs/tags/{tag}")
         _sync(uv)
+        _install_pango(uv)
         _say("Skúšam novú verziu")
         data_touched = True
         _run("Nová verzia sa nedá spustiť.", uv, "run", "--locked", "--no-dev", "python", "-c", CHECK)

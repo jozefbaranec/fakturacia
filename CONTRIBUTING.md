@@ -49,4 +49,6 @@ Verzia v `pyproject.toml` je číslo najbližšieho vydania a štítok v gite je
 
 Aktualizáciu na nové vydanie robí `scripts/update.py` z **pôvodnej** verzie. Nová verzia sa musí dať spustiť cez `uv run --locked --no-dev` a musí mať `app.main` a `profiles.list_all()`, ktorými ju skúša.
 
+Pri novej verzii WeasyPrintu skontroluj aj Pango pre Windows: v `app/pango.py` zmeň `VERSION` a `SHA256` podľa stránky vydania WeasyPrintu. Test **Installation on Windows** overí, že sa dá stiahnuť a vytvorí PDF.
+
 Hneď po vydaní zvýš verziu na ďalšiu plánovanú a spusti `uv lock`.
