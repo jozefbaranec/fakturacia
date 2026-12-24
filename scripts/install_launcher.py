@@ -6,7 +6,7 @@
 
 macOS:   ~/Applications/Fakturácia.app
 Windows: odkaz v ponuke Štart a na ploche
-Linux:   položka v menu aplikácií
+Linux:   položka v menu aplikácií a na ploche
 
 Port sa zapamätá v data/launcher-port.txt, ďalšie spustenie bez --port ho zachová.
 Po presunutí priečinka s aplikáciou spusti skript znova.
@@ -217,6 +217,32 @@ def install_linux(uv: str, folder: Path, port: int) -> list[Path]:
     return [path]
 
 
+def desktop_folder() -> Path | None:
+    """The name depends on the language. None when there is no desktop."""
+    try:
+        found = subprocess.run(["xdg-user-dir", "DESKTOP"], capture_output=True, text=True).stdout.strip()
+    except OSError:
+        found = ""
+    folder = Path(found or Path.home() / "Desktop")
+    # a disabled desktop is set to the home folder
+    return folder if folder.is_dir() and folder != Path.home() else None
+
+
+def desktop_linux(uv: str, desktop: Path, port: int) -> list[Path]:
+    path = desktop / "fakturacia.desktop"
+    if os.path.lexists(path) and not (
+            path.is_file() and "StartupWMClass=Fakturacia" in path.read_text(encoding="utf-8", errors="replace")):
+        print(f"Na ploche už je iný súbor s týmto názvom, nechávam ho: {path}")
+        return []
+    install_linux(uv, desktop, port)
+    path.chmod(0o755)  # desktops do not start other files
+    try:  # GNOME also wants the file marked as trusted
+        subprocess.run(["gio", "set", str(path), "metadata::trusted", "true"], capture_output=True)
+    except OSError:
+        pass
+    return [path]
+
+
 def uninstall_linux(folder: Path) -> list[Path]:
     path = folder / "fakturacia.desktop"
     if not _belongs_here(path, f'"--directory" {_exec_quote(str(REPO))} "python"'):
@@ -232,14 +258,18 @@ _SHORTCUTS = """
 $ErrorActionPreference = 'Stop'
 $shell = New-Object -ComObject WScript.Shell
 foreach ($folder in 'Programs', 'Desktop') {
-    $path = Join-Path ([Environment]::GetFolderPath($folder)) 'Fakturacia.lnk'
-    $link = $shell.CreateShortcut($path)
-    $link.TargetPath = $env:LAUNCHER_TARGET
-    $link.Arguments = $env:LAUNCHER_ARGUMENTS
-    $link.WorkingDirectory = $env:LAUNCHER_REPO
-    $link.IconLocation = $env:LAUNCHER_ICON
-    $link.Save()
-    Write-Output $path
+    try {
+        $path = Join-Path ([Environment]::GetFolderPath($folder)) 'Fakturacia.lnk'
+        $link = $shell.CreateShortcut($path)
+        $link.TargetPath = $env:LAUNCHER_TARGET
+        $link.Arguments = $env:LAUNCHER_ARGUMENTS
+        $link.WorkingDirectory = $env:LAUNCHER_REPO
+        $link.IconLocation = $env:LAUNCHER_ICON
+        $link.Save()
+        Write-Output $path
+    } catch {
+        if ($folder -eq 'Programs') { throw }  # the desktop is optional
+    }
 }
 """
 
@@ -283,6 +313,45 @@ def uninstall_windows() -> list[Path]:
     return _powershell(_REMOVE_SHORTCUTS)
 
 
+def add_to_desktop(uv: str, port: int) -> list[Path]:
+    """The icon on the desktop is optional, the installation goes on without it."""
+    try:
+        desktop = desktop_folder()
+        return desktop_linux(uv, desktop, port) if desktop else []
+    except OSError as exc:
+        print(f"Skratku na ploche sa nepodarilo vytvoriť: {exc}")
+        return []
+
+
+def remove_from_desktop() -> list[Path]:
+    try:
+        desktop = desktop_folder()
+        return uninstall_linux(desktop) if desktop else []
+    except OSError as exc:
+        print(f"Skratku na ploche sa nepodarilo odstrániť, zmaž ju ručne: {exc}")
+        return []
+
+
+def instructions(system: str, port: int, on_desktop: bool) -> str:
+    """The last thing the installation prints."""
+    name = "Fakturacia" if system == "win32" else NAME
+    place = {"darwin": "vo Finderi v priečinku Applications v domovskom priečinku",
+             "win32": "v ponuke Štart"}.get(system, "v menu aplikácií")
+    if on_desktop:
+        start = f"dvakrát klikni na ikonu {name} na ploche. Nájdeš ju aj {place}."
+    else:
+        start = f"otvor aplikáciu {name}, nájdeš ju {place}."
+    stop = "v Docku zvoľ Ukončiť" if system == "darwin" else f"v okne {NAME} na paneli úloh klikni na Ukončiť"
+    return f"""
+==> Hotovo
+Spustenie:  {start}
+            Aplikácia sa otvorí v prehliadači.
+Adresa:     http://127.0.0.1:{port} (funguje, iba kým aplikácia beží)
+Ukončenie:  zavri všetky jej stránky a do pol minúty sa ukončí sama. Hneď: {stop}.
+
+Tento priečinok nepresúvaj ani nemaž, sú v ňom aj tvoje faktúry: {REPO}"""
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Vytvorí alebo odstráni ikonu aplikácie.")
     parser.add_argument("--uninstall", action="store_true", help="odstrániť ikonu, dáta ostanú")
@@ -299,7 +368,7 @@ def main(argv: list[str] | None = None) -> None:
         elif sys.platform == "win32":
             removed = uninstall_windows()
         else:
-            removed = uninstall_linux(applications)
+            removed = uninstall_linux(applications) + remove_from_desktop()
         for path in removed:
             print("Odstránené:", path)
         if not removed:
@@ -315,12 +384,14 @@ def main(argv: list[str] | None = None) -> None:
     elif sys.platform == "win32":
         created = install_windows(find_uv("uvw"), port)  # uv without a console window
     else:
-        created = install_linux(find_uv(), applications, port)
+        uv = find_uv()
+        created = install_linux(uv, applications, port)
+        created += add_to_desktop(uv, port)
     PORT_FILE.parent.mkdir(parents=True, exist_ok=True)
     PORT_FILE.write_text(f"{port}\n", encoding="utf-8")
     for path in created:
         print("OK →", path)
-    print(f"Adresa aplikácie: http://127.0.0.1:{port}")
+    print(instructions(sys.platform, port, on_desktop=len(created) > 1))
 
 
 if __name__ == "__main__":

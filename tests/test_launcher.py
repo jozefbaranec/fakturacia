@@ -88,10 +88,53 @@ def test_uninstall_removes_only_own_icon(odd_repo, tmp_path, monkeypatch, system
     assert odd_repo.exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="file modes")
+def test_linux_desktop_icon(odd_repo, tmp_path):
+    desktop = tmp_path / "Plocha"
+    desktop.mkdir()
+    for port in (8765, 9000):  # reinstall
+        [path] = launcher.desktop_linux("/usr/bin/uv", desktop, port)
+    assert os.access(path, os.X_OK)
+    assert '"9000"' in path.read_text(encoding="utf-8")
+    assert launcher.uninstall_linux(desktop) == [path]
+    assert list(desktop.iterdir()) == []
+
+    path.write_text("cudzí súbor", encoding="utf-8")
+    assert launcher.desktop_linux("/usr/bin/uv", desktop, 8765) == []
+    assert launcher.uninstall_linux(desktop) == []
+    assert path.read_text(encoding="utf-8") == "cudzí súbor"
+
+
+def test_installation_goes_on_without_desktop(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(launcher, "desktop_folder", lambda: None)
+    assert launcher.add_to_desktop("uv", 8765) == []
+
+    def denied(*_):
+        raise PermissionError("bez prístupu")
+
+    monkeypatch.setattr(launcher, "desktop_folder", lambda: tmp_path)
+    monkeypatch.setattr(launcher, "desktop_linux", denied)
+    assert launcher.add_to_desktop("uv", 8765) == []
+    assert "Skratku na ploche sa nepodarilo vytvoriť" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("system", "place"), [
+    ("darwin", "Applications"), ("win32", "v ponuke Štart"), ("linux", "v menu aplikácií")])
+def test_instructions(system, place):
+    with_icon = launcher.instructions(system, 9000, on_desktop=True)
+    without_icon = launcher.instructions(system, 9000, on_desktop=False)
+    assert "na ploche" in with_icon and "na ploche" not in without_icon
+    for text in (with_icon, without_icon):
+        assert place in text
+        assert "http://127.0.0.1:9000 " in text
+        assert str(launcher.REPO) in text
+
+
 def test_reinstall_keeps_chosen_port(tmp_path, monkeypatch):
     ports = []
     monkeypatch.setattr(launcher, "PORT_FILE", tmp_path / "data" / "launcher-port.txt")
     monkeypatch.setattr(launcher, "find_uv", lambda *_: "uv")
+    monkeypatch.setattr(launcher, "desktop_folder", lambda: None)
     for system in ("macos", "linux", "windows"):
         monkeypatch.setattr(launcher, f"install_{system}", lambda *args: ports.append(args[-1]) or [])
     for argv in ([], ["--port", "9000"], [], ["--port", "9001"], []):

@@ -83,11 +83,8 @@ uv run --locked python scripts/update_rules.py --peppol ||
 say "Vytváram ikonu"
 uv run --locked python scripts/install_launcher.py ${port:+--port "$port"}
 
-say "Hotovo"
+# scripts/install_launcher.py has printed how to start the app
 if [ "$system" = Darwin ]; then
-  echo "Fakturáciu otvoríš z Findera. Ak ju chceš v Docku, potiahni ju tam."
+  echo "Ak chceš Fakturáciu v Docku, potiahni ju tam z okna Findera, ktoré sa práve otvorilo."
   open -R "$HOME/Applications/Fakturácia.app" || true
-else
-  echo "Fakturáciu nájdeš v menu aplikácií."
 fi
-echo "Tento priečinok nepresúvaj ani nemaž, sú v ňom aj tvoje faktúry: $PWD"
