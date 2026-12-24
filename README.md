@@ -57,7 +57,7 @@ git checkout $(git describe --tags --abbrev=0 origin/main)
 ./install.sh
 ```
 
-Skript doplní `uv` a Pango, stiahne pravidlá Peppol na kontrolu XML a vytvorí ikonu aplikácie. Na Linuxe si pri inštalácii Pango vypýta heslo správcu. Spustiť ho môžeš aj opakovane.
+Skript doplní `uv` a Pango, stiahne pravidlá Peppol na kontrolu XML a vytvorí ikonu aplikácie, na Linuxe aj na ploche. Na konci vypíše, ako aplikáciu spustiť a ukončiť. Na Linuxe si pri inštalácii Pango vypýta heslo správcu. Spustiť ho môžeš aj opakovane.
 
 Na začiatku sa opýta na port, na ktorom má aplikácia bežať. Stlač **Enter** a ostane 8765. Iné číslo zadaj, iba ak tento port používa iný program.
 
@@ -105,7 +105,7 @@ Na Windows dvakrát klikni na `uninstall.cmd` alebo spusti:
 .\uninstall.cmd
 ```
 
-Odstráni sa iba ikona. Z Docku ju potiahni von ručne. **Faktúry a nastavenia ostanú v priečinku aplikácie**, preto ho zmaž, až keď ich máš zálohované. Programy `uv` a Pango ostanú tiež, lebo ich môžu používať iné aplikácie. Pango stiahnuté na Windows je v priečinku aplikácie a zmaže sa s ním.
+Odstráni sa iba ikona, aj z plochy. Z Docku ju potiahni von ručne. **Faktúry a nastavenia ostanú v priečinku aplikácie**, preto ho zmaž, až keď ich máš zálohované. Programy `uv` a Pango ostanú tiež, lebo ich môžu používať iné aplikácie. Pango stiahnuté na Windows je v priečinku aplikácie a zmaže sa s ním.
 
 ## Ručná inštalácia
 
@@ -197,9 +197,9 @@ Iný port zvolíš pridaním `--port 9000`.
 |---|---|
 | macOS | `Fakturácia` v priečinku `Applications` v domovskom priečinku, dá sa pridať do Docku |
 | Windows | `Fakturacia` v ponuke Štart a na ploche |
-| Linux | `Fakturácia` v menu aplikácií |
+| Linux | `Fakturácia` v menu aplikácií a na ploche |
 
-Spúšťač pre Windows zatiaľ nebol vyskúšaný a na Linuxe nebol overený v grafickom prostredí.
+Na Linuxe spúšťač zatiaľ nebol overený v grafickom prostredí. Niektoré prostredia, napríklad GNOME, ikony na ploche predvolene nezobrazujú alebo si pri prvom spustení vypýtajú potvrdenie. Vtedy použi menu aplikácií.
 
 Ikona spustí server na pozadí a otvorí prehliadač. Po zavretí poslednej stránky aplikácie sa server do pol minúty sám ukončí. Počas pripájania účtu Google alebo banky čaká najviac 10 minút. Ak prehliadač uspí nepoužívanú kartu, server sa môže ukončiť tiež. Vtedy klikni na ikonu znova.
 

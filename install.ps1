@@ -68,7 +68,4 @@ if ($LASTEXITCODE) {
 Say 'Vytváram ikonu'
 uv run --locked python scripts/install_launcher.py @launcherOptions
 if ($LASTEXITCODE) { Fail 'Ikonu sa nepodarilo vytvoriť.' }
-
-Say 'Hotovo'
-Write-Host 'Fakturáciu nájdeš v ponuke Štart a na ploche.'
-Write-Host "Tento priečinok nepresúvaj ani nemaž, sú v ňom aj tvoje faktúry: $PSScriptRoot"
+# scripts/install_launcher.py has printed how to start the app
