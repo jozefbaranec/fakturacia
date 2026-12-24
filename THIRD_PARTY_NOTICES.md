@@ -27,6 +27,13 @@ Licencia [MIT](LICENSE) platí pre kód aplikácie. Neplatí pre pravidlá na ko
 - Autorské práva má OpenPeppol AISBL. Licenciu, ktorá by dovoľovala ďalšie šírenie, sme nenašli. Súbor si preto každý používateľ stiahne priamo zo zdroja cez `scripts/update_rules.py --peppol`. **Nepridávaj ho do repozitára.**
 - Skript ho v počítači používateľa preloží do XSLT nástrojom [SchXslt2](https://codeberg.org/SchXslt/schxslt2).
 
+### Pango pre Windows
+
+- Priečinok: `.pango/`, nie je súčasťou repozitára
+- Zdroj: vydanie [WeasyPrint](https://github.com/Kozea/WeasyPrint/releases) pre Windows, knižnice v ňom pochádzajú z [MSYS2](https://packages.msys2.org/)
+- Obsahuje Pango, GLib, HarfBuzz, Fontconfig a ich závislosti. Každá knižnica má vlastnú licenciu, Pango a GLib majú LGPL.
+- Používateľ si ich stiahne priamo zo zdroja cez `app/pango.py`. Súbory sú nezmenené.
+
 ## Knižnice
 
 Knižnice pre Python nie sú súčasťou repozitára. Inštaluje ich `uv` podľa `pyproject.toml` a každá má vlastnú licenciu.

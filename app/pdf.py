@@ -9,11 +9,13 @@ import unicodedata
 from urllib.parse import quote
 
 import segno
-from weasyprint import HTML, Attachment
 
-from . import logo, paybysquare, ubl
+from . import logo, pango, paybysquare, ubl
 from .invoices import InvoiceView
 from .web import templates
+
+pango.activate()
+from weasyprint import HTML, Attachment  # noqa: E402
 
 
 # WeasyPrint writes the XMP of one variant only. The PDF/UA-1 identification is added to that of
