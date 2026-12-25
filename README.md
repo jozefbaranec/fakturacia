@@ -6,6 +6,34 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
 
 ![Zoznam faktúr](docs/screenshots/faktury.png)
 
+## Obsah
+
+- [Čo vie](#čo-vie) a [čo nevie](#čo-nevie)
+- [Inštalácia](#inštalácia)
+  - [Zmena portu](#zmena-portu)
+  - [Odinštalovanie](#odinštalovanie)
+- [Ako aplikácia beží](#ako-aplikácia-beží)
+- [Prvá faktúra](#prvá-faktúra)
+- [Odosielanie e-mailov](#odosielanie-e-mailov)
+- [Platby z banky](#platby-z-banky)
+  - [Pripojenie Tatra banky](#pripojenie-tatra-banky)
+  - [Pripojenie Fio banky](#pripojenie-fio-banky)
+  - [Výpis zo súboru](#výpis-zo-súboru)
+  - [Priradenie k faktúram](#priradenie-k-faktúram)
+- [Firmy a dáta](#firmy-a-dáta)
+- [Zálohovanie a obnova](#zálohovanie-a-obnova)
+- [Aktualizácia](#aktualizácia)
+  - [Kópia stiahnutá ako ZIP](#kópia-stiahnutá-ako-zip)
+  - [Kópia stiahnutá cez Git](#kópia-stiahnutá-cez-git)
+  - [Verzia a databáza](#verzia-a-databáza)
+- [Bezpečnosť](#bezpečnosť)
+- [Premenné prostredia](#premenné-prostredia)
+- [Riešenie problémov](#riešenie-problémov)
+- [Vývoj](#vývoj)
+  - [Inštalácia pre vývojárov](#inštalácia-pre-vývojárov)
+  - [Vydaná verzia cez Git](#vydaná-verzia-cez-git)
+- [Licencia](#licencia)
+
 ## Čo vie
 
 - viac vlastných firiem, každá vo vlastnej databáze (export / import / archív)
@@ -19,7 +47,7 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
 - ručné zadávanie úhrad vrátane čiastočných, odpočet zálohy, prehľad neuhradených a po splatnosti
 - načítanie prijatých platieb z Tatra banky, Fio banky alebo zo súboru s výpisom (XML camt.053) a ich priradenie k faktúram po potvrdení
 - denné zálohy e-mailom
-- oznam o novom vydaní a aktualizácia so zálohou priamo z aplikácie
+- oznam o novom vydaní, pri kópii stiahnutej cez Git aj [aktualizácia so zálohou](#aktualizácia) priamo z aplikácie
 
 ### Čo nevie
 
@@ -37,43 +65,38 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
 
 ## Inštalácia
 
-**macOS** (potrebuješ [Homebrew](https://brew.sh)) a **Linux** (Debian, Ubuntu, Fedora):
+Stiahneš si ZIP posledného vydania, Git nepotrebuješ. Ak chceš aplikáciu upravovať, pokračuj na [Inštaláciu pre vývojárov](#inštalácia-pre-vývojárov).
 
-```bash
-git clone https://github.com/jozefbaranec/fakturacia.git
-```
+Čo treba pripraviť vopred:
 
-```bash
-cd fakturacia
-```
+- **Windows 10 a 11** (64-bitový): nič. Na počítači s procesorom ARM potrebuješ Windows 11.
+- **macOS:** nainštaluj [Homebrew](https://brew.sh).
+- **Linux** (Debian, Ubuntu, Fedora): zvyčajne nič, inštalácia potrebuje iba `curl`.
 
-Prepni sa na posledné vydanie:
+Python inštalovať nemusíš. Ak v počítači nie je verzia 3.13, inštalácia ju stiahne sama.
 
-```bash
-git checkout $(git describe --tags --abbrev=0 origin/main)
-```
+Inštalácia na Windows sa overuje automatickým testom na Windows Server 2025. Na Windows 10 zatiaľ vyskúšaná nebola.
 
-```bash
-./install.sh
-```
+1. Otvor [posledné vydanie](https://github.com/jozefbaranec/fakturacia/releases/latest) a dole v časti **Assets** stiahni **Source code (zip)**.
+2. Súbor rozbaľ a priečinok presuň tam, kde má aplikácia zostať. Budú v ňom aj tvoje faktúry, preto ho nenechávaj medzi stiahnutými súbormi.
+3. Spusti inštaláciu:
+   - **Windows:** v rozbalenom priečinku dvakrát klikni na `install.cmd`. Ak Windows zobrazí upozornenie na neznámu aplikáciu, zvoľ **Ďalšie informácie → Napriek tomu spustiť**.
+   - **macOS a Linux:** otvor Terminál, napíš `cd` a medzeru, potiahni priečinok do okna a stlač **Enter**. Potom spusti:
 
-Skript doplní `uv` a Pango, stiahne pravidlá Peppol na kontrolu XML a vytvorí ikonu aplikácie, na Linuxe aj na ploche. Na konci vypíše, ako aplikáciu spustiť a ukončiť. Na Linuxe si pri inštalácii Pango vypýta heslo správcu. Spustiť ho môžeš aj opakovane.
+     ```bash
+     sh install.sh
+     ```
 
-Na začiatku sa opýta na port, na ktorom má aplikácia bežať. Stlač **Enter** a ostane 8765. Iné číslo zadaj, iba ak tento port používa iný program.
+### Priebeh inštalácie
 
-Na macOS sa nakoniec otvorí Finder s označenou aplikáciou. Ak ju chceš v Docku, potiahni ju tam.
+Na začiatku sa skript opýta na port, na ktorom má aplikácia bežať. Stlač **Enter** a ostane 8765. Iné číslo zadaj, iba ak tento port používa iný program.
 
-**Windows:** nainštaluj [Git](https://git-scm.com/downloads/win) s predvolenými nastaveniami, v PowerShelli stiahni aplikáciu rovnakými príkazmi `git clone`, `cd` a `git checkout` a dvakrát klikni na `install.cmd` alebo spusti:
+Skript potom doplní `uv`, Python a Pango, ak chýbajú, stiahne pravidlá Peppol na kontrolu XML a vytvorí ikonu aplikácie. Na konci vypíše, ako aplikáciu spustiť a ukončiť. Spustiť ho môžeš aj opakovane.
 
-```powershell
-.\install.cmd
-```
-
-Skript `install.ps1` nespúšťaj priamo, Windows to predvolene blokuje.
-
-Pango na Windows stiahne skript z [vydania knižnice WeasyPrint](https://github.com/Kozea/WeasyPrint/releases) (32 MB) do priečinka `.pango/` v aplikácii. Ak už máš funkčné Pango z MSYS2, použije ho a nič nesťahuje.
-
-Na Windows 11 s procesorom ARM, napríklad v Parallels, skript použije Python pre x64, ktorý beží cez emuláciu. Aplikáciu naklonuj na disk Windows, nie do zdieľaného priečinka.
+- **macOS:** nakoniec sa otvorí Finder s označenou aplikáciou. Ak ju chceš v Docku, potiahni ju tam.
+- **Linux:** pri inštalácii Pango si skript vypýta heslo správcu.
+- **Windows:** skript `install.ps1` nespúšťaj priamo, Windows to predvolene blokuje. Pango sa stiahne z [vydania knižnice WeasyPrint](https://github.com/Kozea/WeasyPrint/releases) (32 MB) do priečinka `.pango/` v aplikácii. Ak už máš funkčné Pango z MSYS2, skript ho použije a nič nesťahuje.
+- **Windows 11 s procesorom ARM**, napríklad v Parallels: skript použije Python pre x64, ktorý beží cez emuláciu. Aplikáciu ulož na disk Windows, nie do zdieľaného priečinka.
 
 ### Zmena portu
 
@@ -107,108 +130,28 @@ Na Windows dvakrát klikni na `uninstall.cmd` alebo spusti:
 
 Odstráni sa iba ikona, aj z plochy. Z Docku ju potiahni von ručne. **Faktúry a nastavenia ostanú v priečinku aplikácie**, preto ho zmaž, až keď ich máš zálohované. Programy `uv` a Pango ostanú tiež, lebo ich môžu používať iné aplikácie. Pango stiahnuté na Windows je v priečinku aplikácie a zmaže sa s ním.
 
-## Ručná inštalácia
+## Ako aplikácia beží
 
-Tieto kroky urobí `install.sh` alebo `install.cmd` za teba. Potrebuješ `git`, [uv](https://docs.astral.sh/uv/getting-started/installation/) a knižnicu Pango na tvorbu PDF. Python 3.13 si `uv` stiahne samo.
+Fakturácia nemá vlastné okno s faktúrami, používa tvoj prehliadač. Ikona spustí na pozadí malý server a otvorí stránku `http://127.0.0.1:8765`. Tá je dostupná iba na tvojom počítači.
 
-### 1. Systémové knižnice a uv
-
-**macOS** s [Homebrew](https://brew.sh):
-
-```bash
-brew install uv pango
-```
-
-**Debian a Ubuntu:**
-
-```bash
-sudo apt install git curl libpango-1.0-0 libharfbuzz0b libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core
-```
-
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
-
-**Fedora:**
-
-```bash
-sudo dnf install git curl pango
-```
-
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
-
-**Windows:**
-
-1. Nainštaluj [Git](https://git-scm.com/downloads/win) s predvolenými nastaveniami.
-2. V PowerShelli nainštaluj uv: `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`.
-3. Otvor nové okno PowerShellu. Na počítači s procesorom ARM pred prvým `uv run` nastav Python pre x64: `$env:UV_PYTHON = "cpython-3.13-windows-x86_64-none"`.
-
-### 2. Aplikácia
-
-```bash
-git clone https://github.com/jozefbaranec/fakturacia.git
-```
-
-```bash
-cd fakturacia
-```
-
-Prepni sa na posledné vydanie:
-
-```bash
-git checkout $(git describe --tags --abbrev=0 origin/main)
-```
-
-Na Windows stiahni Pango:
-
-```powershell
-uv run --no-dev python -m app.pango
-```
-
-Stiahni pravidlá Peppol na kontrolu XML. Stačí to raz. S aplikáciou sa nešíria, lebo na to nemajú otvorenú licenciu. Bez nich faktúry vystavíš tiež, ale kontrola XML nebude úplná.
-
-```bash
-uv run --no-dev python scripts/update_rules.py --peppol
-```
-
-### 3. Spustenie
-
-```bash
-uv run --no-dev python -m app
-```
-
-Server sa spustí na http://127.0.0.1:8765 a adresa sa otvorí v prehliadači. Klávesom **ENTER** v termináli ju otvoríš znova, **Ctrl+C** server ukončí. Ak už server beží, príkaz len otvorí prehliadač.
-
-Voľby: `--port 9000`, `--host …`, `--no-browser`, `--auto-exit`, `--window`, `--log-file …`. Pred použitím `--host` si prečítaj časť [Bezpečnosť](#bezpečnosť).
-
-### 4. Spúšťanie ikonou
-
-Aby si nemusel používať terminál, vytvor si ikonu:
-
-```bash
-uv run --no-dev python scripts/install_launcher.py
-```
-
-Iný port zvolíš pridaním `--port 9000`.
-
-| Systém | Kde ju nájdeš |
+| Systém | Kde nájdeš ikonu |
 |---|---|
 | macOS | `Fakturácia` v priečinku `Applications` v domovskom priečinku, dá sa pridať do Docku |
 | Windows | `Fakturacia` v ponuke Štart a na ploche |
 | Linux | `Fakturácia` v menu aplikácií a na ploche |
 
-Na Linuxe spúšťač zatiaľ nebol overený v grafickom prostredí. Niektoré prostredia, napríklad GNOME, ikony na ploche predvolene nezobrazujú alebo si pri prvom spustení vypýtajú potvrdenie. Vtedy použi menu aplikácií.
+**Ukončenie:** zavri všetky karty s aplikáciou. Po zavretí poslednej sa server do pol minúty sám ukončí. Kým je otvorená aspoň jedna karta, beží ďalej. Počas pripájania účtu Google alebo banky čaká najviac 10 minút.
 
-Ikona spustí server na pozadí a otvorí prehliadač. Po zavretí poslednej stránky aplikácie sa server do pol minúty sám ukončí. Počas pripájania účtu Google alebo banky čaká najviac 10 minút. Ak prehliadač uspí nepoužívanú kartu, server sa môže ukončiť tiež. Vtedy klikni na ikonu znova.
+Ak prehliadač uspí nepoužívanú kartu, server sa môže ukončiť tiež. Vtedy klikni na ikonu znova.
 
-Kým server beží, vidíš to aj v systéme:
+Kým server beží, vidíš to aj v systéme a môžeš ho hneď vypnúť:
 
 - **macOS:** Fakturácia je v Docku označená ako spustená. Klik na ikonu otvorí stránku a **Ukončiť** (⌘Q) server hneď vypne.
 - **Windows a Linux:** v paneli úloh je minimalizované okno Fakturácie s tlačidlami **Otvoriť** a **Ukončiť**. Zavretie okna server tiež vypne.
 
-Výpis servera je v súbore `data/fakturacia.log`. Pozri sa doň, keď sa aplikácia neotvorí. Po presunutí priečinka s aplikáciou vytvor ikonu znova.
+Na Linuxe spúšťač zatiaľ nebol overený v grafickom prostredí. Niektoré prostredia, napríklad GNOME, ikony na ploche predvolene nezobrazujú alebo si pri prvom spustení vypýtajú potvrdenie. Vtedy použi menu aplikácií.
+
+Výpis servera je v súbore `data/fakturacia.log`. Pozri sa doň, keď sa aplikácia neotvorí. Po presunutí priečinka s aplikáciou spusti inštaláciu znova, aby ikona smerovala na nové miesto.
 
 ## Prvá faktúra
 
@@ -349,6 +292,20 @@ Príloha ZIP obsahuje databázu `<skratka>.sqlite`, PDF a UBL XML faktúr vygene
 
 Aplikácia raz za deň zistí na GitHube, či vyšlo nové vydanie, a zobrazí oznam s odkazom **Čo je nové**. Poznámky k vydaniam si uloží, preto ich otvoríš aj bez internetu, kedykoľvek klikom na číslo verzie v pätičke. Bez tvojho potvrdenia nič neinštaluje. Hneď ju spustíš cez **Nastavenia → Skontrolovať aktualizácie**. Vypneš ju nižšie v časti **Aktualizácie**, platí to pre všetky firmy.
 
+Ďalší postup závisí od toho, ako si aplikáciu stiahol. Tlačidlo **Aktualizovať** je iba v kópii stiahnutej cez Git, pri ZIP sa zobrazí len oznam.
+
+### Kópia stiahnutá ako ZIP
+
+1. Ukonči aplikáciu.
+2. Stiahni ZIP [posledného vydania](https://github.com/jozefbaranec/fakturacia/releases/latest) a rozbaľ ho do **nového** priečinka. Starý neprepisuj.
+3. Zo starého priečinka skopíruj do nového celý priečinok `data` a súbor `.env`, ak ho máš. Vo Finderi ho zobrazíš klávesmi **⌘⇧.** (bodka).
+4. V novom priečinku spusti [inštaláciu](#inštalácia). Ikona bude odteraz otvárať novú verziu.
+5. Skontroluj, že vidíš svoje firmy a faktúry. Starý priečinok si nechaj ako zálohu, kým si nie si istý, že je všetko v poriadku. Sú v ňom faktúry a prístupy.
+
+Ak chceš prejsť na aktualizáciu tlačidlom, urob to isté, len namiesto ZIP stiahni [vydanú verziu cez Git](#vydaná-verzia-cez-git).
+
+### Kópia stiahnutá cez Git
+
 Klikni na **Aktualizovať** a stránku nechaj otvorenú. Aplikácia:
 
 1. ukončí server,
@@ -360,7 +317,7 @@ Ak niečo zlyhá, vráti pôvodnú verziu aj dáta a zobrazí dôvod. Kým máš
 
 Postup pre Windows zatiaľ nebol vyskúšaný v bežnej inštalácii.
 
-### Z terminálu
+#### Z terminálu
 
 Aplikáciu najprv ukonči. Na macOS a Linuxe:
 
@@ -390,15 +347,15 @@ Potom spusti `./install.sh`, na Windows `install.cmd`.
 
 ### Zálohy z aktualizácií
 
-Každá aktualizácia vytvorí priečinok `zalohy/<dátum-čas>-v<pôvodná verzia>/`. Obsahuje faktúry, heslá a prístupy a **nie je šifrovaný**. Na macOS a Linuxe ho otvorí iba tvoj používateľ. Staré zálohy sa samy nemažú, nepotrebné zmaž ručne. Sú na tom istom disku, preto nenahrádzajú [zálohu inde](#zálohovanie-a-obnova).
+Každá aktualizácia tlačidlom alebo skriptom vytvorí priečinok `zalohy/<dátum-čas>-v<pôvodná verzia>/`. Obsahuje faktúry, heslá a prístupy a **nie je šifrovaný**. Na macOS a Linuxe ho otvorí iba tvoj používateľ. Staré zálohy sa samy nemažú, nepotrebné zmaž ručne. Sú na tom istom disku, preto nenahrádzajú [zálohu inde](#zálohovanie-a-obnova).
 
 ### Verzia a databáza
 
-Číslo verzie je v pätičke každej stránky. Štítok **DEV** v hlavičke a oranžová ikona v karte prehliadača znamenajú, že kópia nestojí na vydanej verzii, a skutočné faktúry v nej nevystavuj. Ak je pri verzii „neoverená kópia“, aplikácia to nevedela zistiť, napríklad preto, že bola stiahnutá ako ZIP bez gitu.
+Číslo verzie je v pätičke každej stránky. Štítok **DEV** v hlavičke a oranžová ikona v karte prehliadača znamenajú, že kópia nestojí na vydanej verzii, a skutočné faktúry v nej nevystavuj. Ak je pri verzii „neoverená kópia“, aplikácia to nevedela zistiť. Pri kópii stiahnutej ako ZIP je to v poriadku.
 
 Ak nová verzia mení databázu, zmena sa urobí pri prvom otvorení firmy. Pôvodný súbor sa predtým uloží vedľa neho ako `<súbor>.bak-<dátum-čas>`.
 
-**Návrat k staršej verzii:** zastav aplikáciu, vráť sa na staršie vydanie (napríklad `git checkout v1.0.0`) a priečinok `data/` nahraď priečinkom `data/` zo zálohy v `zalohy/`. Staršia verzia novšiu databázu neotvorí, preto na to nestačí `scripts/update.sh` so starším číslom. Faktúry vystavené po aktualizácii v zálohe nebudú.
+**Návrat k staršej verzii:** zastav aplikáciu, vráť sa na staršie vydanie (napríklad `git checkout v1.0.0`) a priečinok `data/` nahraď priečinkom `data/` zo zálohy v `zalohy/`. Pri kópii zo ZIP sa vráť k starému priečinku a spusti v ňom inštaláciu, aby naň smerovala ikona. Staršia verzia novšiu databázu neotvorí, preto na to nestačí `scripts/update.sh` so starším číslom. Faktúry vystavené po aktualizácii v zálohe nebudú.
 
 ## Bezpečnosť
 
@@ -429,7 +386,7 @@ Nastavujú sa v súbore `.env`, vzor je v [.env.example](.env.example). Všetky 
 
 ## Riešenie problémov
 
-- **`cannot load library 'libpango…'`**: chýba Pango alebo ho Python nenašiel. Zopakuj prvý krok inštalácie. Na macOS potom skús `export DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib:$DYLD_FALLBACK_LIBRARY_PATH`, na Windowse spusti znova `install.cmd`.
+- **`cannot load library 'libpango…'`**: chýba Pango alebo ho Python nenašiel. Spusti inštaláciu znova. Na macOS potom skús `export DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib:$DYLD_FALLBACK_LIBRARY_PATH`.
 - **Pango sa na Windows nedá stiahnuť alebo načítať**: súbor mohol zablokovať antivírus, [WeasyPrint býva falošne označený za malvér](https://github.com/Kozea/WeasyPrint/issues/2081). Ak chceš Pango stiahnuť znova, zmaž priečinok `.pango` a spusti `install.cmd`. Druhá možnosť je [MSYS2](https://www.msys2.org/): v okne **MSYS2 UCRT64** spusti `pacman -S mingw-w64-ucrt-x86_64-pango`, zmaž priečinok `.pango` a spusti `install.cmd`.
 - **„Na http://127.0.0.1:8765 už niečo beží“**: aplikácia už beží v inom okne alebo port používa iný program. Pri spúšťaní ikonou sa v tom prípade otvorí cudzia stránka alebo chyba. [Zmeň port](#zmena-portu), pri spúšťaní z terminálu použi `uv run --no-dev python -m app --port 9000`.
 - **„… je z novšej verzie aplikácie“**: databázu už otvorila novšia verzia. Aktualizuj aplikáciu alebo obnov staršiu zálohu.
@@ -440,7 +397,87 @@ Nastavujú sa v súbore `.env`, vzor je v [.env.example](.env.example). Všetky 
 
 ## Vývoj
 
-Testy potrebujú stiahnuté [pravidlá Peppol](#2-aplikácia), bez nich niektoré zlyhajú.
+### Inštalácia pre vývojárov
+
+Potrebuješ Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) a knižnicu Pango na tvorbu PDF. Python 3.13 si `uv` stiahne samo. Vývojovú kópiu maj v inom priečinku než aplikáciu, v ktorej vystavuješ skutočné faktúry.
+
+**1. Systémové knižnice a uv**
+
+macOS s [Homebrew](https://brew.sh):
+
+```bash
+brew install uv pango
+```
+
+Debian a Ubuntu:
+
+```bash
+sudo apt install git curl libpango-1.0-0 libharfbuzz0b libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core
+```
+
+Fedora:
+
+```bash
+sudo dnf install git curl pango
+```
+
+Na Debiane, Ubuntu a Fedore potom nainštaluj uv:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Windows:
+
+1. Nainštaluj [Git](https://git-scm.com/downloads/win) s predvolenými nastaveniami.
+2. V PowerShelli nainštaluj uv: `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`.
+3. Otvor nové okno PowerShellu. Na počítači s procesorom ARM pred prvým `uv run` nastav Python pre x64: `$env:UV_PYTHON = "cpython-3.13-windows-x86_64-none"`.
+
+**2. Zdrojový kód**
+
+```bash
+git clone https://github.com/jozefbaranec/fakturacia.git
+```
+
+```bash
+cd fakturacia
+```
+
+Na Windows stiahni Pango:
+
+```powershell
+uv run python -m app.pango
+```
+
+Stiahni pravidlá Peppol na kontrolu XML. Stačí to raz. S aplikáciou sa nešíria, lebo na to nemajú otvorenú licenciu. Bez nich kontrola XML nebude úplná a niektoré testy zlyhajú.
+
+```bash
+uv run python scripts/update_rules.py --peppol
+```
+
+**3. Spustenie**
+
+```bash
+uv run python -m app --port 8766
+```
+
+Server sa spustí na http://127.0.0.1:8766 a adresa sa otvorí v prehliadači. Klávesom **ENTER** v termináli ju otvoríš znova, **Ctrl+C** server ukončí. Na rozdiel od spustenia ikonou sa po zavretí poslednej karty sám neukončí, to zapína voľba `--auto-exit`. Ak už server beží, príkaz len otvorí prehliadač.
+
+Ďalšie voľby: `--host …`, `--no-browser`, `--window`, `--log-file …`. Pred použitím `--host` si prečítaj časť [Bezpečnosť](#bezpečnosť).
+
+Ikonu z vývojovej kópie nevytváraj, prepísala by ikonu bežnej inštalácie.
+
+### Vydaná verzia cez Git
+
+Aj aplikáciu na skutočné faktúry môžeš mať cez Git. Nové vydania potom nainštaluješ tlačidlom **Aktualizovať**. V samostatnom priečinku ju naklonuj ako vyššie a prepni sa na posledné vydanie:
+
+```bash
+git checkout $(git describe --tags --abbrev=0 origin/main)
+```
+
+Potom spusti `./install.sh`, na Windows `.\install.cmd`. Systémové knižnice, `uv` aj ikonu pripraví skript.
+
+### Testy a príspevky
 
 ```bash
 uv run python -m pytest

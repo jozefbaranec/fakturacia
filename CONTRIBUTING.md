@@ -15,7 +15,7 @@ Napíš, čo si robil, čo si čakal a čo sa stalo. Pomôže aj operačný syst
 ## Úprava kódu
 
 1. Pri väčšej zmene najprv otvor issue, aby sme sa dohodli na riešení.
-2. Nainštaluj aplikáciu podľa [README](README.md#inštalácia) vrátane pravidiel Peppol.
+2. Priprav si vývojovú kópiu podľa [README](README.md#inštalácia-pre-vývojárov) vrátane pravidiel Peppol.
 3. Na skúšanie použi samostatný priečinok s dátami, nie svoje faktúry:
 
    ```bash
