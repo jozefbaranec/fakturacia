@@ -403,7 +403,7 @@ wheels = [
 
 [[package]]
 name = "fakturacia"
-version = "1.8.0"
+version = "1.9.0"
 source = { virtual = "." }
 dependencies = [
     { name = "certifi" },
