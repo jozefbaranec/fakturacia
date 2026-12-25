@@ -26,6 +26,7 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
   - [Kópia stiahnutá ako ZIP](#kópia-stiahnutá-ako-zip)
   - [Kópia stiahnutá cez Git](#kópia-stiahnutá-cez-git)
   - [Verzia a databáza](#verzia-a-databáza)
+- [Chyby a návrhy](#chyby-a-návrhy)
 - [Bezpečnosť](#bezpečnosť)
 - [Premenné prostredia](#premenné-prostredia)
 - [Riešenie problémov](#riešenie-problémov)
@@ -48,6 +49,7 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
 - načítanie prijatých platieb z Tatra banky, Fio banky alebo zo súboru s výpisom (XML camt.053) a ich priradenie k faktúram po potvrdení
 - denné zálohy e-mailom
 - oznam o novom vydaní, pri kópii stiahnutej cez Git aj [aktualizácia so zálohou](#aktualizácia) priamo z aplikácie
+- nahlásenie chyby alebo návrhu a prehľad už evidovaných
 
 ### Čo nevie
 
@@ -356,6 +358,16 @@ Každá aktualizácia tlačidlom alebo skriptom vytvorí priečinok `zalohy/<dá
 Ak nová verzia mení databázu, zmena sa urobí pri prvom otvorení firmy. Pôvodný súbor sa predtým uloží vedľa neho ako `<súbor>.bak-<dátum-čas>`.
 
 **Návrat k staršej verzii:** zastav aplikáciu, vráť sa na staršie vydanie (napríklad `git checkout v1.0.0`) a priečinok `data/` nahraď priečinkom `data/` zo zálohy v `zalohy/`. Pri kópii zo ZIP sa vráť k starému priečinku a spusti v ňom inštaláciu, aby naň smerovala ikona. Staršia verzia novšiu databázu neotvorí, preto na to nestačí `scripts/update.sh` so starším číslom. Faktúry vystavené po aktualizácii v zálohe nebudú.
+
+## Chyby a návrhy
+
+V pätičke každej stránky klikni na **Nahlásiť chybu alebo navrhnúť funkciu**. Aplikácia načíta z GitHubu otvorené chyby a návrhy a zoradí ich podľa podpory. Pri písaní názvu upozorní na podobné.
+
+- **Podpora:** **Podporiť na GitHube** otvorí issue, kde pod opisom klikneš na smajlíka a vyberieš 👍. Potrebuješ účet GitHub.
+- **Nový podnet:** **Pokračovať na GitHube** otvorí vyplnený formulár. Skontroluj ho a odošli až tam. K chybe sa doplní verzia aplikácie a systém.
+- **Bez účtu GitHub:** pošli podnet alebo podporu e-mailom na [fakturacia@zpis.sk](mailto:fakturacia@zpis.sk). Ak má firma nastavené [odosielanie e-mailov](#odosielanie-e-mailov), nový podnet odošle aplikácia z jej adresy hneď po kliknutí na **Odoslať e-mailom**. Inak pripraví text, ktorý pošleš zo svojej schránky.
+
+Issues sú verejné, preto do nich nepíš skutočné údaje. Zoznam sa načítava iba po otvorení tejto stránky a do GitHubu sa pri tom neposielajú žiadne tvoje údaje.
 
 ## Bezpečnosť
 

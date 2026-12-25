@@ -18,8 +18,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette._utils import get_route_path
 from starlette.websockets import WebSocket
 
-from . import (backups, bank_payments, banks, db, gmail, invoices, logo, mailer, pdf, profiles, registry, statement, ubl,
-               updates, validate, vat, version, vies)
+from . import (backups, bank_payments, banks, db, feedback, gmail, invoices, logo, mailer, pdf, profiles, registry,
+               statement, ubl, updates, validate, vat, version, vies)
 from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
 from .invoices import PARTNER_FIELDS
 from .autoexit import SOCKET_PATH
@@ -43,7 +43,7 @@ profiles.migrate_legacy()
 
 _PROFILE_URL = re.compile(r"^/p/([^/]+)(/.*)?$")
 # Paths that do not belong to a single company.
-_GLOBAL_PATHS = ("/firmy", "/static", "/aktualizacia", "/favicon.ico")
+_GLOBAL_PATHS = ("/firmy", "/static", "/aktualizacia", "/podnety", "/favicon.ico")
 
 
 class ProfileMiddleware:
@@ -1126,6 +1126,60 @@ def update_status():
 def update_hide_result():
     updates.forget_result()
     return RedirectResponse("/", status_code=303)
+
+
+# ---------------- bug reports and feature requests ----------------
+# Also under /p/<slug>: keeps the company and can use its e-mail account.
+
+def _can_send_feedback() -> bool:
+    path = db.current_path()
+    return path is not None and not mailer.setup_error(db.get_settings(), path.stem)
+
+
+def _render_feedback(request: Request, form=None, **ctx) -> HTMLResponse:
+    try:
+        issues, issues_error = feedback.open_issues(), ""
+    except (OSError, ValueError) as exc:
+        issues, issues_error = [], f"Zoznam z GitHubu sa nepodarilo načítať. ({exc})"
+    return render(request, "feedback.html", issues=issues, issues_error=issues_error, KINDS=feedback.KINDS,
+                  form=form or {}, email=feedback.MAINTAINER_EMAIL, sends=_can_send_feedback(),
+                  issues_url=feedback.ISSUES_URL, security_url=feedback.SECURITY_URL, **ctx)
+
+
+@app.get("/podnety", response_class=HTMLResponse)
+def feedback_page(request: Request):
+    return _render_feedback(request)
+
+
+@app.post("/podnety/github")
+async def feedback_github(request: Request):
+    form = await request.form()
+    try:
+        return RedirectResponse(feedback.Report.from_form(form).github_url, status_code=303)
+    except ValueError as exc:
+        return await run_in_threadpool(_render_feedback, request, form, err=str(exc))
+
+
+@app.post("/podnety/email")
+async def feedback_email(request: Request):
+    if not feedback.MAINTAINER_EMAIL:
+        raise HTTPException(404)
+    form = await request.form()
+    try:
+        report = feedback.Report.from_form(form)
+    except ValueError as exc:
+        return await run_in_threadpool(_render_feedback, request, form, err=str(exc))
+    if not _can_send_feedback():
+        return await run_in_threadpool(_render_feedback, request, form, report=report)
+    try:
+        # Without the hidden copy that the company sets for its invoices.
+        await run_in_threadpool(
+            mailer.send, settings=db.get_settings() | {"smtp_bcc": ""}, slug=db.current_path().stem,
+            to=feedback.MAINTAINER_EMAIL, subject=report.subject, body=report.body, attachments=[])
+    except Exception as exc:  # the message can still go out from a mail program
+        return await run_in_threadpool(_render_feedback, request, form, report=report,
+                                       err=f"Odoslanie zlyhalo: {exc}")
+    return redirect("/podnety", msg="Ďakujeme, správa bola odoslaná")
 
 
 # ---------------- companies (billing profiles) ----------------

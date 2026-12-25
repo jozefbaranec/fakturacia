@@ -42,7 +42,7 @@ def _numbers(tag: str) -> tuple[int, ...] | None:
     return tuple(map(int, match.groups())) if match else None
 
 
-def _open(url: str, method: str):
+def open_url(url: str, method: str):
     """The requests carry no data about the user, the company or this copy."""
     request = urllib.request.Request(url, method=method, headers={"User-Agent": "fakturacia"})
     return urllib.request.urlopen(request, timeout=TIMEOUT, context=tls.context())
@@ -50,7 +50,7 @@ def _open(url: str, method: str):
 
 def latest_release() -> str:
     """Tag of the newest release."""
-    with _open(LATEST_URL, "HEAD") as response:
+    with open_url(LATEST_URL, "HEAD") as response:
         url = response.url
     tag = url.removeprefix(release_url(""))
     if _numbers(tag) is None:
@@ -128,7 +128,7 @@ def check_now(today: date) -> str:
 
 
 def _save_notes(latest: str) -> None:
-    with _open(FEED_URL, "GET") as response:
+    with open_url(FEED_URL, "GET") as response:
         found = notes.parse(response.read(MAX_FEED))
     # The feed contains pre-releases too: leave out marked tags and everything after the latest release.
     kept = [n for n in found if (numbers := _numbers(n["tag"])) and numbers <= _numbers(latest)]

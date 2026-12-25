@@ -241,3 +241,16 @@ td .sub { display: block; color: var(--muted); font-size: 12px; overflow-wrap: a
   .bank-values td.r { text-align: left; }
   .bank-request { flex-wrap: wrap; }
 }
+
+/* bug reports and feature requests */
+.feedback-actions { justify-content: flex-start; }
+#feedback p { margin: 0; }
+#sprava p { margin-top: 0; }
+#similar { margin: 0; }
+#similar ul { margin: 6px 0 0; padding-left: 18px; }
+#issues td:first-child { overflow-wrap: break-word; }
+#issues th.r { text-align: right; }
+@media (max-width: 700px) {
+  #issues .actions, #issues .btn { white-space: normal; }
+  #issues th, #issues td { padding: 8px 6px; }
+}

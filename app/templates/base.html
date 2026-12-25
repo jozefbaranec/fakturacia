@@ -52,7 +52,8 @@
   {% if err %}<div class="flash err">{{ err }}</div>{% endif %}
   {% block content %}{% endblock %}
 </main>
-<footer class="version"><a href="{{ P }}/aktualizacia/novinky" title="Čo je nové">Verzia {{ app_copy.label }}</a></footer>
+<footer class="version"><a href="{{ P }}/aktualizacia/novinky" title="Čo je nové">Verzia {{ app_copy.label }}</a>
+  · <a href="{{ P }}/podnety">Nahlásiť chybu alebo navrhnúť funkciu</a></footer>
 {% block scripts %}{% endblock %}
 {% if auto_exit %}<script src="{{ static('presence.js') }}"></script>{% endif %}
 </body>
