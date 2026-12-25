@@ -41,6 +41,8 @@ Výpis zo súboru číta `app/statement.py`. Do testov patria iba vymyslené vý
 
 Ikony do karty prehliadača (`favicon.ico` a oranžová `favicon-dev.ico` pre vývojovú kópiu) vznikajú z `app/static/icon.png`. Po zmene ikony spusti `uv run python scripts/make_favicon.py`.
 
+Stránka **Chyby a návrhy** (`app/feedback.py`) predvypĺňa formuláre z `.github/ISSUE_TEMPLATE/` podľa názvu súboru a `id` polí. Pri ich zmene uprav aj `KINDS`. Adresa na podnety e-mailom je `MAINTAINER_EMAIL`. Ak je prázdna, aplikácia e-mail neponúka.
+
 Odoslaním príspevku súhlasíš, že bude zverejnený pod licenciou [MIT](LICENSE).
 
 ## Nové vydanie

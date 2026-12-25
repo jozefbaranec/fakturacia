@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Chyby a návrhy{% endblock %}
+{% block content %}
+<h1>Chyby a návrhy</h1>
+{% if report %}
+<section class="card" id="sprava">
+  <p>Pošli správu zo svojej schránky na <b>{{ email }}</b>.</p>
+  <div class="btns feedback-actions">
+    <a class="btn primary" href="{{ report.mailto }}">Otvoriť v e-mailovom programe</a>
+    <button type="button" class="btn" data-copy="{{ email }}">Kopírovať adresu</button>
+    <button type="button" class="btn" data-copy="{{ report.subject ~ '\n\n' ~ report.body }}">Kopírovať text</button>
+  </div>
+</section>
+{% endif %}
+
+<h2>Už evidované</h2>
+<p>Ak tu nájdeš svoju chybu alebo nápad, podpor ho. Na GitHube klikni pod opisom na smajlíka a vyber 👍, potrebuješ na to účet.
+  {% if email %}Bez účtu to pošli e-mailom.{% endif %}</p>
+{% if issues_error %}
+<div class="flash warn">{{ issues_error }} <a href="{{ issues_url }}" target="_blank" rel="noopener noreferrer">Otvoriť na GitHube</a></div>
+{% elif issues %}
+<table class="list" id="issues">
+  <thead><tr><th>Názov</th><th>Typ</th><th class="r">Podpora</th><th></th></tr></thead>
+  <tbody>
+  {% for issue in issues %}
+  <tr>
+    <td><a class="issue" href="{{ issue.url }}" target="_blank" rel="noopener noreferrer">{{ issue.title }}</a></td>
+    <td><span class="badge {{ 'bad' if issue.kind == 'chyba' }}">{{ KINDS[issue.kind][0] }}</span></td>
+    <td class="r">{{ issue.votes }}</td>
+    <td class="r actions">
+      <a class="btn small" href="{{ issue.url }}" target="_blank" rel="noopener noreferrer" aria-label="Podporiť na GitHube: {{ issue.title }}">Podporiť na GitHube</a>
+      {% if email %}<a class="btn small" href="{{ issue.support_mail }}" aria-label="Podporiť e-mailom: {{ issue.title }}">E-mailom</a>{% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">Zatiaľ nie je evidovaná žiadna otvorená chyba ani návrh.</p>
+{% endif %}
+
+<h2>Nový podnet</h2>
+<form method="post" action="{{ P }}/podnety/github" class="card grid1" id="feedback">
+  {% include "_csrf.html" %}
+  <label>Čo chceš poslať
+    <select name="kind">
+      <option value="chyba">Nahlásiť chybu</option>
+      <option value="navrh" {{ 'selected' if form.kind == 'navrh' }}>Navrhnúť novú funkciu</option>
+    </select></label>
+  <label>Názov <input name="title" value="{{ form.title }}" required maxlength="200" autocomplete="off"></label>
+  <div role="status"><div id="similar" class="flash warn" hidden>Podobné už evidujeme:<ul></ul></div></div>
+  <label>Opis <textarea name="text" rows="7" required>{{ form.text }}</textarea>
+    <small>Pri chybe napíš, čo si robil, čo si čakal a čo sa stalo. Pri návrhu, v akej situácii by to pomohlo.</small></label>
+  <p class="muted">Issue na GitHube je verejné. Neuvádzaj skutočné faktúry, údaje firiem ani heslá.
+    Bezpečnostnú chybu nahlás <a href="{{ security_url }}" target="_blank" rel="noopener noreferrer">súkromne</a>.</p>
+  <div class="btns feedback-actions">
+    <button class="btn primary" formtarget="_blank">Pokračovať na GitHube</button>
+    {% if email %}<button class="btn" formaction="{{ P }}/podnety/email">{{ 'Odoslať e-mailom' if sends else 'Pripraviť e-mail' }}</button>{% endif %}
+  </div>
+  <p class="muted">Na GitHube uvidíš vyplnený formulár a odošleš ho až tam. K chybe sa doplní verzia aplikácie a systém.
+    {% if email and sends %}E-mail odíde hneď na {{ email }}, z adresy nastavenej pre túto firmu, tiež s verziou a systémom.{% endif %}</p>
+</form>
+{% endblock %}
+{% block scripts %}
+<script src="{{ static('feedback.js') }}"></script>
+{% if report %}<script src="{{ static('copy.js') }}"></script>{% endif %}
+{% endblock %}
