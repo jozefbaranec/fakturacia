@@ -2,7 +2,7 @@
 
 *A local, single-user invoicing app for Slovak businesses: accessible PDF/A-3 and PDF/UA-1 invoices with PAY by square QR codes and embedded UBL 2.1 / Peppol BIS Billing 3.0 XML. It runs on your own computer and keeps all data there. The interface and documentation are in Slovak. Source-available under its own license, written in Slovak: free for businesses with an annual turnover of up to EUR 200,000.*
 
-Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a faktúry ukladá iba tam. Pre firmy s ročným obratom do 200 000 € je zadarmo, väčšie potrebujú [licenciu](#licencia).
+Lokálna aplikácia na vystavovanie a prijímanie faktúr. Beží na tvojom počítači a faktúry ukladá iba tam. Pre firmy s ročným obratom do 200 000 € je zadarmo, väčšie potrebujú [licenciu](#licencia).
 
 ![Zoznam faktúr](docs/screenshots/faktury.png)
 
@@ -21,6 +21,8 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
   - [Výpis zo súboru](#výpis-zo-súboru)
   - [Priradenie k faktúram](#priradenie-k-faktúram)
 - [Digitálny poštár (Peppol)](#digitálny-poštár-peppol)
+- [Prijaté faktúry](#prijaté-faktúry)
+  - [Kontrola prijatých faktúr na pozadí](#kontrola-prijatých-faktúr-na-pozadí)
 - [Firmy a dáta](#firmy-a-dáta)
 - [Zálohovanie a obnova](#zálohovanie-a-obnova)
 - [Aktualizácia](#aktualizácia)
@@ -47,7 +49,8 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
 - XML **UBL 2.1 / EN 16931 / Peppol BIS Billing 3.0** a jeho kontrola priamo v počítači
 - odoslanie e-mailom cez Gmail alebo vlastný SMTP
 - odoslanie do siete Peppol cez digitálneho poštára, podľa voľby pri každej faktúre
-- príjem faktúr a dobropisov z Peppolu alebo zo súboru XML: pôvodné XML, PDF, prílohy a evidencia úhrad
+- [príjem faktúr a dobropisov](#prijaté-faktúry) z Peppolu alebo zo súboru XML: pôvodné XML, PDF, prílohy, kontrola údajov odberateľa, evidencia úhrad a QR kód na zaplatenie
+- [kontrola prijatých faktúr na pozadí](#kontrola-prijatých-faktúr-na-pozadí) aj pri zavretej aplikácii, s oznámením o nových dokladoch
 - ručné zadávanie úhrad vrátane čiastočných, odpočet zálohy, prehľad neuhradených a po splatnosti
 - načítanie prijatých platieb z Tatra banky, Fio banky alebo zo súboru s výpisom (XML camt.053) a ich priradenie k faktúram po potvrdení
 - denné zálohy e-mailom
@@ -59,7 +62,10 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
 - Trojstranný obchod, vývoz mimo EÚ a tuzemské prenesenie daňovej povinnosti. XML by malo nesprávnu kategóriu DPH.
 - Súhrnný výkaz k faktúram do EÚ.
 - Vystavenie dobropisu. Zatiaľ ho vybavíš v portáli [poštára](#digitálny-poštár-peppol).
-- Prijaté faktúry bez XML vo formáte UBL, napríklad papierové alebo iba v PDF.
+- Prijaté faktúry bez XML vo formáte UBL, napríklad papierové alebo iba v PDF. Nedajú sa naskenovať ani zadať ručne.
+- Spracovanie prijatej samofaktúry. Uloží sa iba jej XML.
+- Priradenie odchádzajúcich platieb z banky k prijatým faktúram. Úhrady zapisuješ ručne.
+- Hromadný export prijatých faktúr pre účtovníka.
 - Prihlasovanie a viac používateľov. Pozri [Bezpečnosť](#bezpečnosť).
 
 > **Bez záruky.** Aplikácia nenahrádza účtovné ani daňové poradenstvo. Za správnosť vystavených dokladov zodpovedáš ty.
@@ -242,7 +248,9 @@ V **Nastaveniach** v časti **Peppol** pripojíš firmu k poštárovi [Verteco](
 
 Aplikácia overí prístup a ukáže, či je firma aktívna, čaká na výber alebo jej príjem ešte drží iný poštár. Pripojiť sa dá aj firma, ktorá poštára ešte nemá. Po výbere klikni na **Overiť stav**.
 
-**Odoslanie faktúry:** na jej detaile klikni na **Odoslať** a zaškrtni **Poslať cez Peppol**, **Poslať e-mailom** alebo oboje. Peppol nie je vopred zaškrtnutý a pred odoslaním ho ešte potvrdíš.
+### Odoslanie faktúry cez Peppol
+
+Na detaile faktúry klikni na **Odoslať** a zaškrtni **Poslať cez Peppol**, **Poslať e-mailom** alebo oboje. Peppol nie je vopred zaškrtnutý a pred odoslaním ho ešte potvrdíš.
 
 - Aplikácia najprv skontroluje XML vo vlastných pravidlách aj u poštára a overí, či je odberateľ v sieti. Ak nie je, faktúra neodíde, kým to výslovne nepovolíš.
 - Odoslané XML sa uloží a faktúra sa zamkne, **nedá sa upraviť ani zmazať**. Ak ju poštár odmietne ešte pred odoslaním do siete, ostane odomknutá.
@@ -250,22 +258,54 @@ Aplikácia overí prístup a ukáže, či je firma aktívna, čaká na výber al
 - Stav doručenia a hlásenia Finančnej správe zobrazíš na detaile cez **Overiť doručenie**.
 - V testovacej prevádzke faktúru dostane iba firma pridaná v testovacej sieti, skutočnému odberateľovi nepríde. Faktúra sa nezamkne.
 
-**Prijaté faktúry** sú v časti **Prijaté**. Aplikácia ich od poštára načíta po otvorení, potom každú hodinu a vždy, keď klikneš na **Načítať od poštára**.
+### Prevádzka a prístup
 
-- Pôvodné XML sa uloží bez zmeny do databázy firmy aj s prílohami, takže je v exporte aj v zálohách. Poštárovi sa prevzatie potvrdí až po uložení. Doklad z Peppolu sa nedá zmazať.
-- **V portáli poštára zapni archív prijatých dokladov.** Verteco bez neho obsah natrvalo vymaže, predvolene po 14 dňoch, a aplikácia sťahuje, iba keď je otvorená alebo keď beží [kontrola na pozadí](#kontrola-prijatých-faktúr-na-pozadí). Ak podľa posledného dokladu archív zapnutý nie je, zoznam na to upozorní. O doklade, ktorý sa už stiahnuť nedal, ostane záznam **Chýba obsah**, aby si si ho vyžiadal od dodávateľa.
-- Neuhradená faktúra má na detaile QR kód PAY by square na zostatok a tlačidlá na kopírovanie účtu, variabilného symbolu a sumy.
-- Ak dodávateľ nepriložil PDF, aplikácia ho vytvorí z XML. Pri platení sa riaď číslom účtu z detailu, je z XML.
-- Faktúru, ktorá prišla inak, pridáš cez **Nahrať XML**, aj viac súborov naraz. Musí byť vo formáte UBL, ktorý používa Peppol. Doklad pre inú firmu sa uloží, iba ak to výslovne povolíš. Ak už rovnaký doklad máš, aplikácia ti to iba oznámi. Ak máš doklad s rovnakým číslom a inými údajmi, ukáže rozdiely a spýta sa, či ho preskočiť, uložiť ako ďalší alebo prepísať. Opravenú faktúru ulož ako ďalší doklad, uchovať treba aj pôvodnú. Prepísanie je pre súbor nahratý omylom. Doklad z Peppolu sa prepísať nedá. Nahratý doklad sa dá zmazať.
-- Pri každom doklade, z Peppolu aj zo súboru, aplikácia v zozname a na detaile upozorní, ak na ňom IČO, DIČ, IČ DPH, názov alebo PSČ tvojej firmy chýba alebo nesedí s Nastaveniami.
-- Úhrady sa zapisujú ručne. Platby z banky sa zatiaľ priraďujú iba k vystaveným faktúram.
-- Doklad, ktorý sa nedá prečítať, a samofaktúra sa iba uložia. Dá sa stiahnuť ich XML.
-- Aplikácia upozorní, keď od toho istého dodávateľa príde cez Peppol ďalší doklad s rovnakým číslom, a ukáže rozdiely.
+Testovacia prevádzka má samostatný účet aj kľúče. Firma má naraz jedno pripojenie, nové nahradí predošlé.
+
+Prístup sa ukladá nešifrovane v `data/peppol/`, mimo databázy firmy, exportu a záloh e-mailom. **Odpojiť v aplikácii** zmaže iba uložený prístup. Kľúč zrušíš v portáli Verteco a výber poštára sa tým nemení.
+
+Spojenie je napísané podľa dokumentácie Verteco a národného rozhrania SAPI-SK 1.0. Odoslanie je vyskúšané v testovacej prevádzke Verteco medzi dvoma firmami v jednom účte. Prevzatie dokladu je vyskúšané na skúšobnom rozhraní Verteco, [príjem](#prijaté-faktúry) skutočnej faktúry od dodávateľa ešte nie. Ostrá prevádzka, doručenie cez iného poštára a odoslanie faktúry neplatiteľa DPH ešte vyskúšané neboli.
+
+## Prijaté faktúry
+
+Prijaté faktúry a dobropisy sú v časti **Prijaté**. Dostanú sa tam dvoma cestami: od poštára cez Peppol alebo nahratím súboru XML. Na nahratie súboru poštára netreba.
+
+### Príjem od poštára
+
+1. [Pripoj firmu k poštárovi](#digitálny-poštár-peppol). Prijímať sa dá iba cez jedného.
+2. **V portáli poštára zapni archív prijatých dokladov.** Verteco bez neho obsah natrvalo vymaže, predvolene po 14 dňoch.
+3. V **Nastaveniach** zapni [kontrolu na pozadí](#kontrola-prijatých-faktúr-na-pozadí). Bez nej sa doklady sťahujú, iba keď je aplikácia otvorená.
+
+Otvorená aplikácia ich načíta po spustení, potom každú hodinu a vždy, keď klikneš na **Načítať od poštára**.
+
+- Pôvodné XML sa uloží bez zmeny do databázy firmy aj s prílohami. Poštárovi sa prevzatie potvrdí až po uložení.
+- Ak podľa posledného dokladu archív zapnutý nie je, zoznam na to upozorní. O doklade, ktorý sa už stiahnuť nedal, ostane záznam **Chýba obsah**, aby si si ho vyžiadal od dodávateľa.
+- Keď od toho istého dodávateľa príde ďalší doklad s rovnakým číslom, aplikácia upozorní a ukáže rozdiely.
+- Doklad z Peppolu sa nedá zmazať ani prepísať.
 - Po obnove zo staršej zálohy použi **Načítať aj prevzaté**. Doklady, ktorých obsah už poštár vymazal, sa takto získať nedajú.
 
-Platiteľ DPH musí elektronické faktúry uchovávať v XML 10 rokov od konca roka, ktorého sa týkajú, preto si zálohuj `data/`. Veľké prílohy zväčšujú aj zálohu e-mailom a tá sa pri prekročení limitu schránky neodošle.
+### Nahratie XML
 
-#### Kontrola prijatých faktúr na pozadí
+Faktúru, ktorá prišla inak, napríklad e-mailom, pridáš cez **Nahrať XML**, aj viac súborov naraz. Musí byť vo formáte UBL, ktorý používa Peppol.
+
+- **Doklad pre inú firmu** sa uloží, iba ak to výslovne povolíš.
+- **Rovnaký doklad**, ktorý už máš, aplikácia iba oznámi.
+- **Rovnaké číslo a iné údaje:** aplikácia ukáže rozdiely a spýta sa, či doklad preskočiť, uložiť ako ďalší alebo prepísať. Opravenú faktúru ulož ako ďalší doklad, uchovať treba aj pôvodnú. Prepísanie je pre súbor nahratý omylom.
+- Nahratý doklad sa dá zmazať.
+
+### Kontrola a zaplatenie
+
+- Pri každom doklade aplikácia v zozname a na detaile upozorní, ak na ňom IČO, DIČ, IČ DPH, názov alebo PSČ tvojej firmy chýba alebo nesedí s **Nastaveniami**.
+- Neuhradená faktúra má na detaile QR kód PAY by square na zostatok a tlačidlá na kopírovanie účtu, variabilného symbolu a sumy.
+- Ak dodávateľ nepriložil PDF, aplikácia ho vytvorí z XML. Pri platení sa riaď číslom účtu z detailu, je z XML.
+- Úhrady zapisuješ ručne. Platby z banky sa zatiaľ priraďujú iba k vystaveným faktúram.
+- Doklad, ktorý sa nedá prečítať, a samofaktúra sa iba uložia. Dá sa stiahnuť ich XML.
+
+### Uchovanie
+
+Platiteľ DPH musí elektronické faktúry uchovávať v XML 10 rokov od konca roka, ktorého sa týkajú. Prijaté doklady sú v databáze firmy, teda aj v jej exporte a zálohách, preto si [zálohuj](#zálohovanie-a-obnova) `data/`. Veľké prílohy zväčšujú aj zálohu e-mailom a tá sa pri prekročení limitu schránky neodošle.
+
+### Kontrola prijatých faktúr na pozadí
 
 V **Nastaveniach** v časti **Prijaté faktúry na pozadí** zapneš kontrolu, ktorá beží aj pri zavretej aplikácii. Na začiatku je vypnutá a platí pre všetky firmy pripojené k poštárovi.
 
@@ -277,16 +317,10 @@ V **Nastaveniach** v časti **Prijaté faktúry na pozadí** zapneš kontrolu, k
 
 Pri vypnutom počítači sa nestiahne nič, preto maj v portáli poštára zapnutý aj archív.
 
-Testovacia prevádzka má samostatný účet aj kľúče. Firma má naraz jedno pripojenie, nové nahradí predošlé.
-
-Prístup sa ukladá nešifrovane v `data/peppol/`, mimo databázy firmy, exportu a záloh e-mailom. **Odpojiť v aplikácii** zmaže iba uložený prístup. Kľúč zrušíš v portáli Verteco a výber poštára sa tým nemení.
-
-Spojenie je napísané podľa dokumentácie Verteco a národného rozhrania SAPI-SK 1.0. Odoslanie je vyskúšané v testovacej prevádzke Verteco medzi dvoma firmami v jednom účte. Prevzatie dokladu je vyskúšané na skúšobnom rozhraní Verteco, skutočná faktúra od dodávateľa ešte nie. Ostrá prevádzka, doručenie cez iného poštára a odoslanie faktúry neplatiteľa DPH ešte vyskúšané neboli.
-
 ## Firmy a dáta
 
 Každá firma (fakturačný profil) má vlastnú databázu `data/profiles/<skratka>.sqlite` s údajmi firmy,
-odberateľmi a faktúrami. Stránky firmy sú pod `/p/<skratka>/…`.
+odberateľmi a vystavenými aj prijatými faktúrami. Stránky firmy sú pod `/p/<skratka>/…`.
 
 - **Prenos na iný počítač:** na stránke Firmy **Exportovať** a na druhom počítači **Importovať**
   (alebo skopíruj súbor do `data/profiles/`, keď aplikácia nebeží). Nastavenie odosielania na druhom počítači dokonči podľa zvoleného spôsobu.
@@ -307,7 +341,7 @@ Všetko podstatné je v priečinku `data/` a v súbore `.env`:
 
 | Čo | Obsah |
 |---|---|
-| `data/profiles/` | databázy firiem vrátane archivovaných |
+| `data/profiles/` | databázy firiem vrátane archivovaných, s vystavenými aj prijatými faktúrami |
 | `data/gmail/` | prístupy ku Gmailu |
 | `data/bank/` | prístupy k bankám |
 | `data/peppol/` | prístupy k digitálnemu poštárovi |
