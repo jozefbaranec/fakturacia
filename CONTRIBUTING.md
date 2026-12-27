@@ -49,6 +49,12 @@ Odoslaním príspevku súhlasíš, že bude zverejnený pod licenciou [MIT](LICE
 
 Verzia v `pyproject.toml` je číslo najbližšieho vydania a štítok v gite je `v` + to isté číslo, napríklad `v1.1.0`. Ak sa nezhodujú, aj vydaná kópia sa označí ako **DEV**. Aplikácia ponúka používateľom posledné vydanie z GitHubu, preto štítok nestačí, treba k nemu zverejniť aj vydanie s opisom zmien. Opis uvidia používatelia v aplikácii na stránke **Čo je nové**, preto ho píš pre nich. Zobrazia sa nadpisy, zoznamy, zvýraznený text, kód a odkazy `https`, obrázky a tabuľky nie. Predbežné vydania (pre-release) neponúka a štítok musí mať tvar `v1.2.3`.
 
+Po zverejnení vydania k nemu workflow **Release ZIP** do pár minút priloží `fakturacia.zip`, na ktorý odkazuje README. Skontroluj, že tam je, dovtedy odkaz na stiahnutie nefunguje. Ak chýba, spusti workflow ručne so štítkom vydania. Priložený súbor nemaž ani nenahrádzaj, vynulovalo by to počet stiahnutí. Zistíš ho takto:
+
+```bash
+gh api repos/jozefbaranec/fakturacia/releases --jq '.[] | "\(.tag_name) \([.assets[].download_count] | add // 0)"'
+```
+
 Aktualizáciu na nové vydanie robí `scripts/update.py` z **pôvodnej** verzie. Nová verzia sa musí dať spustiť cez `uv run --locked --no-dev` a musí mať `app.main` a `profiles.list_all()`, ktorými ju skúša.
 
 Pri novej verzii WeasyPrintu skontroluj aj Pango pre Windows: v `app/pango.py` zmeň `VERSION` a `SHA256` podľa stránky vydania WeasyPrintu. Test **Installation on Windows** overí, že sa dá stiahnuť a vytvorí PDF.
