@@ -1,6 +1,6 @@
 # Súbory iných autorov
 
-Licencia [MIT](LICENSE) platí pre kód aplikácie. Neplatí pre pravidlá na kontrolu XML v priečinku `app/rules/`. Verzie sú v [app/rules/VERSIONS.txt](app/rules/VERSIONS.txt).
+[Licencia aplikácie](LICENSE) platí pre jej kód. Neplatí pre pravidlá na kontrolu XML v priečinku `app/rules/`. Verzie sú v [app/rules/VERSIONS.txt](app/rules/VERSIONS.txt).
 
 ## Súčasť repozitára
 

@@ -1,8 +1,8 @@
 [project]
 name = "fakturacia"
-version = "1.10.0"
+version = "2.0.0"
 description = "Lokálna aplikácia na vystavovanie faktúr (PDF + PAY by square + UBL XML)"
-license = "MIT"
+license = "BUSL-1.1"
 license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [

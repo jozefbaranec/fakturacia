@@ -45,7 +45,9 @@ Ikony do karty prehliadača (`favicon.ico` a oranžová `favicon-dev.ico` pre v�
 
 Stránka **Chyby a návrhy** (`app/feedback.py`) predvypĺňa formuláre z `.github/ISSUE_TEMPLATE/` podľa názvu súboru a `id` polí. Pri ich zmene uprav aj `KINDS`. Adresa na podnety e-mailom je `MAINTAINER_EMAIL`. Ak je prázdna, aplikácia e-mail neponúka.
 
-Odoslaním príspevku súhlasíš, že bude zverejnený pod licenciou [MIT](LICENSE).
+## Licencia príspevkov
+
+Aplikácia je pod [Business Source License 1.1](LICENSE) a väčším firmám sa licencuje osobitne. Odoslaním príspevku potvrdzuješ, že je tvoj alebo ho smieš poskytnúť, a dávaš autorovi aplikácie bezplatný, časovo a územne neobmedzený nevýhradný súhlas používať ho, upravovať, šíriť a licencovať aj ďalej, a to pod touto licenciou, pod inou licenciou aj komerčne. Autorom príspevku ostávaš ty.
 
 ## Nové vydanie
 

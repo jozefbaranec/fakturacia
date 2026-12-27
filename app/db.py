@@ -432,6 +432,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "smtp_security": "starttls",  # starttls | ssl | none
     "smtp_from": "",
     "smtp_bcc": "",
+    "license_notice_hidden": "",  # year whose turnover notice the user has hidden
 }
 
 

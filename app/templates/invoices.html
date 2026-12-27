@@ -4,6 +4,22 @@
 {% if not settings_ready %}
 <div class="flash warn">Najprv vyplň údaje svojej firmy a IBAN v <a href="{{ P }}/nastavenia">Nastaveniach</a>.</div>
 {% endif %}
+{% if license_notice %}
+<div class="flash warn update" id="license-notice">
+  <span>{% if license_notice.repeated %}Faktúry za rok {{ license_notice.year - 1 }} aj {{ license_notice.year }} presiahli {{ license_notice.limit|money("EUR") }} bez DPH.
+    Ak hranicu v oboch rokoch prekročil aj obrat firmy, na používanie aplikácie už potrebuje licenciu od autora.
+    {% else %}Faktúry za rok {{ license_notice.year }} presiahli {{ license_notice.limit|money("EUR") }} bez DPH.
+    Ak hranicu prekročil aj obrat firmy, po {{ license_notice.deadline|d }} potrebuje na používanie aplikácie licenciu od autora.
+    Ak ju prekročil už aj rok predtým, potrebuje ju hneď.
+    {% endif %}
+    <a href="{{ license_notice.terms_url }}" target="_blank" rel="noopener noreferrer">Podmienky</a>
+    · <a href="{{ license_notice.mailto }}">Napísať autorovi</a></span>
+  <form method="post" action="{{ P }}/licencia/skryt" class="inline">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="year" value="{{ license_notice.year }}">
+    <button class="btn small">Skryť</button></form>
+</div>
+{% endif %}
 
 <dl class="stats" id="invoice-stats">
   <div class="stat">

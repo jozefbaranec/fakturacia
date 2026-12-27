@@ -18,8 +18,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette._utils import get_route_path
 from starlette.websockets import WebSocket
 
-from . import (backups, bank_payments, banks, db, feedback, gmail, invoices, logo, mailer, pdf, peppol,
-               peppol_invoices, profiles, registry, statement, ubl, updates, validate, vat, version, vies)
+from . import (backups, bank_payments, banks, db, feedback, gmail, invoices, licensing, logo, mailer, pdf,
+               peppol, peppol_invoices, profiles, registry, statement, ubl, updates, validate, vat, version, vies)
 from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
 from .invoices import PARTNER_FIELDS
 from .autoexit import SOCKET_PATH
@@ -221,6 +221,8 @@ def invoice_list(request: Request, status: str = "", q: str = "", year: str | No
     unpaid_totals = {}
     for inv in unpaid:
         unpaid_totals[inv.currency] = unpaid_totals.get(inv.currency, dec(0)) + inv.balance
+    settings = db.get_settings()
+    last_year = date.today().year - 1
     turnover_totals = {}
     for inv in found:
         turnover_totals[inv.currency] = turnover_totals.get(inv.currency, dec(0)) + inv.totals.gross
@@ -231,9 +233,19 @@ def invoice_list(request: Request, status: str = "", q: str = "", year: str | No
         turnover_totals=sorted(turnover_totals.items()) or [("EUR", dec(0))],
         unpaid_count=len(unpaid),
         overdue_count=sum(1 for v in unpaid if v.is_overdue),
-        settings_ready=_settings_ready(db.get_settings()),
+        settings_ready=_settings_ready(settings),
         today=date.today().isoformat(),
+        license_notice=None if settings["license_notice_hidden"] == str(last_year)
+        else licensing.notice(by_year, last_year),
     )
+
+
+@app.post("/licencia/skryt")
+async def license_notice_hide(request: Request):
+    year = str((await request.form()).get("year") or "")
+    if year.isdecimal():
+        db.save_settings({"license_notice_hidden": year})
+    return redirect("/faktury")
 
 
 def _invoice_form_ctx(header: dict, items: list[dict], *, raw: bool = False, partner_id: int | None = None,
