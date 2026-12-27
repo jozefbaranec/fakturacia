@@ -96,7 +96,7 @@ jobs:
           if (-not (Select-String -Path data/kontrola.log -Pattern ': 0\.' -Quiet)) { throw 'The check did not run' }
           uv run --locked python -c "from app import schedule as s; s.disable(); assert s.owner() is None"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          schtasks /Query /TN Fakturacia-kontrola 2>$null
+          cmd /c "schtasks /Query /TN Fakturacia-kontrola >nul 2>&1"  # PowerShell would stop at the expected error
           if ($LASTEXITCODE -eq 0) { throw 'The task is still there' }
           uv run --locked python -m pytest -q tests/test_schedule.py
 
