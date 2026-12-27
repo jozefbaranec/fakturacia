@@ -24,11 +24,14 @@ INVOICE = ("urn:oasis:names:specification:ubl:schema:xsd:Invoice-2::Invoice##"
            "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0::2.1")
 BILLING = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0"
 
+WIPED = "SAPI-RES-002"  # the content of a document is no longer with the postman
+
 ERRORS = {
     "SAPI-AUTH-001": "Poštár neprijal prístupové údaje. Skontroluj, či Client ID aj Client secret patria k tomu "
                      "istému API kľúču a k zvolenej prevádzke.",
     "SAPI-AUTH-002": "Prihlásenie k poštárovi vypršalo. Skús to znova.",
     "SAPI-PROC-003": "Pod týmto číslom už poštár eviduje inú faktúru. Pozri si ju v jeho portáli.",
+    WIPED: "Obsah staršieho dokladu už poštár vymazal, preto sa nedá stiahnuť.",
     "SAPI-AUTH-003": "API kľúč nemá prístup k tejto firme alebo operácii, prípadne odosielanie ešte nie je odomknuté.",
 }
 
@@ -69,6 +72,12 @@ class Received:
     number: str = ""  # an extension, the standard does not have it
 
 
+@dataclass(frozen=True)
+class Downloaded:
+    xml: bytes
+    available_until: str = ""  # an extension: when the postman wipes the content, empty when unknown or never
+
+
 class Sapi:
     id: str
     label: str
@@ -96,12 +105,13 @@ class Sapi:
                     answer.get("undeliverable") is True, answer.get("retrying") is True,
                     texts(answer.get("warnings")))
 
-    def received(self, access: Access) -> list[Received]:
-        """Documents not acknowledged yet, the oldest first. All pages are read before anything can be
+    def received(self, access: Access, *, everything: bool = False) -> list[Received]:
+        """Documents not acknowledged yet, or all of them, the oldest first. All pages are read before anything can be
         acknowledged, because that would shift the following ones."""
         found, page = {}, None
         for _ in range(MAX_PAGES):
-            params = {"status": "received", "limit": PAGE_SIZE} | ({"pageToken": page} if page else {})
+            params = ({"limit": PAGE_SIZE} | ({} if everything else {"status": "received"})
+                      | ({"pageToken": page} if page else {}))
             answer = self._call("GET", "/sapi/document/receive", access, params=params)
             try:
                 for d in answer["documents"]:
@@ -114,13 +124,18 @@ class Sapi:
                 return list(found.values())
         raise PeppolError("Poštár vrátil priveľa strán prijatých dokladov.")
 
-    def download(self, access: Access, document_id: str) -> bytes:
-        """XML of a received document."""
+    def download(self, access: Access, document_id: str) -> Downloaded:
         answer = self._call("GET", f"/sapi/document/receive/{quote(document_id, safe='')}", access)
         payload = answer.get("payload")
         if not isinstance(payload, str) or not payload:
             raise _unexpected()
-        return payload.encode()
+        try:
+            return Downloaded(payload.encode(), self._available_until(answer))
+        except UnicodeEncodeError:
+            raise _unexpected() from None
+
+    def _available_until(self, answer: dict) -> str:
+        return ""
 
     def acknowledge(self, access: Access, document_id: str) -> None:
         """Only after the document was stored: then it is not offered again."""

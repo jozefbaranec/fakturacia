@@ -68,6 +68,14 @@ class Verteco(Postman):
                         str(report.get("state") or "") if isinstance(report, dict) else "",
                         str(found.get("sentAt") or ""), str(found.get("deliveredAt") or ""))
 
+    def _available_until(self, answer: dict) -> str:
+        """Unless the company has the archive turned on, the content is wiped, by default after 14 days."""
+        metadata = answer.get("metadata")
+        retention = metadata.get("retention") if isinstance(metadata, dict) else None
+        if not isinstance(retention, dict) or retention.get("mode") != "secure":
+            return ""
+        return str(retention.get("contentAvailableUntil") or "")
+
 
 def _digits(text) -> str:
     return "".join(ch for ch in str(text or "") if ch.isdigit())

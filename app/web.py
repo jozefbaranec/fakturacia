@@ -42,6 +42,15 @@ def _faktur(n) -> str:
 templates.filters["faktur"] = _faktur
 
 
+def _doklad(n) -> str:
+    """Slovak plural: 1 doklad, 2–4 doklady, 0/5+ dokladov."""
+    n = int(n or 0)
+    return "doklad" if n == 1 else "doklady" if 2 <= n <= 4 else "dokladov"
+
+
+templates.filters["doklad"] = _doklad
+
+
 def _static(name: str) -> str:
     """URL of a static file with its mtime appended, so browsers drop stale copies after updates."""
     path = BASE / "static" / name

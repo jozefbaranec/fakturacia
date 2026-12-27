@@ -19,7 +19,8 @@ from starlette._utils import get_route_path
 from starlette.websockets import WebSocket
 
 from . import (backups, bank_payments, banks, db, feedback, gmail, invoices, licensing, logo, mailer, pdf,
-               peppol, peppol_invoices, profiles, registry, statement, ubl, updates, validate, vat, version, vies)
+               peppol, peppol_invoices, profiles, received, registry, statement, ubl, ubl_diff, updates, validate, vat,
+               version, vies)
 from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
 from .invoices import PARTNER_FIELDS
 from .autoexit import SOCKET_PATH
@@ -92,6 +93,7 @@ async def lifespan(app: FastAPI):
     worker.start()
     # Not joined: waiting for GitHub must not delay the exit.
     Thread(target=updates.run_daily, args=(stop,), name="fakturacia-updates", daemon=True).start()
+    Thread(target=received.run, args=(stop,), name="fakturacia-received", daemon=True).start()
     try:
         yield
     finally:
@@ -162,6 +164,7 @@ def render(request: Request, name: str, **ctx) -> HTMLResponse:
     ctx["update_result"] = updates.last_result()
     if db.current_path():
         ctx.setdefault("company", db.get_settings().get("company_name") or db.current_path().stem)
+        ctx["unseen_received"] = received.unseen()
     cookie = csrf_cookie(request)
     ctx["csrf_token"] = cookie or secrets.token_urlsafe(32)
     response = ui.TemplateResponse(request, name, ctx, headers={"Cache-Control": "no-store"})
@@ -622,6 +625,215 @@ def _peppol_action(invoice_id: int, action, msg: str = "") -> RedirectResponse:
     except PeppolError as e:
         return redirect(f"/faktury/{invoice_id}", err=str(e))
     return redirect(f"/faktury/{invoice_id}", msg=msg or _peppol_sent(document))
+
+
+# ---------------- received documents ----------------
+
+@app.get("/prijate", response_class=HTMLResponse)
+def received_list(request: Request, status: str = "", q: str = "", year: str = ""):
+    documents = received.list_all()
+    years = {d.issue_date[:4] for d in documents if d.issue_date}
+    year = year if year in years else ""  # all years, so that nothing new stays hidden
+    found = received.filter_list([d for d in documents if not year or d.issue_date.startswith(year)], "", q)
+    unpaid = [d for d in received.filter_list(found, "unpaid") if not d.test]
+    totals = {}
+    for d in unpaid:
+        totals[d.currency] = totals.get(d.currency, dec(0)) + d.balance
+    slug, settings = db.current_path().stem, db.get_settings()
+    connection = peppol.connection(slug)
+    return render(request, "received.html", documents=(shown := received.filter_list(found, status)),
+                  buyers={d.id: d.check(settings) for d in shown}, repeated=received.repeated(documents), status=status, q=q, year=year,
+                  years=sorted(years, reverse=True), has_documents=bool(documents), unpaid_count=len(unpaid),
+                  unpaid_totals=sorted(totals.items()) or [("EUR", dec(0))],
+                  overdue_count=sum(d.is_overdue for d in unpaid), connection=connection,
+                  wiped_after=received.wiped_after(connection.connector) if connection else None,
+                  last=received.last(slug), today=date.today().isoformat())
+
+
+@app.post("/prijate/nacitat")
+async def received_download(request: Request):
+    everything = (await request.form()).get("everything") == "1"
+    try:
+        done = await run_in_threadpool(received.download, db.current_path().stem, everything=everything)
+    except PeppolError as e:
+        return redirect("/prijate", err=str(e))
+    msg = f"Nové doklady: {done.added}" if done.added else "Žiadne nové doklady"
+    errors = [f"Doklady, ktorých obsah už poštár vymazal: {done.wiped}. V zozname sú označené, vyžiadaj si ich od dodávateľa."
+              ] if done.wiped else []
+    if done.failed:
+        errors.append(f"Doklady, ktoré sa nepodarilo prevziať: {done.failed}. {done.error}")
+    if errors:
+        return redirect("/prijate", msg=msg if done.added else "", err=" ".join(errors))
+    return redirect("/prijate", msg=msg)
+
+
+@app.post("/prijate/nahrat")
+async def received_upload(request: Request):
+    form = await request.form()
+    foreign = form.get("foreign") == "1"
+    files = [f for f in form.getlist("files") if not isinstance(f, str) and f.filename]
+    if not files:
+        return redirect("/prijate", err="Vyber súbory XML s faktúrami.")
+    slug = db.current_path().stem
+    added, known, waiting, errors, refused = [], [], [], [], False
+    for file in files:
+        data = await file.read(received.MAX_BYTES + 1)
+        try:
+            found = await run_in_threadpool(received.upload, data, foreign=foreign)
+        except ValueError as e:
+            errors.append(f"{file.filename}: {e}")
+            refused = refused or isinstance(e, received.ForeignDocument)
+        else:
+            if found.state == "differs":
+                waiting.append((found.id, data))
+            else:
+                (added if found.state == "added" else known).append(found)
+    if len(files) == 1 and (added or known):
+        return redirect(f"/prijate/{found.id}", msg="Doklad bol nahratý" if added else
+                        f"Doklad {found.number} už v systéme je a je rovnaký, nič sa nezmenilo")
+    settings = db.get_settings()
+    differing = [u.number for u in added if received.load(u.id).check(settings).problems]
+    msg = " · ".join(filter(None, (
+        f"Nahraté doklady: {len(added)}" if added else "",
+        f"Rovnaké už v systéme sú, nič sa nezmenilo: {_shortened([u.number for u in known], ', ')}" if known else "")))
+    err = _shortened(errors, " ")
+    if differing:
+        err += f" Nahraté, ale údaje tvojej firmy na nich nesedia, pozri detail: {_shortened(differing, ', ')}."
+    if refused:
+        err += " Ak ich chceš uložiť aj tak, nahraj ich znova a zaškrtni Uložiť aj doklady pre inú firmu."
+    if waiting:
+        url = f"/prijate/nahrat/{received.wait(slug, waiting)}"
+    else:
+        url = "/prijate" + ("?nahrat=1" if refused else "")
+    return redirect(url, msg=msg, err=err.strip())
+
+
+@app.get("/prijate/nahrat/{token}", response_class=HTMLResponse)
+def received_conflicts(request: Request, token: str):
+    try:
+        conflicts = received.preview(db.current_path().stem, token)
+    except ValueError as e:
+        return redirect("/prijate", err=str(e))
+    return render(request, "received_conflicts.html", conflicts=conflicts, token=token)
+
+
+@app.post("/prijate/nahrat/{token}")
+async def received_conflicts_save(request: Request, token: str):
+    form = await request.form()
+    slug = db.current_path().stem
+    try:
+        choices = [str(form.get(f"choice_{n}") or "") for n in range(len(received.preview(slug, token)))]
+        done = await run_in_threadpool(received.resolve, slug, token, choices)
+    except ValueError as e:
+        return redirect("/prijate", err=str(e))
+    labels = {"replace": "Prepísané", "add": "Uložené ako ďalšie", "skip": "Preskočené"}
+    return redirect("/prijate", msg=" · ".join(f"{labels[k]}: {n}" for k, n in done.items() if n))
+
+
+def _shortened(texts: list[str], separator: str) -> str:
+    """The message goes through the address of the page, so it must not grow with the number of files."""
+    return separator.join(texts[:5]) + (f"{separator}A ďalšie: {len(texts) - 5}" if len(texts) > 5 else "")
+
+
+def _received(document_id: int) -> received.ReceivedDocument:
+    found = received.load(document_id)
+    if not found:
+        raise HTTPException(404, "Doklad neexistuje")
+    return found
+
+
+@app.get("/prijate/{document_id}", response_class=HTMLResponse)
+def received_detail(request: Request, document_id: int):
+    found = _received(document_id)
+    received.mark_seen(document_id)
+    buyer = found.check(db.get_settings())
+    return render(request, "received_detail.html", doc=found, x=found.content, today=date.today().isoformat(),
+                  buyer=buyer, qr=None if found.test or buyer.foreign else pdf.received_qr_svg(found),
+                  same=[(other, ubl_diff.changes(other.content, found.content)) for i in found.same
+                        if found.content and (other := received.load(i)) and other.content])
+
+
+@app.post("/prijate/{document_id}/zmazat")
+def received_delete(document_id: int):
+    _received(document_id)
+    try:
+        received.delete(document_id)
+    except ValueError as e:
+        return redirect(f"/prijate/{document_id}", err=str(e))
+    return redirect("/prijate", msg="Doklad bol zmazaný")
+
+
+def _file_response(data: bytes, mime: str, filename: str, *, inline: bool = False) -> Response:
+    """A file made by a stranger: the browser must not guess its type or run anything in it."""
+    return Response(data, media_type=mime, headers={
+        "Content-Disposition": pdf.content_disposition("inline" if inline else "attachment", filename),
+        "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
+
+
+@app.get("/prijate/{document_id}/xml")
+def received_xml(document_id: int):
+    found = _received(document_id)
+    if found.missing:
+        raise HTTPException(404, "Obsah dokladu nie je uložený")
+    return _file_response(found.xml, "application/xml", pdf.received_filename(found, "xml"))
+
+
+@app.get("/prijate/{document_id}/pdf")
+def received_pdf(document_id: int, download: int = 0, zdroj: str = ""):
+    """PDF from the supplier when there is one, otherwise (or with zdroj=xml) made from the XML."""
+    found = _received(document_id)
+    if not found.content:
+        raise HTTPException(404, "Doklad sa nedá zobraziť ako PDF")
+    supplied = found.content.supplier_pdf if zdroj != "xml" else None
+    return _file_response(supplied.data if supplied else pdf.build_received(found.content), "application/pdf",
+                          pdf.received_filename(found, "pdf"), inline=not download)
+
+
+@app.get("/prijate/{document_id}/prilohy/{position}")
+def received_file(document_id: int, position: int):
+    found = _received(document_id)
+    files = found.content.files if found.content else []
+    if not 0 <= position < len(files) or files[position].url:
+        raise HTTPException(404, "Príloha neexistuje")
+    return _file_response(files[position].data, files[position].mime, files[position].name)
+
+
+@app.post("/prijate/{document_id}/uhrada")
+async def received_paid(request: Request, document_id: int):
+    form = await request.form()
+    back = f"/prijate/{document_id}"
+    if form.get("back") == "list":
+        back = "/prijate?" + urlencode({key: form[key] for key in ("status", "year", "q") if key in form})
+    try:
+        added = received.settle(document_id, str(form.get("paid_date") or "").strip())
+    except ValueError as e:
+        return redirect(f"/prijate/{document_id}", err=str(e))
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    return redirect(back, msg="Úhrada zaznamenaná" if added else "Doklad je vyrovnaný")
+
+
+@app.post("/prijate/{document_id}/uhrady")
+@app.post("/prijate/{document_id}/uhrady/{payment_id}")
+async def received_payment_save(request: Request, document_id: int, payment_id: int | None = None):
+    form = await request.form()
+    try:
+        received.save_payment(document_id, str(form.get("amount") or "").strip(),
+                              str(form.get("payment_date") or "").strip(), payment_id)
+    except ValueError as e:
+        return redirect(f"/prijate/{document_id}", err=str(e))
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    return redirect(f"/prijate/{document_id}", msg="Úhrada bola uložená")
+
+
+@app.post("/prijate/{document_id}/uhrady/{payment_id}/zmazat")
+def received_payment_delete(document_id: int, payment_id: int):
+    try:
+        received.delete_payment(document_id, payment_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    return redirect(f"/prijate/{document_id}", msg="Úhrada bola odstránená")
 
 
 # ---------------- bank payments ----------------

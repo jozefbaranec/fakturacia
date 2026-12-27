@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Zmenené doklady{% endblock %}
+{% block content %}
+<p><a href="{{ P }}/prijate">← Prijaté faktúry</a></p>
+<h1>Doklady, ktoré už máš s inými údajmi</h1>
+<p class="muted">Zatiaľ sa pri nich nič nezmenilo. Vyber, čo s každým nahratým súborom.</p>
+<form method="post" action="{{ P }}/prijate/nahrat/{{ token }}"
+      onsubmit="return !this.querySelector('[value=replace]:checked') || confirm('Naozaj prepísať? Pôvodné XML sa natrvalo stratí.')">
+  {% include "_csrf.html" %}
+  <div class="flash warn">Ak dodávateľ poslal opravenú faktúru, vyber <b>Uložiť ako ďalší doklad</b>. Zákon vyžaduje uchovať pôvodnú aj opravnú. Prepísať je iba pre súbor nahratý omylom, jeho XML sa natrvalo stratí.</div>
+  {% for conflict in conflicts %}
+  <section class="card">
+    {% if not conflict %}<p>Uložený doklad sa medzitým zmenil alebo bol zmazaný. Súbor sa preskočí, prípadne ho nahraj znova.</p>
+    {% else %}
+    {% set d = conflict.existing %}
+    <h2 class="conflict-title"><a href="{{ P }}/prijate/{{ d.id }}" target="_blank">{{ d.number }}</a> · {{ d.supplier_name }}
+      <span class="badge muted">{{ 'Zo súboru' if d.uploaded else 'Peppol' }}</span></h2>
+    {% with changes = conflict.changes, old_title = 'Uložené', new_title = 'V súbore' %}{% include "_received_changes.html" %}{% endwith %}
+    <div class="conflict-choice" role="radiogroup" aria-label="Čo s dokladom {{ d.number }}">
+      <label class="check"><input type="radio" name="choice_{{ loop.index0 }}" value="skip" checked> Preskočiť</label>
+      <label class="check"><input type="radio" name="choice_{{ loop.index0 }}" value="add"> Uložiť ako ďalší doklad</label>
+      {% if d.uploaded %}<label class="check"><input type="radio" name="choice_{{ loop.index0 }}" value="replace"> Prepísať</label>{% endif %}
+    </div>
+    {% if not d.uploaded %}<p class="muted">Doklad prišiel cez Peppol, preto sa jeho originál prepísať nedá.</p>
+    {% elif d.payments %}<p class="muted">Pri prepísaní zapísané úhrady ostanú.</p>{% endif %}
+    {% endif %}
+  </section>
+  {% endfor %}
+  <div class="actions-bar">
+    <button class="btn primary">Potvrdiť</button>
+    <a class="btn" href="{{ P }}/prijate">Preskočiť všetky</a>
+  </div>
+</form>
+{% endblock %}

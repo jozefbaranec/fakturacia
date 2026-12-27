@@ -1,0 +1,7 @@
+{# Table of `changes` (ubl_diff.Change) between two versions of a document. #}
+<table class="changes">
+  <thead><tr><th>Údaj</th><th>{{ old_title }}</th><th>{{ new_title }}</th></tr></thead>
+  <tbody>
+  {% for c in changes %}<tr><th scope="row">{{ c.label }}</th><td>{{ c.old or '—' }}</td><td><b>{{ c.new or '—' }}</b></td></tr>{% endfor %}
+  </tbody>
+</table>
