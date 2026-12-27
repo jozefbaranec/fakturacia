@@ -1,5 +1,6 @@
 """scripts/update.py on a small project with real git and uv; runs on Windows too."""
 
+import importlib.util
 import json
 import os
 import shutil
@@ -10,6 +11,8 @@ import time
 from pathlib import Path
 
 import pytest
+
+from app import locks
 
 SCRIPT = Path(__file__).parent.parent / "scripts" / "update.py"
 SOURCE = "https://github.com/jozefbaranec/fakturacia.git"
@@ -156,6 +159,23 @@ def test_running_app_is_refused(copy):
         assert f"127.0.0.1:{port}" in run(copy)["error"]
     assert_untouched(copy)
     assert not (copy / "zalohy").exists()
+
+
+def test_background_check_and_update_exclude_each_other(copy, monkeypatch):
+    spec = importlib.util.spec_from_file_location("update_script", SCRIPT)
+    update = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(update)
+    monkeypatch.setattr(update, "DATA", copy / "data")
+    path = copy / "data" / locks.CHECK
+    with locks.held(path), pytest.raises(update.UpdateError, match="kontrola prijatých"):
+        with update.no_background_check(0):
+            pass
+    with update.no_background_check(0), locks.held(path) as free:
+        assert not free
+    # the locked file must not get in the way of the backup and its return, on Windows it can be neither read nor deleted
+    result = run(copy, "v1.4.0")
+    assert "sú späť" in result["error"]
+    assert not list((copy / "zalohy").rglob("*.lock"))
 
 
 def test_modified_files_are_refused(copy):

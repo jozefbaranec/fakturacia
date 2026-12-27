@@ -133,7 +133,7 @@ Na Windows dvakrát klikni na `uninstall.cmd` alebo spusti:
 .\uninstall.cmd
 ```
 
-Odstráni sa iba ikona, aj z plochy. Z Docku ju potiahni von ručne. **Faktúry a nastavenia ostanú v priečinku aplikácie**, preto ho zmaž, až keď ich máš zálohované. Programy `uv` a Pango ostanú tiež, lebo ich môžu používať iné aplikácie. Pango stiahnuté na Windows je v priečinku aplikácie a zmaže sa s ním.
+Odstráni sa ikona, aj z plochy, a vypne sa [kontrola prijatých faktúr na pozadí](#kontrola-prijatých-faktúr-na-pozadí). Z Docku ikonu potiahni von ručne. **Faktúry a nastavenia ostanú v priečinku aplikácie**, preto ho zmaž, až keď ich máš zálohované. Programy `uv` a Pango ostanú tiež, lebo ich môžu používať iné aplikácie. Pango stiahnuté na Windows je v priečinku aplikácie a zmaže sa s ním.
 
 ## Ako aplikácia beží
 
@@ -253,7 +253,7 @@ Aplikácia overí prístup a ukáže, či je firma aktívna, čaká na výber al
 **Prijaté faktúry** sú v časti **Prijaté**. Aplikácia ich od poštára načíta po otvorení, potom každú hodinu a vždy, keď klikneš na **Načítať od poštára**.
 
 - Pôvodné XML sa uloží bez zmeny do databázy firmy aj s prílohami, takže je v exporte aj v zálohách. Poštárovi sa prevzatie potvrdí až po uložení. Doklad z Peppolu sa nedá zmazať.
-- **V portáli poštára zapni archív prijatých dokladov.** Verteco bez neho obsah natrvalo vymaže, predvolene po 14 dňoch, a aplikácia sťahuje, iba keď je otvorená. Ak podľa posledného dokladu archív zapnutý nie je, zoznam na to upozorní. O doklade, ktorý sa už stiahnuť nedal, ostane záznam **Chýba obsah**, aby si si ho vyžiadal od dodávateľa.
+- **V portáli poštára zapni archív prijatých dokladov.** Verteco bez neho obsah natrvalo vymaže, predvolene po 14 dňoch, a aplikácia sťahuje, iba keď je otvorená alebo keď beží [kontrola na pozadí](#kontrola-prijatých-faktúr-na-pozadí). Ak podľa posledného dokladu archív zapnutý nie je, zoznam na to upozorní. O doklade, ktorý sa už stiahnuť nedal, ostane záznam **Chýba obsah**, aby si si ho vyžiadal od dodávateľa.
 - Neuhradená faktúra má na detaile QR kód PAY by square na zostatok a tlačidlá na kopírovanie účtu, variabilného symbolu a sumy.
 - Ak dodávateľ nepriložil PDF, aplikácia ho vytvorí z XML. Pri platení sa riaď číslom účtu z detailu, je z XML.
 - Faktúru, ktorá prišla inak, pridáš cez **Nahrať XML**, aj viac súborov naraz. Musí byť vo formáte UBL, ktorý používa Peppol. Doklad pre inú firmu sa uloží, iba ak to výslovne povolíš. Ak už rovnaký doklad máš, aplikácia ti to iba oznámi. Ak máš doklad s rovnakým číslom a inými údajmi, ukáže rozdiely a spýta sa, či ho preskočiť, uložiť ako ďalší alebo prepísať. Opravenú faktúru ulož ako ďalší doklad, uchovať treba aj pôvodnú. Prepísanie je pre súbor nahratý omylom. Doklad z Peppolu sa prepísať nedá. Nahratý doklad sa dá zmazať.
@@ -264,6 +264,18 @@ Aplikácia overí prístup a ukáže, či je firma aktívna, čaká na výber al
 - Po obnove zo staršej zálohy použi **Načítať aj prevzaté**. Doklady, ktorých obsah už poštár vymazal, sa takto získať nedajú.
 
 Platiteľ DPH musí elektronické faktúry uchovávať v XML 10 rokov od konca roka, ktorého sa týkajú, preto si zálohuj `data/`. Veľké prílohy zväčšujú aj zálohu e-mailom a tá sa pri prekročení limitu schránky neodošle.
+
+#### Kontrola prijatých faktúr na pozadí
+
+V **Nastaveniach** v časti **Prijaté faktúry na pozadí** zapneš kontrolu, ktorá beží aj pri zavretej aplikácii. Na začiatku je vypnutá a platí pre všetky firmy pripojené k poštárovi.
+
+- Každé 4 hodiny sa na chvíľu spustí bez okna, stiahne nové doklady a skončí. Kontrolu zmeškanú pre uspatý alebo vypnutý počítač doplní po jeho zapnutí. Pri otvorenej aplikácii nerobí nič, tá kontroluje sama.
+- Nové doklady ohlási oznámením bez mien a súm. Oznámi aj to, keď sa načítanie nedarí viac ako deň.
+- Spúšťa ju plánovač systému: `launchd` na macOS, Plánovač úloh na Windows a používateľský `systemd` na Linuxe. Správcovské heslo netreba. macOS môže po zapnutí ohlásiť novú položku na pozadí s názvom Python.
+- V počítači je iba jedna a patrí jednej kópii aplikácie. Nová inštalácia si zapnutú kontrolu prevezme, odinštalovanie ju vypne. Pred presunutím alebo zmazaním priečinka ju vypni, alebo potom spusti inštaláciu znova.
+- Výpis je v `data/kontrola.log`.
+
+Pri vypnutom počítači sa nestiahne nič, preto maj v portáli poštára zapnutý aj archív.
 
 Testovacia prevádzka má samostatný účet aj kľúče. Firma má naraz jedno pripojenie, nové nahradí predošlé.
 
@@ -418,7 +430,7 @@ Aplikácia **nemá prihlasovanie**. Kto sa dostane na jej adresu, vidí a môže
 
 Aplikácia prijíma adresy `localhost`, `127.0.0.1` a `[::1]`. Príkaz `python -m app --host …` pridá aj zadanú adresu. Pri spustení cez uvicorn alebo pri počúvaní na všetkých rozhraniach pridaj ďalšie adresy do `FAKTURACIA_ALLOWED_HOSTS`. Formuláre sú chránené tokenom a kontrolou pôvodu požiadavky, ani to však nenahrádza prihlasovanie.
 
-**Kam aplikácia posiela údaje:** pri vyhľadávaní firmy do Registra právnických osôb, VIES alebo Autoformu odošle hľadaný text. Faktúry a zálohy odchádzajú iba cez e-mailovú službu, ktorú nastavíš. Ak pripojíš banku, aplikácia sa jej pri načítaní pýta na účty a pohyby, údaje o faktúrach jej neposiela. Ak pripojíš digitálneho poštára, pri pripojení a overení stavu mu pošle prístupové údaje a DIČ firmy. Faktúru a DIČ odberateľa dostane iba vtedy, keď pri nej zvolíš odoslanie cez Peppol. Na nové prijaté doklady sa ho pýta po otvorení aplikácie a každú hodinu, a prevzaté mu potvrdí. Pri dennej kontrole nových vydaní si aplikácia z GitHubu zistí číslo posledného vydania a stiahne poznámky k vydaniam. Neposiela pritom žiadne údaje o tebe, firme ani faktúrach, GitHub však ako každý server vidí tvoju IP adresu. Kontrolu môžeš vypnúť v **Nastaveniach**. Kontrola XML prebieha v počítači.
+**Kam aplikácia posiela údaje:** pri vyhľadávaní firmy do Registra právnických osôb, VIES alebo Autoformu odošle hľadaný text. Faktúry a zálohy odchádzajú iba cez e-mailovú službu, ktorú nastavíš. Ak pripojíš banku, aplikácia sa jej pri načítaní pýta na účty a pohyby, údaje o faktúrach jej neposiela. Ak pripojíš digitálneho poštára, pri pripojení a overení stavu mu pošle prístupové údaje a DIČ firmy. Faktúru a DIČ odberateľa dostane iba vtedy, keď pri nej zvolíš odoslanie cez Peppol. Na nové prijaté doklady sa ho pýta po otvorení aplikácie a každú hodinu, pri zapnutej kontrole na pozadí aj po zavretí každé 4 hodiny, a prevzaté mu potvrdí. Pri dennej kontrole nových vydaní si aplikácia z GitHubu zistí číslo posledného vydania a stiahne poznámky k vydaniam. Neposiela pritom žiadne údaje o tebe, firme ani faktúrach, GitHub však ako každý server vidí tvoju IP adresu. Kontrolu môžeš vypnúť v **Nastaveniach**. Kontrola XML prebieha v počítači.
 
 Zraniteľnosť nahlás podľa [SECURITY.md](SECURITY.md).
 

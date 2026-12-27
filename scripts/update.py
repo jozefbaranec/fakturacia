@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 import tomllib
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -108,9 +109,41 @@ def _wait_until_stopped(seconds: float) -> str | None:
     return address
 
 
+@contextmanager
+def no_background_check(seconds: float = 90):
+    """The check started by the system (app/check.py) must not use the libraries and data that are being changed.
+    The same lock as in app/locks.py, which this script cannot import while the files change."""
+    if not DATA.is_dir():
+        yield
+        return
+    deadline = time.monotonic() + seconds
+    with (DATA / "kontrola.lock").open("a+b") as file:
+        while not _lock(file):
+            if time.monotonic() >= deadline:
+                raise UpdateError("Práve prebieha kontrola prijatých faktúr. Skús to o chvíľu.")
+            time.sleep(0.5)
+        yield  # released with the file
+
+
+def _lock(file) -> bool:
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            file.seek(0)
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
 def _private_copy(source: Path, target: Path) -> None:
     if source.is_dir():
-        shutil.copytree(source, target, ignore=shutil.ignore_patterns("*.log", "server-*.txt"))
+        shutil.copytree(source, target, ignore=shutil.ignore_patterns("*.log", "*.lock", "server-*.txt"))
     elif source.exists():
         shutil.copy2(source, target)
 
@@ -144,7 +177,7 @@ def restore_data(backup: Path) -> None:
         saved.mkdir()
     DATA.mkdir(parents=True, exist_ok=True)
     for entry in DATA.iterdir():
-        if entry.suffix != ".log":
+        if entry.suffix not in (".log", ".lock"):
             _remove(entry)
     for entry in saved.iterdir():
         _private_copy(entry, DATA / entry.name)
@@ -277,7 +310,8 @@ def main(argv: list[str] | None = None) -> int:
         time.sleep(2)  # its launchers from .venv end right after it
 
     try:
-        result = update(args.tag)
+        with no_background_check():
+            result = update(args.tag)
     except UpdateError as exc:
         result = {"ok": False, "tag": args.tag, "error": str(exc)}
     except (Exception, KeyboardInterrupt) as exc:
