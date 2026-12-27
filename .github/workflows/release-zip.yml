@@ -1,0 +1,38 @@
+name: Release ZIP
+
+# GitHub counts downloads of attached files only, not of the generated "Source code (zip)".
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release without the ZIP, for example v1.8.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  attach:
+    name: Attach fakturacia.zip
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write  # uploads the file to the release
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag || github.event.release.tag_name }}
+          persist-credentials: false
+
+      - name: Create the ZIP
+        run: git archive --format=zip --prefix="fakturacia-${TAG#v}/" --output=fakturacia.zip HEAD
+
+      # README links to this name. Without --clobber: replacing the file would reset its download count.
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" fakturacia.zip --repo "$GITHUB_REPOSITORY"

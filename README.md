@@ -81,7 +81,7 @@ Python inštalovať nemusíš. Ak v počítači nie je verzia 3.13, inštalácia
 
 Inštalácia na Windows sa overuje automatickým testom na Windows Server 2025. Na Windows 10 zatiaľ vyskúšaná nebola.
 
-1. Otvor [posledné vydanie](https://github.com/jozefbaranec/fakturacia/releases/latest) a dole v časti **Assets** stiahni **Source code (zip)**.
+1. Stiahni [fakturacia.zip](https://github.com/jozefbaranec/fakturacia/releases/latest/download/fakturacia.zip), je to vždy posledné vydanie.
 2. Súbor rozbaľ a priečinok presuň tam, kde má aplikácia zostať. Budú v ňom aj tvoje faktúry, preto ho nenechávaj medzi stiahnutými súbormi.
 3. Spusti inštaláciu:
    - **Windows:** v rozbalenom priečinku dvakrát klikni na `install.cmd`. Ak Windows zobrazí upozornenie na neznámu aplikáciu, zvoľ **Ďalšie informácie → Napriek tomu spustiť**.
@@ -322,7 +322,7 @@ Aplikácia raz za deň zistí na GitHube, či vyšlo nové vydanie, a zobrazí o
 ### Kópia stiahnutá ako ZIP
 
 1. Ukonči aplikáciu.
-2. Stiahni ZIP [posledného vydania](https://github.com/jozefbaranec/fakturacia/releases/latest) a rozbaľ ho do **nového** priečinka. Starý neprepisuj.
+2. Stiahni [fakturacia.zip](https://github.com/jozefbaranec/fakturacia/releases/latest/download/fakturacia.zip) posledného vydania a rozbaľ ho do **nového** priečinka. Starý neprepisuj.
 3. Zo starého priečinka skopíruj do nového celý priečinok `data` a súbor `.env`, ak ho máš. Vo Finderi ho zobrazíš klávesmi **⌘⇧.** (bodka).
 4. V novom priečinku spusti [inštaláciu](#inštalácia). Ikona bude odteraz otvárať novú verziu.
 5. Skontroluj, že vidíš svoje firmy a faktúry. Starý priečinok si nechaj ako zálohu, kým si nie si istý, že je všetko v poriadku. Sú v ňom faktúry a prístupy.
