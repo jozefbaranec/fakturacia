@@ -24,7 +24,7 @@
     {% endif %}
     <p class="muted">Adresa v sieti Peppol {{ connection.participant }} · stav overený {{ connection.checked_at|d }} o {{ connection.checked_at[11:16] }}</p>
   {% endif %}
-  <p class="muted">Či faktúra pôjde cez Peppol, vyberáš pri každej zvlášť po kliknutí na <b>Odoslať</b>. Prijaté faktúry aplikácia zatiaľ nenačítava, nájdeš ich v portáli poštára.</p>
+  <p class="muted">Či faktúra pôjde cez Peppol, vyberáš pri každej zvlášť po kliknutí na <b>Odoslať</b>. Faktúry od dodávateľov sa načítajú samy po otvorení aplikácie, nájdeš ich v časti <b>Prijaté</b>.</p>
   <div class="peppol-environments" role="radiogroup" aria-label="Prevádzka poštára">
     {% for c in peppol_connectors.values() %}
     <label class="check"><input type="radio" name="connector" form="peppol-form" value="{{ c.id }}" {{ 'checked' if c.id == chosen }}> {{ c.label }} · {{ c.environment }}</label>

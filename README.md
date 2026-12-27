@@ -47,6 +47,7 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
 - XML **UBL 2.1 / EN 16931 / Peppol BIS Billing 3.0** a jeho kontrola priamo v počítači
 - odoslanie e-mailom cez Gmail alebo vlastný SMTP
 - odoslanie do siete Peppol cez digitálneho poštára, podľa voľby pri každej faktúre
+- príjem faktúr a dobropisov z Peppolu alebo zo súboru XML: pôvodné XML, PDF, prílohy a evidencia úhrad
 - ručné zadávanie úhrad vrátane čiastočných, odpočet zálohy, prehľad neuhradených a po splatnosti
 - načítanie prijatých platieb z Tatra banky, Fio banky alebo zo súboru s výpisom (XML camt.053) a ich priradenie k faktúram po potvrdení
 - denné zálohy e-mailom
@@ -57,8 +58,8 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
 
 - Trojstranný obchod, vývoz mimo EÚ a tuzemské prenesenie daňovej povinnosti. XML by malo nesprávnu kategóriu DPH.
 - Súhrnný výkaz k faktúram do EÚ.
-- Dobropisy a prijaté faktúry.
-- Príjem faktúr a dobropisy cez sieť Peppol. Zatiaľ ich vybavíš v portáli [poštára](#digitálny-poštár-peppol).
+- Vystavenie dobropisu. Zatiaľ ho vybavíš v portáli [poštára](#digitálny-poštár-peppol).
+- Prijaté faktúry bez XML vo formáte UBL, napríklad papierové alebo iba v PDF.
 - Prihlasovanie a viac používateľov. Pozri [Bezpečnosť](#bezpečnosť).
 
 > **Bez záruky.** Aplikácia nenahrádza účtovné ani daňové poradenstvo. Za správnosť vystavených dokladov zodpovedáš ty.
@@ -239,7 +240,7 @@ Prístupy k banke sa ukladajú nešifrovane a pre každú firmu samostatne v `da
 
 V **Nastaveniach** v časti **Peppol** pripojíš firmu k poštárovi [Verteco](https://peppol.verteco.digital/). Je tam aj návod vrátane výberu poštára na portáli Finančnej správy. Potrebuješ slovenské DIČ v údajoch firmy a API kľúč z portálu Verteco (Client ID a Client secret).
 
-Aplikácia overí prístup a ukáže, či je firma aktívna, čaká na výber alebo jej príjem ešte drží iný poštár. Pripojiť sa dá aj firma, ktorá poštára ešte nemá. Po výbere klikni na **Overiť stav**. Prijaté faktúry aplikácia zatiaľ nenačítava, nájdeš ich v portáli poštára.
+Aplikácia overí prístup a ukáže, či je firma aktívna, čaká na výber alebo jej príjem ešte drží iný poštár. Pripojiť sa dá aj firma, ktorá poštára ešte nemá. Po výbere klikni na **Overiť stav**.
 
 **Odoslanie faktúry:** na jej detaile klikni na **Odoslať** a zaškrtni **Poslať cez Peppol**, **Poslať e-mailom** alebo oboje. Peppol nie je vopred zaškrtnutý a pred odoslaním ho ešte potvrdíš.
 
@@ -249,11 +250,26 @@ Aplikácia overí prístup a ukáže, či je firma aktívna, čaká na výber al
 - Stav doručenia a hlásenia Finančnej správe zobrazíš na detaile cez **Overiť doručenie**.
 - V testovacej prevádzke faktúru dostane iba firma pridaná v testovacej sieti, skutočnému odberateľovi nepríde. Faktúra sa nezamkne.
 
+**Prijaté faktúry** sú v časti **Prijaté**. Aplikácia ich od poštára načíta po otvorení, potom každú hodinu a vždy, keď klikneš na **Načítať od poštára**.
+
+- Pôvodné XML sa uloží bez zmeny do databázy firmy aj s prílohami, takže je v exporte aj v zálohách. Poštárovi sa prevzatie potvrdí až po uložení. Doklad z Peppolu sa nedá zmazať.
+- **V portáli poštára zapni archív prijatých dokladov.** Verteco bez neho obsah natrvalo vymaže, predvolene po 14 dňoch, a aplikácia sťahuje, iba keď je otvorená. Ak podľa posledného dokladu archív zapnutý nie je, zoznam na to upozorní. O doklade, ktorý sa už stiahnuť nedal, ostane záznam **Chýba obsah**, aby si si ho vyžiadal od dodávateľa.
+- Neuhradená faktúra má na detaile QR kód PAY by square na zostatok a tlačidlá na kopírovanie účtu, variabilného symbolu a sumy.
+- Ak dodávateľ nepriložil PDF, aplikácia ho vytvorí z XML. Pri platení sa riaď číslom účtu z detailu, je z XML.
+- Faktúru, ktorá prišla inak, pridáš cez **Nahrať XML**, aj viac súborov naraz. Musí byť vo formáte UBL, ktorý používa Peppol. Doklad pre inú firmu sa uloží, iba ak to výslovne povolíš. Ak už rovnaký doklad máš, aplikácia ti to iba oznámi. Ak máš doklad s rovnakým číslom a inými údajmi, ukáže rozdiely a spýta sa, či ho preskočiť, uložiť ako ďalší alebo prepísať. Opravenú faktúru ulož ako ďalší doklad, uchovať treba aj pôvodnú. Prepísanie je pre súbor nahratý omylom. Doklad z Peppolu sa prepísať nedá. Nahratý doklad sa dá zmazať.
+- Pri každom doklade, z Peppolu aj zo súboru, aplikácia v zozname a na detaile upozorní, ak na ňom IČO, DIČ, IČ DPH, názov alebo PSČ tvojej firmy chýba alebo nesedí s Nastaveniami.
+- Úhrady sa zapisujú ručne. Platby z banky sa zatiaľ priraďujú iba k vystaveným faktúram.
+- Doklad, ktorý sa nedá prečítať, a samofaktúra sa iba uložia. Dá sa stiahnuť ich XML.
+- Aplikácia upozorní, keď od toho istého dodávateľa príde cez Peppol ďalší doklad s rovnakým číslom, a ukáže rozdiely.
+- Po obnove zo staršej zálohy použi **Načítať aj prevzaté**. Doklady, ktorých obsah už poštár vymazal, sa takto získať nedajú.
+
+Platiteľ DPH musí elektronické faktúry uchovávať v XML 10 rokov od konca roka, ktorého sa týkajú, preto si zálohuj `data/`. Veľké prílohy zväčšujú aj zálohu e-mailom a tá sa pri prekročení limitu schránky neodošle.
+
 Testovacia prevádzka má samostatný účet aj kľúče. Firma má naraz jedno pripojenie, nové nahradí predošlé.
 
 Prístup sa ukladá nešifrovane v `data/peppol/`, mimo databázy firmy, exportu a záloh e-mailom. **Odpojiť v aplikácii** zmaže iba uložený prístup. Kľúč zrušíš v portáli Verteco a výber poštára sa tým nemení.
 
-Spojenie je napísané podľa dokumentácie Verteco a národného rozhrania SAPI-SK 1.0. Odoslanie je vyskúšané v testovacej prevádzke Verteco medzi dvoma firmami v jednom účte. Ostrá prevádzka, doručenie cez iného poštára a odoslanie faktúry neplatiteľa DPH ešte vyskúšané neboli.
+Spojenie je napísané podľa dokumentácie Verteco a národného rozhrania SAPI-SK 1.0. Odoslanie je vyskúšané v testovacej prevádzke Verteco medzi dvoma firmami v jednom účte. Prevzatie dokladu je vyskúšané na skúšobnom rozhraní Verteco, skutočná faktúra od dodávateľa ešte nie. Ostrá prevádzka, doručenie cez iného poštára a odoslanie faktúry neplatiteľa DPH ešte vyskúšané neboli.
 
 ## Firmy a dáta
 
@@ -402,7 +418,7 @@ Aplikácia **nemá prihlasovanie**. Kto sa dostane na jej adresu, vidí a môže
 
 Aplikácia prijíma adresy `localhost`, `127.0.0.1` a `[::1]`. Príkaz `python -m app --host …` pridá aj zadanú adresu. Pri spustení cez uvicorn alebo pri počúvaní na všetkých rozhraniach pridaj ďalšie adresy do `FAKTURACIA_ALLOWED_HOSTS`. Formuláre sú chránené tokenom a kontrolou pôvodu požiadavky, ani to však nenahrádza prihlasovanie.
 
-**Kam aplikácia posiela údaje:** pri vyhľadávaní firmy do Registra právnických osôb, VIES alebo Autoformu odošle hľadaný text. Faktúry a zálohy odchádzajú iba cez e-mailovú službu, ktorú nastavíš. Ak pripojíš banku, aplikácia sa jej pri načítaní pýta na účty a pohyby, údaje o faktúrach jej neposiela. Ak pripojíš digitálneho poštára, pri pripojení a overení stavu mu pošle prístupové údaje a DIČ firmy. Faktúru a DIČ odberateľa dostane iba vtedy, keď pri nej zvolíš odoslanie cez Peppol. Pri dennej kontrole nových vydaní si aplikácia z GitHubu zistí číslo posledného vydania a stiahne poznámky k vydaniam. Neposiela pritom žiadne údaje o tebe, firme ani faktúrach, GitHub však ako každý server vidí tvoju IP adresu. Kontrolu môžeš vypnúť v **Nastaveniach**. Kontrola XML prebieha v počítači.
+**Kam aplikácia posiela údaje:** pri vyhľadávaní firmy do Registra právnických osôb, VIES alebo Autoformu odošle hľadaný text. Faktúry a zálohy odchádzajú iba cez e-mailovú službu, ktorú nastavíš. Ak pripojíš banku, aplikácia sa jej pri načítaní pýta na účty a pohyby, údaje o faktúrach jej neposiela. Ak pripojíš digitálneho poštára, pri pripojení a overení stavu mu pošle prístupové údaje a DIČ firmy. Faktúru a DIČ odberateľa dostane iba vtedy, keď pri nej zvolíš odoslanie cez Peppol. Na nové prijaté doklady sa ho pýta po otvorení aplikácie a každú hodinu, a prevzaté mu potvrdí. Pri dennej kontrole nových vydaní si aplikácia z GitHubu zistí číslo posledného vydania a stiahne poznámky k vydaniam. Neposiela pritom žiadne údaje o tebe, firme ani faktúrach, GitHub však ako každý server vidí tvoju IP adresu. Kontrolu môžeš vypnúť v **Nastaveniach**. Kontrola XML prebieha v počítači.
 
 Zraniteľnosť nahlás podľa [SECURITY.md](SECURITY.md).
 

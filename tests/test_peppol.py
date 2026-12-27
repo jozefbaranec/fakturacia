@@ -9,7 +9,7 @@ from lxml import html
 from app import db, peppol, profiles, sapi, verteco
 from app.main import app
 from app.peppol import Status
-from app.sapi import Access, PeppolError
+from app.sapi import Access, Downloaded, PeppolError
 from tests.web_client import FormClient
 
 KEY = "0b7c1c52-0000-4000-8000-000000000001"
@@ -119,12 +119,24 @@ def test_received_reads_all_pages(postman):
                                            "creationDateTime": "2026-12-27T10:00:00Z"}], "nextPageToken": following})
     postman.answers["/sapi/document/receive"] = [page("a", "1"), page("b")]
     assert [d.id for d in verteco.PRODUCTION.received(ACCESS)] == ["a", "b"]
-    assert postman.last["params"]["pageToken"] == "1"
+    assert (postman.last["params"]["pageToken"], postman.last["params"]["status"]) == ("1", "received")
+    postman.answers["/sapi/document/receive"] = [page("a")]
+    verteco.PRODUCTION.received(ACCESS, everything=True)
+    assert "status" not in postman.last["params"]
 
 
 def test_download_keeps_the_document(postman):
     postman.answers["/sapi/document/receive/a%2Fb"] = answer(body={"payload": "<Invoice>č</Invoice>"})
-    assert verteco.PRODUCTION.download(ACCESS, "a/b") == "<Invoice>č</Invoice>".encode()
+    assert verteco.PRODUCTION.download(ACCESS, "a/b") == Downloaded("<Invoice>č</Invoice>".encode())
+
+
+@pytest.mark.parametrize("retention, expected", [
+    ({"mode": "secure", "contentAvailableUntil": "2027-01-10T10:00:00Z"}, "2027-01-10T10:00:00Z"),
+    ({"mode": "secure", "contentAvailableUntil": None}, ""), ({"mode": "storage", "contentAvailableUntil": None}, ""), (None, ""),
+])
+def test_download_knows_when_the_content_is_wiped(postman, retention, expected):
+    postman.answers["/sapi/document/receive/a"] = answer(body={"payload": "<a/>", "metadata": {"retention": retention}})
+    assert verteco.PRODUCTION.download(ACCESS, "a").available_until == expected
 
 
 def test_check(postman):

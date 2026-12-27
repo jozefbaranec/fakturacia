@@ -41,8 +41,9 @@ def _message(slug: str, company: str, day: str, archived: bool, invs: list[invoi
     current = version.CURRENT.version
     facts.append(("Verzia aplikácie", version.CURRENT.label))
     contents = [
-        (f"{slug}.sqlite", "údaje firmy, nastavenia, partneri, faktúry a úhrady. Z tohto súboru sa firma obnovuje."),
-        ("faktury/", "PDF a UBL XML vygenerované z dát v zálohe, pomenované podľa čísla faktúry. "
+        (f"{slug}.sqlite", "údaje firmy, nastavenia, partneri, faktúry a úhrady, aj prijaté faktúry s pôvodným XML "
+                            "a prílohami. Z tohto súboru sa firma obnovuje."),
+        ("faktury/", "vystavené faktúry, PDF a UBL XML vygenerované z dát v zálohe, pomenované podľa čísla faktúry. "
                      "Môžeš ich otvoriť aj bez aplikácie."),
         ("OBNOVA.txt", "tento návod."),
     ]
@@ -65,7 +66,8 @@ def _message(slug: str, company: str, day: str, archived: bool, invs: list[invoi
         "alebo FAKTURACIA_SMTP_PASSWORD. Pri inej skratke uprav názov premennej podľa nej. "
         "Pri pripojení cez Google OAuth najprv doplň FAKTURACIA_GOOGLE_CLIENT_ID "
         "a FAKTURACIA_GOOGLE_CLIENT_SECRET do .env.",
-        "Ak bola firma pripojená na banku, pripoj ju znova v jej nastaveniach.",
+        "Ak bola firma pripojená na banku alebo digitálneho poštára, pripoj ich znova v jej nastaveniach. Novšie prijaté "
+        "faktúry, než je záloha, potom načítaš cez Prijaté → Načítať aj prevzaté.",
     ]
     warning = ("Príloha nie je šifrovaná a obsahuje faktúry aj údaje partnerov. "
                "Nepreposielaj ju a chráň prístup k tejto schránke.")

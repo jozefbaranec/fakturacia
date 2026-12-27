@@ -6,12 +6,15 @@ from __future__ import annotations
 import io
 import re
 import unicodedata
+from datetime import date
 from urllib.parse import quote
 
 import segno
 
 from . import logo, pango, paybysquare, ubl
 from .invoices import InvoiceView
+from .received import ReceivedDocument
+from .ubl_reader import Document
 from .web import templates
 
 pango.activate()
@@ -53,7 +56,7 @@ def qr_svg(inv: InvoiceView) -> str | None:
     iban = inv.supplier.get("iban")
     if not iban or inv.payable <= 0:
         return None
-    text = paybysquare.encode(paybysquare.payload(
+    return _pay_by_square(
         amount=inv.payable,
         iban=iban,
         bic=inv.supplier.get("bic", ""),
@@ -62,15 +65,34 @@ def qr_svg(inv: InvoiceView) -> str | None:
         variable_symbol=inv.variable_symbol,
         constant_symbol=inv.constant_symbol,
         note=f"Faktúra {inv.number}",
-    ))
+    )
+
+
+def received_qr_svg(doc: ReceivedDocument) -> str | None:
+    """To pay the rest of a received invoice; None when there is nothing to pay or no valid account."""
+    account = doc.account
+    if not account or doc.balance <= 0:
+        return None
+    # a reference that is no variable symbol would get lost
+    reference = "" if doc.variable_symbol or account.reference == doc.number else account.reference
+    return _pay_by_square(
+        scalable=True, amount=doc.balance, iban=account.iban, bic=account.bic, currency=doc.currency,
+        # banks refuse a payment in the past
+        due_date=date.fromisoformat(doc.due_date) if doc.due_date > date.today().isoformat() else None,
+        variable_symbol=doc.variable_symbol, note=" ".join(filter(None, (f"Faktúra {doc.number}", reference))))
+
+
+def _pay_by_square(*, scalable: bool = False, **payment) -> str:
+    """scalable: the size comes from the CSS of the page; a browser would crop a fixed one."""
+    text = paybysquare.encode(paybysquare.payload(**payment))
     buf = io.BytesIO()
     segno.make(text, error="m", micro=False).save(buf, kind="svg", scale=4, border=0, xmldecl=False,
-                                                    svgns=True, dark="#000",
+                                                    svgns=True, dark="#000", omitsize=scalable,
                                                     title="QR kód PAY by square s platobnými údajmi")
     return buf.getvalue().decode()
 
 
-def filename_number(inv: InvoiceView) -> str:
+def filename_number(inv) -> str:
     """The invoice number is free text: replace what file systems and headers cannot hold."""
     return re.sub(r'[\x00-\x1f\x7f<>:"/\\|?*]+', "-", inv.number)
 
@@ -113,3 +135,18 @@ def build(inv: InvoiceView) -> bytes:
         attachments=[att], pdf_variant="pdf/a-3a", pdf_identifier=inv.number.encode(),
         finisher=_declare_pdfua,
     )
+
+
+def received_filename(document, extension: str) -> str:
+    """document: received.ReceivedDocument"""
+    return f"prijata-{filename_number(document)[:80] or document.id}.{extension}"
+
+
+def _no_fetch(url: str, *args, **kwargs):
+    raise ValueError("Doklad od dodávateľa nesmie načítať nič zvonka")
+
+
+def build_received(document: Document) -> bytes:
+    """Readable form of a received XML. It is not the original."""
+    html = templates.get_template("received_pdf.html").render(x=document)
+    return HTML(string=html, url_fetcher=_no_fetch).write_pdf(pdf_variant="pdf/ua-1")

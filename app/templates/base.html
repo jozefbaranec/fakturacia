@@ -15,6 +15,7 @@
   <a class="company" href="/firmy" title="Prepnúť firmu">{{ company }} <span class="muted">▾</span></a>
   <nav>
     <a href="{{ P }}/faktury" class="{{ 'on' if route.startswith('/faktury') }}">Faktúry</a>
+    <a href="{{ P }}/prijate" class="{{ 'on' if route.startswith('/prijate') }}">Prijaté{% if unseen_received %} <span class="count" title="Neprečítané doklady">{{ unseen_received }}</span>{% endif %}</a>
     <a href="{{ P }}/banka" class="{{ 'on' if route.startswith('/banka') }}">Banka</a>
     <a href="{{ P }}/partneri" class="{{ 'on' if route.startswith('/partneri') }}">Partneri</a>
     <a href="{{ P }}/nastavenia" class="{{ 'on' if route.startswith('/nastavenia') }}">Nastavenia</a>

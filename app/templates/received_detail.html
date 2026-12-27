@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% set title = (x.title if x else 'Doklad') ~ ' ' ~ (doc.number or 'bez čísla') %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+{% set url = P ~ '/prijate/' ~ doc.id %}
+{% macro row(label, value) %}{% if value %}<tr><th scope="row">{{ label }}</th><td>{{ value }}</td></tr>{% endif %}{% endmacro %}
+<div class="head-row">
+  <div>
+    <h1>{{ title }}</h1>
+    <p class="muted">{{ doc.supplier_name }}{% if x %} · {{ doc.total|money(doc.currency) }}{% if doc.due_date %} · splatná {{ doc.due_date|d }}{% endif %}
+      {% with inv = doc %}{% include "_payment_status.html" %}{% endwith %}{% endif %}
+      {% if doc.uploaded %}<span class="badge muted">Zo súboru</span>{% endif %}
+      {% if doc.test %}<span class="badge muted">Peppol test</span>{% endif %}
+    </p>
+  </div>
+  <div class="btns">
+    {% if x %}
+    <a class="btn primary" href="{{ url }}/pdf?download=1">Stiahnuť PDF</a>
+    {% if x.supplier_pdf %}<a class="btn" href="{{ url }}/pdf?zdroj=xml" target="_blank">PDF podľa XML</a>{% endif %}
+    {% endif %}
+    {% if not doc.missing %}<a class="btn" href="{{ url }}/xml">Stiahnuť XML</a>{% endif %}
+  </div>
+</div>
+
+{% if doc.test %}<div class="flash warn">Doklad prišiel z testovacej prevádzky, nie je to skutočná faktúra.</div>{% endif %}
+{% if buyer.problems %}
+<div class="flash warn">
+  <b>{{ 'Doklad je podľa odberateľa pre inú firmu.' if buyer.foreign else 'Údaje odberateľa na doklade nesedia s tvojou firmou.' }}</b>
+  <ul>{% for p in buyer.problems %}<li>{{ p }}</li>{% endfor %}</ul>
+  {% if not buyer.foreign %}Ak sú správne <a href="{{ P }}/nastavenia">údaje v Nastaveniach</a>, požiadaj dodávateľa o opravu.{% endif %}
+</div>
+{% endif %}
+{% for other, changes in same %}
+<div class="flash warn">Od tohto dodávateľa už je tu <a href="{{ P }}/prijate/{{ other.id }}">iný doklad s rovnakým číslom</a>
+  ({{ 'zo súboru' if other.uploaded else 'z Peppolu' }}){{ ', líši sa v údajoch nižšie.' if changes else ' a s rovnakými údajmi.' }}
+  Daj pozor, aby si ho nezaplatil dvakrát.{% if other.uploaded or doc.uploaded %} Doklad nahratý zo súboru môžeš na jeho detaile zmazať.{% endif %}
+  {% if changes %}<details><summary>Rozdiely: {{ changes|length }}</summary>
+    {% with old_title = 'Druhý doklad', new_title = 'Tento doklad' %}{% include "_received_changes.html" %}{% endwith %}</details>{% endif %}
+</div>
+{% endfor %}
+
+{% if not x %}
+<section class="card">
+  {% if doc.missing %}<p><b>Poštár obsah dokladu vymazal skôr, než ho aplikácia stiahla.</b> Požiadaj dodávateľa, aby ti faktúru poslal znova, napríklad to isté XML e-mailom, a pridaj ju cez <a href="{{ P }}/prijate?nahrat=1">Nahrať XML</a>.{% if doc.number %} Tento záznam potom zo zoznamu zmizne sám.{% endif %}</p>
+  {% else %}<p>{{ doc.problem }} Pôvodné XML je uložené, môžeš si ho stiahnuť alebo si doklad pozrieť v portáli poštára.</p>{% endif %}
+  <p class="muted">Odosielateľ {{ doc.sender }} · prijaté {{ doc.received_at|d }} o {{ doc.received_at[11:16] }}</p>
+</section>
+{% else %}
+<section class="card received-parties">
+  <div>
+    <h2>Dodávateľ</h2>
+    <p><b>{{ x.supplier.name }}</b></p>
+    <p>{{ x.supplier.street }}</p>
+    <p>{{ x.supplier.zip }} {{ x.supplier.city }}{% if x.supplier.country and x.supplier.country != 'SK' %}, {{ x.supplier.country }}{% endif %}</p>
+    <table>
+      {{ row('IČO', x.supplier.ico) }}{{ row('DIČ', x.supplier.dic) }}{{ row('IČ DPH', x.supplier.ic_dph) }}
+      {{ row('E-mail', x.supplier.email) }}{{ row('Telefón', x.supplier.phone) }}
+    </table>
+  </div>
+  <div>
+    <h2>Údaje dokladu</h2>
+    <table>
+      {{ row('Vystavený', x.issue_date|d) }}{{ row('Dodanie', x.delivery_date|d) }}{{ row('Splatnosť', x.due_date|d) }}
+      {{ row('K faktúre', x.corrects|join(', ')) }}{{ row('Objednávka', x.order_reference) }}{{ row('Referencia', x.buyer_reference) }}
+      {{ row('Odberateľ', [x.buyer.name, x.buyer.ico and 'IČO ' ~ x.buyer.ico, x.buyer.ic_dph or x.buyer.dic]|select|join(', ')) }}
+      {{ row('Nahratý' if doc.uploaded else 'Prijatý', doc.received_at|d ~ ' o ' ~ doc.received_at[11:16]) }}
+    </table>
+  </div>
+  <div>
+    <h2>{{ 'Na vrátenie' if doc.payable < 0 else 'Platobné údaje' }}</h2>
+    <table>
+      <tr><th scope="row">Suma</th><td><b>{{ doc.payable|abs|money(doc.currency) }}</b></td></tr>
+      {% for a in x.accounts %}
+      {{ row('IBAN', a.iban|iban) }}{{ row('BIC', a.bic) }}{{ row('Symbol platby', a.reference) }}
+      {% endfor %}
+    </table>
+    {% if qr %}
+    <div class="received-qr">{{ qr|safe }}
+      <p class="muted">PAY by square na {{ doc.balance|money(doc.currency) }}{% if x.accounts|length > 1 %}, účet {{ doc.account.iban|iban }}{% endif %}{% if doc.variable_symbol %}, VS {{ doc.variable_symbol }}{% endif %}. Pred platbou skontroluj účet.</p></div>
+    <div class="btns">
+      <button type="button" class="btn small" data-copy="{{ doc.account.iban|replace(' ', '') }}">Kopírovať IBAN</button>
+      {% if doc.variable_symbol %}<button type="button" class="btn small" data-copy="{{ doc.variable_symbol }}">Kopírovať VS</button>{% endif %}
+      <button type="button" class="btn small" data-copy="{{ doc.balance|price }}">Kopírovať sumu</button>
+    </div>
+    {% elif x.accounts and not doc.account and doc.balance > 0 %}
+    <p class="muted">IBAN na doklade nie je platný, over si účet u dodávateľa.</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card payments">
+  <h2>Úhrady</h2>
+  <dl class="payment-summary">
+    <div><dt>Uhradené</dt><dd>{{ doc.paid_amount|money(doc.currency) }}</dd></div>
+    <div><dt>Zostatok</dt><dd>{{ doc.balance|money(doc.currency) }}</dd></div>
+  </dl>
+  {% for payment in doc.payments %}
+  <form method="post" action="{{ url }}/uhrady/{{ payment.id }}" class="inline payment-entry">
+    {% include "_csrf.html" %}
+    <label>Dátum úhrady <input type="date" name="payment_date" value="{{ payment.payment_date }}" required></label>
+    <label>Suma ({{ doc.currency }}) <input name="amount" value="{{ payment.amount|price }}" inputmode="decimal" required></label>
+    <button class="btn">Uložiť úhradu</button>
+    <button class="btn ghost danger" formaction="{{ url }}/uhrady/{{ payment.id }}/zmazat" formnovalidate
+            onclick="return confirm('Odstrániť túto úhradu?')">Odstrániť</button>
+  </form>
+  {% endfor %}
+  <div class="payment-actions">
+    <form method="post" action="{{ url }}/uhrady" class="inline payment-entry">
+      {% include "_csrf.html" %}
+      <label>Dátum úhrady <input type="date" name="payment_date" value="{{ today }}" required></label>
+      <label>Suma ({{ doc.currency }}) <input name="amount" inputmode="decimal" required></label>
+      <button class="btn">Pridať úhradu</button>
+    </form>
+    {% if not doc.is_paid %}
+    <form method="post" action="{{ url }}/uhrada" class="inline">
+      {% include "_csrf.html" %}
+      <label>Dátum doplatku <input type="date" name="paid_date" value="{{ today }}" required></label>
+      <button class="btn">Označiť ako uhradenú</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+
+{% if x.files %}
+<section class="card payments">
+  <h2>Prílohy</h2>
+  <ul class="received-files">
+    {% for f in x.files %}
+    <li>{% if f.url %}<a href="{{ f.url }}" target="_blank" rel="noopener noreferrer">{{ f.url }}</a> <span class="muted">odkaz mimo aplikácie</span>
+      {% else %}<a href="{{ url }}/prilohy/{{ loop.index0 }}">{{ f.name }}</a> <span class="muted">{{ f.data|length|filesizeformat }}</span>{% endif %}
+      {% if f.description %}<span class="muted">· {{ f.description }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<p class="muted">{% if x.supplier_pdf %}Náhľad je PDF od dodávateľa. Rozhodujúce sú údaje v XML, podľa nich sú sumy a účet vyššie.{% else %}Náhľad vytvorila aplikácia z XML, dodávateľ PDF nepriložil.{% endif %}</p>
+<iframe class="preview" src="{{ url }}/pdf#view=FitH" title="Náhľad PDF"></iframe>
+{% endif %}
+{% if doc.deletable %}
+<section class="card">
+  <form method="post" action="{{ url }}/zmazat" class="inline"
+        onsubmit="return confirm('{{ 'Naozaj zmazať tento záznam?' if doc.missing else 'Naozaj zmazať tento doklad aj s úhradami? XML sa natrvalo stratí, zaúčtovanú faktúru treba uchovať 10 rokov.' }}')">
+    {% include "_csrf.html" %}
+    <button class="btn ghost danger">Zmazať</button>
+    <span class="muted">{{ 'Zmaže sa iba záznam.' if doc.missing else 'Iba ak bol nahratý omylom.' }}</span>
+  </form>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ static('copy.js') }}"></script>{% endblock %}

@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}Prijaté faktúry{% endblock %}
+{% block content %}
+<h1>Prijaté faktúry</h1>
+{% if connection %}
+{% if last and last.error and not err %}<div class="flash err">Posledné načítanie zlyhalo. {{ last.error }}</div>{% endif %}
+{% if wiped_after is not none %}
+<div class="flash warn"><b>Poštár prijaté faktúry maže {{ wiped_after }} {{ 'deň' if wiped_after == 1 else 'dni' if 2 <= wiped_after <= 4 else 'dní' }} po prijatí.</b>
+  Aplikácia ich sťahuje, iba keď je otvorená. {% if connection.connector == 'verteco' %}V portáli Verteco zapni v detaile firmy <b>Archív dát</b> pre prijaté doklady. {% endif %}Dovtedy ju otváraj častejšie.
+  <span class="muted">Údaj je z posledného prijatého dokladu.</span></div>
+{% endif %}
+{% if connection.state in ("missing", "unverified", "rejected", "registering", "elsewhere", "sending") %}
+<div class="flash warn">Podľa posledného overenia firma cez tohto poštára neprijíma. <a href="{{ P }}/nastavenia?peppol=1#peppol">Pozri jej stav v Nastaveniach</a>.</div>
+{% endif %}
+<section class="card">
+  <form method="post" action="{{ P }}/prijate/nacitat" class="bank-sync">
+    {% include "_csrf.html" %}
+    <button class="btn primary">Načítať od poštára</button>
+    <span class="muted">{% if last %}naposledy {{ last.at|d }} o {{ last.at[11:16] }}{% else %}od spustenia aplikácie ešte nenačítané{% endif %}</span>
+    <details class="received-more">
+      <summary>Chýbajú staršie doklady?</summary>
+      <p class="muted">Po obnove firmy zo staršej zálohy môžu chýbať doklady, ktoré poštár už považuje za prevzaté. Načítajú sa znova, ak ich ešte má uložené.</p>
+      <button class="btn small" name="everything" value="1">Načítať aj prevzaté</button>
+    </details>
+  </form>
+</section>
+{% endif %}
+<details class="card bank-upload" {{ 'open' if request.query_params.get('nahrat') or (not connection and not has_documents) }}>
+  <summary><b>Nahrať XML</b> <span class="muted">faktúry, ktoré neprišli cez Peppol</span></summary>
+  <form method="post" action="{{ P }}/prijate/nahrat" enctype="multipart/form-data" class="bank-sync">
+    {% include "_csrf.html" %}
+    <label>Faktúry a dobropisy vo formáte UBL, aj viac súborov naraz <input type="file" name="files" accept=".xml,text/xml,application/xml" multiple required></label>
+    <button class="btn">Nahrať</button>
+    <label class="check"><input type="checkbox" name="foreign" value="1"> Uložiť aj doklady pre inú firmu</label>
+  </form>
+</details>
+
+<dl class="stats" id="invoice-stats">
+  <div class="stat">
+    <dt>Na úhradu</dt>
+    <dd>
+      {% for currency, balance in unpaid_totals %}<strong class="value">{{ balance|money(currency) }}</strong>{% endfor %}
+      <span class="sub">{{ unpaid_count }} {{ unpaid_count|doklad }}</span>
+    </dd>
+  </div>
+  <div class="stat{{ ' bad' if overdue_count }}">
+    <dt>Po splatnosti</dt>
+    <dd><span class="sub"><strong class="value">{{ overdue_count }}</strong> {{ overdue_count|doklad }}</span></dd>
+  </div>
+</dl>
+
+<div class="toolbar invoice-toolbar">
+  <div class="tabs">
+    {% for value, label in [('', 'Všetky'), ('unpaid', 'Neuhradené'), ('overdue', 'Po splatnosti'), ('paid', 'Uhradené')] %}
+    <a href="{{ P }}/prijate?{{ dict(status=value, year=year, q=q)|urlencode }}"
+       class="{{ 'on' if status == value }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+  <form class="search invoice-filters" action="{{ P }}/prijate" method="get" autocomplete="off">
+    <input type="hidden" name="status" value="{{ status }}">
+    <select name="year" aria-label="Rok vystavenia">
+      <option value="" {{ 'selected' if not year }}>Všetky roky</option>
+      {% for option in years %}
+      <option value="{{ option }}" {{ 'selected' if year == option }}>{{ option }}</option>
+      {% endfor %}
+    </select>
+    <input name="q" value="{{ q }}" placeholder="Hľadať číslo alebo dodávateľa" aria-label="Hľadať číslo alebo dodávateľa">
+  </form>
+</div>
+
+<div class="flash err" id="filter-error" role="alert" hidden>Zoznam sa nepodarilo aktualizovať. Skontroluj, či aplikácia beží, a obnov stránku.</div>
+
+<div id="invoice-results">
+{% if documents %}
+<table class="list received">
+  <thead><tr>
+    <th>Číslo</th><th>Dodávateľ</th><th>Vystavená</th><th>Splatnosť</th>
+    <th class="r">Suma s DPH</th><th class="r">Zostatok</th><th>Stav</th><th></th>
+  </tr></thead>
+  <tbody>
+  {% for inv in documents %}
+    <tr>
+      <td><a href="{{ P }}/prijate/{{ inv.id }}"><b>{{ inv.number or 'Bez čísla' }}</b></a>
+        {% if inv.kind == 'credit' %}<span class="sub">Dobropis</span>{% endif %}</td>
+      <td>{{ inv.supplier_name }}</td>
+      <td>{{ inv.issue_date|d }}</td>
+      <td>{{ inv.due_date|d }}</td>
+      <td class="r">{% if inv.readable %}{{ inv.total|money(inv.currency) }}{% endif %}</td>
+      <td class="r">{% if inv.readable %}{{ inv.balance|money(inv.currency) }}{% endif %}</td>
+      <td>
+        {% if not inv.seen %}<span class="badge partial">Nová</span>{% endif %}
+        {% if inv.readable %}{% include "_payment_status.html" %}{% elif inv.missing %}<span class="badge bad">Chýba obsah</span>{% else %}<span class="badge bad">Nedá sa zobraziť</span>{% endif %}
+        {% if buyers[inv.id].problems %}<span class="badge bad" title="{{ buyers[inv.id].problems|join(' ') }}">{{ 'Iná firma' if buyers[inv.id].foreign else 'Nesedia údaje' }}</span>{% endif %}
+        {% if inv.id in repeated %}<span class="badge partial" title="Od tohto dodávateľa je tu viac dokladov s týmto číslom">Rovnaké číslo</span>{% endif %}
+        {% if inv.uploaded %}<span class="badge muted">Zo súboru</span>{% endif %}
+        {% if inv.test %}<span class="badge muted">Peppol test</span>{% endif %}
+      </td>
+      <td class="r actions">
+        {% if inv.readable %}
+        {% if not inv.is_paid %}
+        <form method="post" action="{{ P }}/prijate/{{ inv.id }}/uhrada" class="inline">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="paid_date" value="{{ today }}">
+          <input type="hidden" name="back" value="list">
+          <input type="hidden" name="status" value="{{ status }}">
+          <input type="hidden" name="year" value="{{ year }}">
+          <input type="hidden" name="q" value="{{ q }}">
+          <button class="btn small" title="Označiť ako uhradenú dnešným dátumom">Uhradená dnes</button>
+        </form>
+        {% endif %}
+        <a class="btn small" href="{{ P }}/prijate/{{ inv.id }}/pdf" target="_blank">PDF</a>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% elif has_documents %}
+<p class="empty">Žiadne doklady nezodpovedajú filtrom.</p>
+{% elif connection %}
+<p class="empty">Zatiaľ žiadne prijaté faktúry.</p>
+{% else %}
+<p class="empty">Zatiaľ žiadne prijaté faktúry. <a href="{{ P }}/nastavenia?peppol=1#peppol">Pripojiť digitálneho poštára</a> alebo vyššie nahraj XML.</p>
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ static('invoice-filters.js') }}"></script>{% endblock %}

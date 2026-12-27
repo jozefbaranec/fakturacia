@@ -338,8 +338,47 @@ def _m9_peppol_documents(c: sqlite3.Connection) -> None:
         )""")
 
 
+def _m10_received_documents(c: sqlite3.Connection) -> None:
+    """Invoices and credit notes from suppliers, with the original XML (see app/received.py)."""
+    c.execute("""
+        CREATE TABLE received_documents (
+            id              INTEGER PRIMARY KEY,
+            connector       TEXT NOT NULL,             -- see app/peppol.py
+            test            INTEGER NOT NULL,          -- 1: test environment
+            receiver        TEXT NOT NULL,             -- own Peppol ID
+            provider_id     TEXT NOT NULL,             -- identifier given by the postman
+            type_id         TEXT NOT NULL,
+            sender          TEXT NOT NULL,
+            received_at     TEXT NOT NULL,
+            xml             BLOB NOT NULL,             -- never changed
+            kind            TEXT NOT NULL,             -- "invoice", "credit", "other" (unreadable) or "missing" (wiped
+                                                       -- by the postman before the download, the XML is empty)
+            number          TEXT NOT NULL DEFAULT '',
+            supplier_name   TEXT NOT NULL DEFAULT '',
+            buyer_json      TEXT NOT NULL DEFAULT '{}', -- to compare it with the own company in the list
+            issue_date      TEXT NOT NULL DEFAULT '',
+            due_date        TEXT NOT NULL DEFAULT '',
+            currency        TEXT NOT NULL DEFAULT 'EUR',
+            total           TEXT NOT NULL DEFAULT '0', -- with VAT, negative for a credit note
+            payable         TEXT NOT NULL DEFAULT '0',
+            available_until TEXT NOT NULL DEFAULT '',  -- when the postman wipes its copy, empty when unknown or never
+            acknowledged    INTEGER NOT NULL DEFAULT 0, -- 1: the postman knows that it is stored
+            seen            INTEGER NOT NULL DEFAULT 0,
+            stored_at       TEXT NOT NULL,
+            UNIQUE (connector, receiver, provider_id)
+        )""")
+    c.execute("""
+        CREATE TABLE received_payments (
+            id           INTEGER PRIMARY KEY,
+            document_id  INTEGER NOT NULL REFERENCES received_documents(id) ON DELETE CASCADE,
+            payment_date TEXT NOT NULL,
+            amount       TEXT NOT NULL
+        )""")
+    c.execute("CREATE INDEX received_payments_document ON received_payments (document_id)")
+
+
 MIGRATIONS = [_m1_base_schema, _m2_profiles, _m3_one_profile_per_file, _m4_invoice_payments, _m5_assets,
-              _m6_deleted_numbers, _m7_vat_regime, _m8_bank_transactions, _m9_peppol_documents]
+              _m6_deleted_numbers, _m7_vat_regime, _m8_bank_transactions, _m9_peppol_documents, _m10_received_documents]
 
 
 def _backup(path: Path) -> Path:
