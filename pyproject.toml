@@ -2,7 +2,7 @@
 name = "fakturacia"
 version = "2.1.0"
 description = "Lokálna aplikácia na vystavovanie faktúr (PDF + PAY by square + UBL XML)"
-license = "BUSL-1.1"
+license = "LicenseRef-Fakturacia"
 license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [

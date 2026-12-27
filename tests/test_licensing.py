@@ -80,6 +80,6 @@ def test_notice_can_be_hidden_for_the_year(client, monkeypatch):
 
 def test_limit_matches_the_license():
     text = (ROOT / "LICENSE").read_text(encoding="utf-8")
-    assert re.search(r"does not exceed\s+EUR ([\d,]+)", text)[1] == f"{licensing.LIMIT:,}"
+    assert re.search(r"nepresahuje\s+([\d ]+) EUR", text)[1] == f"{licensing.LIMIT:,}".replace(",", " ")
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert project["license"] == "BUSL-1.1"
+    assert project["license"] == "LicenseRef-Fakturacia"
