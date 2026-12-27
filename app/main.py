@@ -236,7 +236,7 @@ def invoice_list(request: Request, status: str = "", q: str = "", year: str | No
         settings_ready=_settings_ready(settings),
         today=date.today().isoformat(),
         license_notice=None if settings["license_notice_hidden"] == str(last_year)
-        else licensing.notice(by_year.get(f"{last_year:04d}", []), last_year),
+        else licensing.notice(by_year, last_year),
     )
 
 

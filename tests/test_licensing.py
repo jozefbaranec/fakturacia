@@ -49,12 +49,22 @@ def test_notice_counts_last_year_without_vat_in_euro(client):
     issue(client, "A", "200000")  # with VAT it is over the limit
     issue(client, "B", "900000", currency="CZK")
     issue(client, "C", "900000", issued="2027-01-02")
-    issue(client, "D", "900000", issued="2025-12-31")
+    issue(client, "D", "200000", issued="2025-12-31")
     assert shown(client) is None
 
     issue(client, "E", "0.01")
     text = " ".join(shown(client).text_content().split())
     assert "za rok 2026" in text and "30.06.2027" in text
+
+
+def test_six_months_are_not_offered_again_the_next_year(client):
+    issue(client, "A", "200001", issued="2025-12-31")
+    assert shown(client) is None
+
+    issue(client, "B", "200001")
+    text = " ".join(shown(client).text_content().split())
+    assert "za rok 2025 aj 2026" in text and "už potrebuje licenciu" in text
+    assert "30.06." not in text
 
 
 def test_notice_can_be_hidden_for_the_year(client, monkeypatch):
@@ -65,7 +75,7 @@ def test_notice_can_be_hidden_for_the_year(client, monkeypatch):
     assert shown(client) is None
 
     monkeypatch.setattr(FixedDate, "today", classmethod(lambda cls: cls(2028, 1, 5)))
-    assert "za rok 2027" in " ".join(shown(client).text_content().split())
+    assert "za rok 2026 aj 2027" in " ".join(shown(client).text_content().split())
 
 
 def test_limit_matches_the_license():

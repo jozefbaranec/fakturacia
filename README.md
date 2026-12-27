@@ -529,7 +529,7 @@ Pravidlá na kontrolu XML sú v `app/rules/`, ich verzie v `app/rules/VERSIONS.t
 Od verzie 2.0.0 je aplikácia pod [Business Source License 1.1](LICENSE). Kód je verejný, môžeš ho čítať, upravovať aj šíriť ďalej pod tou istou licenciou. Nie je to však open source licencia, ostré používanie má podmienky:
 
 - **Obrat do 200 000 € ročne: zadarmo.** Počítajú sa všetky výnosy firmy bez DPH za posledné skončené účtovné obdobie, v jednoduchom účtovníctve alebo pri paušálnych výdavkoch príjmy z podnikania. Nová firma má aplikáciu zadarmo aspoň do konca prvého účtovného obdobia.
-- **Vyšší obrat: treba licenciu od autora.** Napíš na [fakturacia@zpis.sk](mailto:fakturacia@zpis.sk). Aplikáciu môžeš bez nej používať ešte 6 mesiacov od konca obdobia, v ktorom firma hranicu prekročila. Vyskúšať si ju môžeš bez licencie.
+- **Vyšší obrat: treba licenciu od autora.** Napíš na [fakturacia@zpis.sk](mailto:fakturacia@zpis.sk). Ak firma hranicu prekročila a v predchádzajúcom období ešte nie, môže aplikáciu bez nej používať 6 mesiacov od konca obdobia, v ktorom ju prekročila. Ak ju prekročila v dvoch obdobiach po sebe, táto lehota sa už neopakuje. Vyskúšať si ju môžeš bez licencie.
 - **K dokladom z obdobia, keď si aplikáciu smel používať, máš prístup vždy.** Zobraziť, exportovať a zálohovať ich môžeš aj potom bez licencie, bez ohľadu na obrat.
 - **Účtovník** ju môže používať pre klientov, ktorí tieto podmienky spĺňajú. Ponúkať samotnú aplikáciu iným ako platenú alebo hostovanú službu bez súhlasu autora nemožno.
 
