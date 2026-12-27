@@ -1,6 +1,6 @@
 # Fakturácia
 
-*A local, single-user invoicing app for Slovak businesses: accessible PDF/A-3 and PDF/UA-1 invoices with PAY by square QR codes and embedded UBL 2.1 / Peppol BIS Billing 3.0 XML. It runs on your own computer and keeps all data there. The interface and documentation are in Slovak. Source-available under the Business Source License 1.1: free for businesses with an annual turnover of up to EUR 200,000.*
+*A local, single-user invoicing app for Slovak businesses: accessible PDF/A-3 and PDF/UA-1 invoices with PAY by square QR codes and embedded UBL 2.1 / Peppol BIS Billing 3.0 XML. It runs on your own computer and keeps all data there. The interface and documentation are in Slovak. Source-available under its own license, written in Slovak: free for businesses with an annual turnover of up to EUR 200,000.*
 
 Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a faktúry ukladá iba tam. Pre firmy s ročným obratom do 200 000 € je zadarmo, väčšie potrebujú [licenciu](#licencia).
 
@@ -526,7 +526,7 @@ Pravidlá na kontrolu XML sú v `app/rules/`, ich verzie v `app/rules/VERSIONS.t
 
 ## Licencia
 
-Od verzie 2.0.0 je aplikácia pod [Business Source License 1.1](LICENSE). Kód je verejný, môžeš ho čítať, upravovať aj šíriť ďalej pod tou istou licenciou. Nie je to však open source licencia, ostré používanie má podmienky:
+Od verzie 2.1.0 má aplikácia [vlastnú licenciu v slovenčine](LICENSE). Kód je verejný, môžeš ho čítať, upravovať aj šíriť ďalej pod tou istou licenciou. Nie je to však open source licencia, ostré používanie má podmienky:
 
 - **Obrat do 200 000 € ročne: zadarmo.** Počítajú sa všetky výnosy firmy bez DPH za posledné skončené účtovné obdobie, v jednoduchom účtovníctve alebo pri paušálnych výdavkoch príjmy z podnikania. Nová firma má aplikáciu zadarmo aspoň do konca prvého účtovného obdobia.
 - **Vyšší obrat: treba licenciu od autora.** Napíš na [fakturacia@zpis.sk](mailto:fakturacia@zpis.sk). Ak firma hranicu prekročila a v predchádzajúcom období ešte nie, môže aplikáciu bez nej používať 6 mesiacov od konca obdobia, v ktorom ju prekročila. Ak ju prekročila v dvoch obdobiach po sebe, táto lehota sa už neopakuje. Vyskúšať si ju môžeš bez licencie.
@@ -535,6 +535,6 @@ Od verzie 2.0.0 je aplikácia pod [Business Source License 1.1](LICENSE). Kód j
 
 Aplikácia nič neblokuje a o obrate nikomu nič neposiela. Ak faktúry v eurách za minulý rok presiahnu hranicu, iba na to upozorní v zozname faktúr.
 
-Každá verzia prejde štyri roky po zverejnení pod licenciu MIT. Vydania do 1.9.0 a kód zverejnený pred zmenou licencie ostávajú pod licenciou MIT natrvalo. Toto je zhrnutie, záväzné je znenie v súbore [LICENSE](LICENSE).
+Každá verzia prejde štyri roky po zverejnení pod licenciu MIT. Vydania do 1.9.0 a kód zverejnený pred verziou 2.0.0 ostávajú pod licenciou MIT natrvalo. Verzia 2.0.0 vyšla pod anglickou Business Source License 1.1 s rovnakou hranicou obratu a platí pre ňu znenie, ktoré je v nej priložené. Toto je zhrnutie, záväzné je znenie v súbore [LICENSE](LICENSE).
 
 Pravidlá v `app/rules/` pochádzajú od iných autorov a majú vlastné podmienky, pozri [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

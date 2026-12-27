@@ -1,120 +1,107 @@
-Business Source License 1.1
+Licencia na používanie aplikácie Fakturácia
 
-Parameters
+Copyright (c) 2026 Jozef Baranec
 
-Licensor:             Jozef Baranec
-Licensed Work:        Fakturácia, version 2.0.0 and later.
-                      The Licensed Work is Copyright (c) 2026 Jozef Baranec.
-                      It does not include the files of other authors listed in
-                      THIRD_PARTY_NOTICES.md, which have their own terms.
+1. Čoho sa licencia týka
 
-Additional Use Grant: You may make production use of the Licensed Work, free
-                      of charge, to issue and manage the documents of a
-                      business whose Annual Turnover does not exceed
-                      EUR 200,000.
+1.1 Autorom a poskytovateľom licencie je Jozef Baranec (ďalej „autor“).
 
-                      "Annual Turnover" means the total revenue of the
-                      business, or its total business income if it does not
-                      keep double-entry accounts, excluding value added tax,
-                      for its most recently ended accounting period. A
-                      business whose first accounting period has not ended yet
-                      is treated as not exceeding the limit. Amounts in other
-                      currencies are converted at the European Central Bank
-                      reference rate for the last day of the period.
+1.2 Licencia platí pre aplikáciu Fakturácia od verzie 2.1.0 a pre každú inú
+    kópiu jej kódu, ku ktorej autor priložil toto znenie (ďalej „aplikácia“).
+    Pre každú verziu platí samostatne.
 
-                      If the Annual Turnover exceeds the limit for an
-                      accounting period, but did not exceed it for the
-                      preceding accounting period or there was none, this
-                      grant continues for six months after the end of the
-                      period in which the limit was exceeded. It does not
-                      continue if the limit was also exceeded for the
-                      preceding accounting period. For production use not
-                      covered by this grant, the business must obtain a
-                      commercial license from the Licensor.
+1.3 Licencia neplatí pre súbory iných autorov uvedené v súbore
+    THIRD_PARTY_NOTICES.md. Tie majú vlastné podmienky.
 
-                      Regardless of turnover, you may always use the Licensed
-                      Work to view, export and back up documents created while
-                      production use was permitted.
+1.4 Používaním, kopírovaním, úpravou alebo šírením aplikácie prijímate túto
+    licenciu.
 
-                      You may use the Licensed Work on behalf of another
-                      business, for example as its accountant, if that
-                      business meets the conditions above. This grant does not
-                      cover offering the Licensed Work itself to third parties
-                      as a paid or hosted service.
+2. Význam pojmov
 
-Change Date:          Four years from the date the version of the Licensed
-                      Work is first publicly distributed.
+2.1 „Firma“ je podnikateľ alebo iná osoba či organizácia, ktorej doklady sa
+    v aplikácii vystavujú alebo spravujú.
 
-Change License:       MIT License
+2.2 „Ostré používanie“ je používanie aplikácie na vystavovanie alebo správu
+    skutočných dokladov firmy. Skúšanie, testovanie, vývoj a výučba bez
+    skutočných dokladov ostrým používaním nie sú.
 
-For a commercial license, contact fakturacia@zpis.sk.
+2.3 „Ročný obrat“ sú celkové výnosy firmy bez dane z pridanej hodnoty za jej
+    posledné skončené účtovné obdobie. Ak firma nevedie podvojné účtovníctvo,
+    sú to jej celkové príjmy z podnikania bez dane z pridanej hodnoty. Sumy
+    v inej mene sa prepočítajú na eurá referenčným kurzom Európskej centrálnej
+    banky k poslednému dňu tohto obdobia.
 
-License text copyright © 2017 MariaDB Corporation Ab, All Rights Reserved.
-"Business Source License" is a trademark of MariaDB Corporation Ab.
+3. Čo smiete bezplatne
 
-Terms
+3.1 Autor vám udeľuje bezplatný, nevýhradný a územne neobmedzený súhlas
+    aplikáciu kopírovať, upravovať, spájať s iným dielom, šíriť v pôvodnej aj
+    upravenej podobe a používať na iné než ostré používanie.
 
-The Licensor hereby grants you the right to copy, modify, create derivative
-works, redistribute, and make non-production use of the Licensed Work. The
-Licensor may make an Additional Use Grant, above, permitting limited
-production use.
+3.2 Ostré používanie je bezplatné pre firmu, ktorej ročný obrat nepresahuje
+    200 000 EUR. Firma, ktorej prvé účtovné obdobie sa ešte neskončilo, sa
+    posudzuje, akoby túto hranicu nepresiahla.
 
-Effective on the Change Date, or the fourth anniversary of the first publicly
-available distribution of a specific version of the Licensed Work under this
-License, whichever comes first, the Licensor hereby grants you rights under
-the terms of the Change License, and the rights granted in the paragraph
-above terminate.
+3.3 Ak firma hranicu za účtovné obdobie presiahne a za predchádzajúce obdobie
+    ju nepresiahla alebo predchádzajúce obdobie nemala, bezplatné ostré
+    používanie jej trvá ešte šesť mesiacov od konca obdobia, v ktorom hranicu
+    presiahla. Ak ju presiahla aj za predchádzajúce obdobie, táto lehota jej
+    nepatrí.
 
-If your use of the Licensed Work does not comply with the requirements
-currently in effect as described in this License, you must purchase a
-commercial license from the Licensor, its affiliated entities, or authorized
-resellers, or you must refrain from using the Licensed Work.
+3.4 Doklady vytvorené v čase, keď bolo ostré používanie dovolené, smiete
+    v aplikácii vždy zobraziť, exportovať a zálohovať, bez ohľadu na obrat.
 
-All copies of the original and modified Licensed Work, and derivative works
-of the Licensed Work, are subject to this License. This License applies
-separately for each version of the Licensed Work and the Change Date may vary
-for each version of the Licensed Work released by Licensor.
+3.5 Aplikáciu smiete používať aj pre inú firmu, napríklad ako jej účtovník, ak
+    táto firma spĺňa podmienky bodu 3.2 alebo 3.3.
 
-You must conspicuously display this License on each original or modified copy
-of the Licensed Work. If you receive the Licensed Work in original or
-modified form from a third party, the terms and conditions set forth in this
-License apply to your use of that work.
+4. Na čo potrebujete osobitnú licenciu
 
-Any use of the Licensed Work in violation of this License will automatically
-terminate your rights under this License for the current and all other
-versions of the Licensed Work.
+4.1 Osobitnú licenciu od autora potrebujete na ostré používanie, ktoré
+    nedovoľuje časť 3, a na ponúkanie samotnej aplikácie tretím osobám ako
+    platenej alebo hostovanej služby.
 
-This License does not grant you any right in any trademark or logo of
-Licensor or its affiliates (provided that you may use a trademark or logo of
-Licensor as expressly required by this License).
+4.2 O osobitnú licenciu môžete požiadať na adrese fakturacia@zpis.sk. Bez nej
+    aplikáciu týmto spôsobom používať nesmiete.
 
-TO THE EXTENT PERMITTED BY APPLICABLE LAW, THE LICENSED WORK IS PROVIDED ON
-AN “AS IS” BASIS. LICENSOR HEREBY DISCLAIMS ALL WARRANTIES AND CONDITIONS,
-EXPRESS OR IMPLIED, INCLUDING (WITHOUT LIMITATION) WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, NON-INFRINGEMENT, AND
-TITLE.
+5. Podmienky šírenia
 
-MariaDB hereby grants you permission to use this License’s text to license
-your works, and to refer to it using the trademark “Business Source License”,
-as long as you comply with the Covenants of Licensor below.
+5.1 Ku každej pôvodnej aj upravenej kópii aplikácie musíte na viditeľnom mieste
+    priložiť toto znenie licencie a zachovať údaj o autorských právach.
 
-Covenants of Licensor
+5.2 Pôvodné aj upravené kópie a diela odvodené z aplikácie sa šíria pod touto
+    licenciou. Platí aj pre toho, kto aplikáciu získal od inej osoby než od
+    autora.
 
-In consideration of the right to use this License’s text and the “Business
-Source License” name and trademark, Licensor covenants to MariaDB, and to all
-other recipients of the licensed work to be provided by Licensor:
+5.3 Licencia nedáva právo používať ochranné známky ani logá autora nad rozsah
+    potrebný na splnenie bodu 5.1.
 
-1. To specify as the Change License the GPL Version 2.0 or any later version,
-   or a license that is compatible with GPL Version 2.0 or a later version,
-   where “compatible” means that software provided under the Change License can
-   be included in a program with software provided under GPL Version 2.0 or a
-   later version. Licensor may specify additional Change Licenses without
-   limitation.
+6. Prechod na licenciu MIT
 
-2. To either: (a) specify an additional grant of rights to use that does not
-   impose any additional restriction on the right granted in this License, as
-   the Additional Use Grant; or (b) insert the text “None”.
+6.1 Štyri roky po dni, keď bola konkrétna verzia aplikácie prvýkrát verejne
+    sprístupnená, udeľuje autor k tejto verzii práva podľa licencie MIT
+    (https://opensource.org/license/mit). Od toho dňa pre ňu platí licencia
+    MIT namiesto tejto licencie.
 
-3. To specify a Change Date.
+7. Porušenie licencie
 
-4. Not to modify this License in any other way.
+7.1 Ak aplikáciu používate v rozpore s touto licenciou, vaše práva podľa nej
+    automaticky zanikajú, a to pre všetky verzie aplikácie.
+
+8. Záruka a zodpovednosť
+
+8.1 Aplikácia sa poskytuje bezplatne a tak, ako je. V rozsahu, v akom to
+    dovoľujú právne predpisy, autor neposkytuje nijakú záruku, výslovnú ani
+    predpokladanú, najmä nie za bezchybnosť, vhodnosť na konkrétny účel ani za
+    to, že aplikácia neporušuje práva iných osôb.
+
+8.2 V rozsahu, v akom to dovoľujú právne predpisy, autor nezodpovedá za škodu,
+    ktorá vznikne používaním aplikácie alebo nemožnosťou ju používať. Za
+    správnosť vystavených dokladov zodpovedá ten, kto ich vystavil.
+
+9. Záverečné ustanovenia
+
+9.1 Licencia sa riadi právom Slovenskej republiky. Práva, ktoré vám zákon
+    priznáva a ktoré nemožno zmluvou obmedziť, ostávajú nedotknuté.
+
+9.2 Ak je niektoré ustanovenie neplatné, ostatné platia ďalej.
+
+9.3 Záväzné je toto slovenské znenie. Prípadné preklady sú iba informatívne.
