@@ -1,8 +1,8 @@
 # Fakturácia
 
-*A local, single-user invoicing app for Slovak businesses: accessible PDF/A-3 and PDF/UA-1 invoices with PAY by square QR codes and embedded UBL 2.1 / Peppol BIS Billing 3.0 XML. It runs on your own computer and keeps all data there. The interface and documentation are in Slovak. MIT licensed.*
+*A local, single-user invoicing app for Slovak businesses: accessible PDF/A-3 and PDF/UA-1 invoices with PAY by square QR codes and embedded UBL 2.1 / Peppol BIS Billing 3.0 XML. It runs on your own computer and keeps all data there. The interface and documentation are in Slovak. Source-available under the Business Source License 1.1: free for businesses with an annual turnover of up to EUR 200,000.*
 
-Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a faktúry ukladá iba tam.
+Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a faktúry ukladá iba tam. Pre firmy s ročným obratom do 200 000 € je zadarmo, väčšie potrebujú [licenciu](#licencia).
 
 ![Zoznam faktúr](docs/screenshots/faktury.png)
 
@@ -526,4 +526,15 @@ Pravidlá na kontrolu XML sú v `app/rules/`, ich verzie v `app/rules/VERSIONS.t
 
 ## Licencia
 
-Kód aplikácie je pod licenciou [MIT](LICENSE). Pravidlá v `app/rules/` pochádzajú od iných autorov a majú vlastné podmienky, pozri [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Od verzie 1.10.0 je aplikácia pod [Business Source License 1.1](LICENSE). Kód je verejný, môžeš ho čítať, upravovať aj šíriť ďalej pod tou istou licenciou. Nie je to však open source licencia, ostré používanie má podmienky:
+
+- **Obrat do 200 000 € ročne: zadarmo.** Počítajú sa všetky výnosy firmy bez DPH za posledné skončené účtovné obdobie, v jednoduchom účtovníctve alebo pri paušálnych výdavkoch príjmy z podnikania. Nová firma má aplikáciu zadarmo aspoň do konca prvého účtovného obdobia.
+- **Vyšší obrat: treba licenciu od autora.** Napíš na [fakturacia@zpis.sk](mailto:fakturacia@zpis.sk). Aplikáciu môžeš bez nej používať ešte 6 mesiacov od konca obdobia, v ktorom firma hranicu prekročila. Vyskúšať si ju môžeš bez licencie.
+- **K svojim dokladom máš prístup vždy.** Zobraziť, exportovať a zálohovať ich môžeš aj bez licencie.
+- **Účtovník** ju môže používať pre klientov, ktorí tieto podmienky spĺňajú. Ponúkať samotnú aplikáciu iným ako platenú alebo hostovanú službu bez súhlasu autora nemožno.
+
+Aplikácia nič neblokuje a o obrate nikomu nič neposiela. Ak faktúry v eurách za minulý rok presiahnu hranicu, iba na to upozorní v zozname faktúr.
+
+Každá verzia prejde štyri roky po zverejnení pod licenciu MIT. Verzie do 1.9.0 sú pod licenciou MIT natrvalo. Toto je zhrnutie, záväzné je znenie v súbore [LICENSE](LICENSE).
+
+Pravidlá v `app/rules/` pochádzajú od iných autorov a majú vlastné podmienky, pozri [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
