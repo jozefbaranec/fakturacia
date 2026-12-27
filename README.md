@@ -20,6 +20,7 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
   - [Pripojenie Fio banky](#pripojenie-fio-banky)
   - [Výpis zo súboru](#výpis-zo-súboru)
   - [Priradenie k faktúram](#priradenie-k-faktúram)
+- [Digitálny poštár (Peppol)](#digitálny-poštár-peppol)
 - [Firmy a dáta](#firmy-a-dáta)
 - [Zálohovanie a obnova](#zálohovanie-a-obnova)
 - [Aktualizácia](#aktualizácia)
@@ -45,6 +46,7 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
 - Prístupné PDF (PDF/A-3a a PDF/UA-1) s QR kódom **PAY by square**, logom a vloženým XML
 - XML **UBL 2.1 / EN 16931 / Peppol BIS Billing 3.0** a jeho kontrola priamo v počítači
 - odoslanie e-mailom cez Gmail alebo vlastný SMTP
+- odoslanie do siete Peppol cez digitálneho poštára, podľa voľby pri každej faktúre
 - ručné zadávanie úhrad vrátane čiastočných, odpočet zálohy, prehľad neuhradených a po splatnosti
 - načítanie prijatých platieb z Tatra banky, Fio banky alebo zo súboru s výpisom (XML camt.053) a ich priradenie k faktúram po potvrdení
 - denné zálohy e-mailom
@@ -56,7 +58,7 @@ Lokálna aplikácia na vystavovanie faktúr. Beží na tvojom počítači a fakt
 - Trojstranný obchod, vývoz mimo EÚ a tuzemské prenesenie daňovej povinnosti. XML by malo nesprávnu kategóriu DPH.
 - Súhrnný výkaz k faktúram do EÚ.
 - Dobropisy a prijaté faktúry.
-- Posielanie do siete Peppol. XML je len súbor, ktorý si stiahneš alebo pošleš e-mailom.
+- Príjem faktúr a dobropisy cez sieť Peppol. Zatiaľ ich vybavíš v portáli [poštára](#digitálny-poštár-peppol).
 - Prihlasovanie a viac používateľov. Pozri [Bezpečnosť](#bezpečnosť).
 
 > **Bez záruky.** Aplikácia nenahrádza účtovné ani daňové poradenstvo. Za správnosť vystavených dokladov zodpovedáš ty.
@@ -233,6 +235,26 @@ Na stránke **Banka** klikni na **Načítať z banky** alebo nahraj výpis. Opak
 
 Prístupy k banke sa ukladajú nešifrovane a pre každú firmu samostatne v `data/bank/`, mimo jej databázy, exportu a záloh e-mailom. Načítané platby sú v databáze firmy, preto v exporte a zálohách sú. **Odpojiť v aplikácii** zmaže iba uložený prístup, súhlas alebo token zrušíš v banke.
 
+## Digitálny poštár (Peppol)
+
+V **Nastaveniach** v časti **Peppol** pripojíš firmu k poštárovi [Verteco](https://peppol.verteco.digital/). Je tam aj návod vrátane výberu poštára na portáli Finančnej správy. Potrebuješ slovenské DIČ v údajoch firmy a API kľúč z portálu Verteco (Client ID a Client secret).
+
+Aplikácia overí prístup a ukáže, či je firma aktívna, čaká na výber alebo jej príjem ešte drží iný poštár. Pripojiť sa dá aj firma, ktorá poštára ešte nemá. Po výbere klikni na **Overiť stav**. Prijaté faktúry aplikácia zatiaľ nenačítava, nájdeš ich v portáli poštára.
+
+**Odoslanie faktúry:** na jej detaile klikni na **Odoslať** a zaškrtni **Poslať cez Peppol**, **Poslať e-mailom** alebo oboje. Peppol nie je vopred zaškrtnutý a pred odoslaním ho ešte potvrdíš.
+
+- Aplikácia najprv skontroluje XML vo vlastných pravidlách aj u poštára a overí, či je odberateľ v sieti. Ak nie je, faktúra neodíde, kým to výslovne nepovolíš.
+- Odoslané XML sa uloží a faktúra sa zamkne, **nedá sa upraviť ani zmazať**. Ak ju poštár odmietne ešte pred odoslaním do siete, ostane odomknutá.
+- Keď sa spojenie preruší, na detaile klikni na **Skúsiť znova**. Pošle sa to isté XML s rovnakým kľúčom, preto neodíde dvakrát.
+- Stav doručenia a hlásenia Finančnej správe zobrazíš na detaile cez **Overiť doručenie**.
+- V testovacej prevádzke faktúru dostane iba firma pridaná v testovacej sieti, skutočnému odberateľovi nepríde. Faktúra sa nezamkne.
+
+Testovacia prevádzka má samostatný účet aj kľúče. Firma má naraz jedno pripojenie, nové nahradí predošlé.
+
+Prístup sa ukladá nešifrovane v `data/peppol/`, mimo databázy firmy, exportu a záloh e-mailom. **Odpojiť v aplikácii** zmaže iba uložený prístup. Kľúč zrušíš v portáli Verteco a výber poštára sa tým nemení.
+
+Spojenie je napísané podľa dokumentácie Verteco a národného rozhrania SAPI-SK 1.0. So skutočným účtom ešte vyskúšané nebolo.
+
 ## Firmy a dáta
 
 Každá firma (fakturačný profil) má vlastnú databázu `data/profiles/<skratka>.sqlite` s údajmi firmy,
@@ -260,6 +282,7 @@ Všetko podstatné je v priečinku `data/` a v súbore `.env`:
 | `data/profiles/` | databázy firiem vrátane archivovaných |
 | `data/gmail/` | prístupy ku Gmailu |
 | `data/bank/` | prístupy k bankám |
+| `data/peppol/` | prístupy k digitálnemu poštárovi |
 | `.env` | heslá a kľúče |
 
 ### Ručná záloha
@@ -288,7 +311,7 @@ Pre každú firmu príde samostatný e-mail na jej vlastnú adresu odosielateľa
 
 E-mail obsahuje aj prehľad faktúr, odkazy na stiahnutie aplikácie a postup obnovy.
 
-Príloha ZIP obsahuje databázu `<skratka>.sqlite`, PDF a UBL XML faktúr vygenerované z tejto databázy a pokyny v súbore `OBNOVA.txt`. Faktúry sú spolu v priečinku `faktury/` ako `faktura_<číslo>.pdf` a `faktura_<číslo>.xml`. Znaky, ktoré názov súboru nemôže obsahovať, napríklad lomku, nahradí pomlčka. Databázu obnovíš cez **Firmy → Import**. E-mailové prihlasovacie údaje a pripojenie na banku treba po obnove doplniť samostatne.
+Príloha ZIP obsahuje databázu `<skratka>.sqlite`, PDF a UBL XML faktúr vygenerované z tejto databázy a pokyny v súbore `OBNOVA.txt`. Faktúry sú spolu v priečinku `faktury/` ako `faktura_<číslo>.pdf` a `faktura_<číslo>.xml`. Znaky, ktoré názov súboru nemôže obsahovať, napríklad lomku, nahradí pomlčka. Databázu obnovíš cez **Firmy → Import**. E-mailové prihlasovacie údaje a pripojenie na banku a digitálneho poštára treba po obnove doplniť samostatne.
 
 ## Aktualizácia
 
@@ -379,7 +402,7 @@ Aplikácia **nemá prihlasovanie**. Kto sa dostane na jej adresu, vidí a môže
 
 Aplikácia prijíma adresy `localhost`, `127.0.0.1` a `[::1]`. Príkaz `python -m app --host …` pridá aj zadanú adresu. Pri spustení cez uvicorn alebo pri počúvaní na všetkých rozhraniach pridaj ďalšie adresy do `FAKTURACIA_ALLOWED_HOSTS`. Formuláre sú chránené tokenom a kontrolou pôvodu požiadavky, ani to však nenahrádza prihlasovanie.
 
-**Kam aplikácia posiela údaje:** pri vyhľadávaní firmy do Registra právnických osôb, VIES alebo Autoformu odošle hľadaný text. Faktúry a zálohy odchádzajú iba cez e-mailovú službu, ktorú nastavíš. Ak pripojíš banku, aplikácia sa jej pri načítaní pýta na účty a pohyby, údaje o faktúrach jej neposiela. Pri dennej kontrole nových vydaní si aplikácia z GitHubu zistí číslo posledného vydania a stiahne poznámky k vydaniam. Neposiela pritom žiadne údaje o tebe, firme ani faktúrach, GitHub však ako každý server vidí tvoju IP adresu. Kontrolu môžeš vypnúť v **Nastaveniach**. Kontrola XML prebieha v počítači.
+**Kam aplikácia posiela údaje:** pri vyhľadávaní firmy do Registra právnických osôb, VIES alebo Autoformu odošle hľadaný text. Faktúry a zálohy odchádzajú iba cez e-mailovú službu, ktorú nastavíš. Ak pripojíš banku, aplikácia sa jej pri načítaní pýta na účty a pohyby, údaje o faktúrach jej neposiela. Ak pripojíš digitálneho poštára, pri pripojení a overení stavu mu pošle prístupové údaje a DIČ firmy. Faktúru a DIČ odberateľa dostane iba vtedy, keď pri nej zvolíš odoslanie cez Peppol. Pri dennej kontrole nových vydaní si aplikácia z GitHubu zistí číslo posledného vydania a stiahne poznámky k vydaniam. Neposiela pritom žiadne údaje o tebe, firme ani faktúrach, GitHub však ako každý server vidí tvoju IP adresu. Kontrolu môžeš vypnúť v **Nastaveniach**. Kontrola XML prebieha v počítači.
 
 Zraniteľnosť nahlás podľa [SECURITY.md](SECURITY.md).
 

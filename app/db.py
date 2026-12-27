@@ -317,8 +317,29 @@ def _m8_bank_transactions(c: sqlite3.Connection) -> None:
               "ON invoice_payments (bank_transaction_id, invoice_id)")
 
 
+def _m9_peppol_documents(c: sqlite3.Connection) -> None:
+    """Invoices handed over to the digital postman, with the exact XML (see app/peppol_invoices.py)."""
+    c.execute("""
+        CREATE TABLE peppol_documents (
+            invoice_id   INTEGER PRIMARY KEY REFERENCES invoices(id) ON DELETE CASCADE,
+            connector    TEXT NOT NULL,             -- see app/peppol.py
+            test         INTEGER NOT NULL,          -- 1: test environment, does not lock the invoice
+            sender       TEXT NOT NULL,
+            receiver     TEXT NOT NULL,
+            xml          BLOB NOT NULL,
+            state        TEXT NOT NULL,             -- "sending" until the postman answers
+            reason       TEXT NOT NULL DEFAULT '',
+            detail       TEXT NOT NULL DEFAULT '',
+            provider_id  TEXT NOT NULL DEFAULT '',  -- identifier given by the postman
+            fs_state     TEXT NOT NULL DEFAULT '',  -- report to the tax office
+            sent_at      TEXT NOT NULL DEFAULT '',
+            delivered_at TEXT NOT NULL DEFAULT '',
+            checked_at   TEXT NOT NULL DEFAULT ''
+        )""")
+
+
 MIGRATIONS = [_m1_base_schema, _m2_profiles, _m3_one_profile_per_file, _m4_invoice_payments, _m5_assets,
-              _m6_deleted_numbers, _m7_vat_regime, _m8_bank_transactions]
+              _m6_deleted_numbers, _m7_vat_regime, _m8_bank_transactions, _m9_peppol_documents]
 
 
 def _backup(path: Path) -> Path:

@@ -13,10 +13,37 @@
 <div class="flash err">XML faktúry nie je platné ({{ check.errors|length }}× chyba) – príjemca ho nemusí vedieť spracovať.
   Podrobnosti sú na <a href="{{ P }}/faktury/{{ inv.id }}">detaile faktúry</a>.</div>
 {% endif %}
-<form method="post" class="card grid1" data-draft="{{ 'open' if retry }}">
+<form method="post" class="card grid1" id="send-form" data-draft="{{ 'open' if retry or err }}">
   {% include "_csrf.html" %}
   {% if retry %}<input type="hidden" name="retry" value="1"><input type="hidden" name="bcc" value="{{ bcc }}">
-  {% if bcc %}<p class="muted">Skrytá kópia (Bcc): {{ bcc }}</p>{% endif %}{% endif %}
+  {% if bcc %}<p class="muted">Skrytá kópia (Bcc): {{ bcc }}</p>{% endif %}
+  {% else %}
+  <div class="send-channel">
+    {% if inv.locked %}
+    <p><b>Cez Peppol</b> faktúra už išla, <a href="{{ P }}/faktury/{{ inv.id }}#peppol">pozri jej stav</a>.</p>
+    {% elif not peppol_connection %}
+    <p class="muted"><b>Cez Peppol</b> sa zatiaľ poslať nedá, firma nemá <a href="{{ P }}/nastavenia?peppol=1#peppol">pripojeného poštára</a>.</p>
+    {% else %}
+    <label class="check"><input type="checkbox" name="peppol" value="1" id="send-peppol" {{ 'disabled' if peppol_problem }} {{ 'checked' if peppol_on and not peppol_problem }}
+      data-confirm="Odoslať faktúru {{ inv.number }} cez Peppol na adresu {{ peppol_receiver }}{{ ' v testovacej prevádzke?' if peppol_test else '? Potom sa už nedá upraviť, zmazať ani vziať späť.' }}">
+      <b>Poslať cez Peppol</b> <span class="muted">{{ peppol_label }}{% if peppol_receiver %} → {{ peppol_receiver }}{% endif %}</span></label>
+    {% if peppol_problem %}
+    <p class="muted">{{ peppol_problem }}</p>
+    {% else %}
+    {% if peppol_test %}<div class="flash warn">Pripojená je testovacia prevádzka. Faktúru dostane iba firma pridaná v testovacej sieti, skutočnému odberateľovi nepríde.</div>{% endif %}
+    {% if inv.issue_date != today %}<div class="flash warn" data-with-peppol>Faktúra má dátum vystavenia {{ inv.issue_date|d }}. Cez Peppol ju treba odoslať v deň vystavenia, zváž jeho úpravu.</div>{% endif %}
+    {% if peppol_force %}
+    <label class="check"><input type="checkbox" name="unregistered" value="1">
+      Odovzdať poštárovi, aj keď odberateľ v sieti nie je. Faktúru prevezme, ale odberateľovi ju teraz nedoručí, pošli mu ju aj e-mailom.</label>
+    {% endif %}
+    {% endif %}
+    {% if peppol_mandatory %}<div class="flash warn" data-without-peppol>Od 1. 1. 2027 sa tuzemským firmám posielajú e-faktúry. Bez Peppolu im pošli XML iným spôsobom, potrebuješ na to ich súhlas.</div>{% endif %}
+    {% endif %}
+  </div>
+  <label class="check"><input type="checkbox" id="send-email" {{ 'checked' if email_on }} {{ 'disabled' if email_setup_error }}> <b>Poslať e-mailom</b></label>
+  {% endif %}
+  {# a disabled fieldset is not submitted, which is how the server knows that no e-mail is wanted #}
+  <fieldset class="grid1" id="email-fields" {{ 'disabled' if not (retry or email_on) }}>
   <label>Komu <input name="to" value="{{ to }}" required placeholder="adresa@firma.sk, ďalšia@firma.sk"></label>
   <label>Kópia (Cc) <input name="cc" value="{{ cc }}"></label>
   <label>Predmet <input name="subject" value="{{ subject }}" required></label>
@@ -26,10 +53,12 @@
     <label class="check"><input type="checkbox" name="attach_xml" value="1" {{ 'checked' if attach_xml }}>
       priložiť aj samostatný súbor <b>{{ xml_name }}</b> (UBL / EN 16931)</label>
   </div>
+  </fieldset>
   <div class="actions-bar">
-    <button class="btn primary" {{ 'disabled' if email_setup_error }}>Odoslať</button>
+    <button class="btn primary" id="send-button" {{ 'disabled' if email_setup_error and (peppol_problem or inv.locked) }}>Odoslať</button>
     <a class="btn ghost" href="{{ P }}/faktury/{{ inv.id }}">Späť</a>
   </div>
 </form>
 {% endblock %}
-{% block scripts %}<script src="{{ static('draft.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ static('draft.js') }}"></script>
+<script src="{{ static('send.js') }}"></script>{% endblock %}

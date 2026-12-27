@@ -1,0 +1,32 @@
+{# State of an invoice sent through Peppol; see app/peppol.py Delivery for the states. #}
+{% set STATES = {
+  "sending": ("neisté odoslanie", "bad", "Spojenie sa prerušilo a nie je isté, či poštár faktúru prevzal. Skús to znova, dvakrát neodíde."),
+  "pending": ("odosiela sa", "partial", "Poštár faktúru prevzal a odovzdáva ju do siete."),
+  "submitted": ("odoslaná", "ok", "Faktúra je v sieti, čaká sa na potvrdenie od poštára odberateľa."),
+  "delivered": ("doručená", "ok", "Poštár odberateľa potvrdil prevzatie."),
+  "undeliverable": ("nedoručená", "partial", "Poštár faktúru prevzal, ale odberateľ ju zatiaľ cez Peppol prijať nevie. Pošli mu ju aj e-mailom s XML. Keď sa do siete pripojí, doručíš ju z portálu poštára."),
+  "rejected": ("odmietnutá", "bad", "Faktúru sa nepodarilo doručiť. Dohodni sa s odberateľom, ako mu tú istú faktúru pošleš inak. Nevystavuj namiesto nej novú."),
+  "failed": ("neodišla", "bad", "Odovzdanie do siete zlyhalo. Skús to znova."),
+} %}
+{% set FS = {"reported": "nahlásená", "pending": "čaká na nahlásenie", "not_required": "nehlási sa", "rejected": "hlásenie odmietnuté, pozri portál poštára"} %}
+{% set label, level, text = STATES.get(inv.peppol.state, ("stav " ~ inv.peppol.state, "muted", "Podrobnosti sú v portáli poštára.")) %}
+{% if peppol_badge %}<span class="badge {{ level }}">Peppol{{ ' test' if inv.peppol.test }}: {{ label }}</span>
+{% else %}
+<section class="card" id="peppol">
+  <h2>Peppol{{ ' (testovacia prevádzka)' if inv.peppol.test }} <span class="badge {{ level }}">{{ label }}</span></h2>
+  <p>{{ text }}</p>
+  {% if inv.peppol.detail %}<p class="muted">{{ inv.peppol.detail }}</p>{% endif %}
+  <p class="muted">Príjemca {{ inv.peppol.receiver }}
+    {%- if inv.peppol.sent_at %} · odoslaná {{ inv.peppol.sent_at|d }} o {{ inv.peppol.sent_at[11:16] }}{% endif %}
+    {%- if inv.peppol.delivered_at %} · doručená {{ inv.peppol.delivered_at|d }} o {{ inv.peppol.delivered_at[11:16] }}{% endif %}
+    {%- if inv.peppol.fs_state %} · Finančná správa: {{ FS.get(inv.peppol.fs_state, inv.peppol.fs_state) }}{% endif %}
+    {%- if inv.peppol.checked_at %} · overené {{ inv.peppol.checked_at|d }} o {{ inv.peppol.checked_at[11:16] }}{% endif %}</p>
+  <form method="post" action="{{ P }}/faktury/{{ inv.id }}/peppol/stav" class="inline">
+    {% include "_csrf.html" %}
+    {% if inv.peppol.state in ("sending", "failed") %}
+    <button class="btn" formaction="{{ P }}/faktury/{{ inv.id }}/peppol/znova">Skúsiť znova</button>
+    {% endif %}
+    {% if inv.peppol.provider_id %}<button class="btn">Overiť doručenie</button>{% endif %}
+  </form>
+</section>
+{% endif %}

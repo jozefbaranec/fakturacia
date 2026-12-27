@@ -66,6 +66,7 @@
       <td>
         {% include "_payment_status.html" %}
         {% if inv.sent_at %}<span class="badge muted" title="{{ inv.sent_to }}">Odoslaná</span>{% endif %}
+        {% if inv.peppol %}{% with peppol_badge = true %}{% include "_peppol_document.html" %}{% endwith %}{% endif %}
       </td>
       <td class="r actions">
         {% if not inv.is_paid %}

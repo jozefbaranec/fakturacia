@@ -51,6 +51,9 @@
     {% for bank, options in bank_connectors.items() %}{% include "_bank_connection.html" %}{% endfor %}
   </section>
 
+  <h2 id="peppol">Peppol</h2>
+  <section class="card">{% include "_peppol_connection.html" %}</section>
+
   <h2>Faktúry</h2>
   <section class="card grid4">
     <label>Formát čísla <input name="number_format" value="{{ s.number_format }}" required
@@ -182,6 +185,9 @@
   {% include "_csrf.html" %}
 </form>
 {% endfor %}{% endfor %}
+<form id="peppol-form" class="bank-form" method="post" action="{{ P }}/nastavenia/peppol/pripojit">
+  {% include "_csrf.html" %}
+</form>
 <form id="gmail-connection" method="post">
   {% include "_csrf.html" %}
 </form>

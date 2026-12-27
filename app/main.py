@@ -18,11 +18,12 @@ from starlette.concurrency import run_in_threadpool
 from starlette._utils import get_route_path
 from starlette.websockets import WebSocket
 
-from . import (backups, bank_payments, banks, db, feedback, gmail, invoices, logo, mailer, pdf, profiles, registry,
-               statement, ubl, updates, validate, vat, version, vies)
+from . import (backups, bank_payments, banks, db, feedback, gmail, invoices, logo, mailer, pdf, peppol,
+               peppol_invoices, profiles, registry, statement, ubl, updates, validate, vat, version, vies)
 from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
 from .invoices import PARTNER_FIELDS
 from .autoexit import SOCKET_PATH
+from .sapi import PeppolError
 from .security import (LocalHostMiddleware, allowed_hosts, csrf_cookie, protect_forms, same_origin_socket,
                        set_csrf_cookie)
 from .web import BASE, ui
@@ -397,6 +398,8 @@ def _check_xml(inv) -> validate.Result | str:
 @app.get("/faktury/{invoice_id}/upravit", response_class=HTMLResponse)
 def invoice_edit(request: Request, invoice_id: int):
     inv = _get(invoice_id)
+    if inv.locked:
+        return redirect(f"/faktury/{invoice_id}", err=invoices.SENT_LOCK)
     return render(request, "invoice_form.html", invoice_id=invoice_id,
                   **_invoice_form_ctx(inv.row, inv.items, partner_id=inv.partner_id))
 
@@ -462,7 +465,10 @@ def invoice_payment_delete(invoice_id: int, payment_id: int):
 
 @app.post("/faktury/{invoice_id}/zmazat")
 def invoice_delete(invoice_id: int):
-    invoices.delete(invoice_id)
+    try:
+        invoices.delete(invoice_id)
+    except ValueError as e:
+        return redirect(f"/faktury/{invoice_id}", err=str(e))
     return redirect("/faktury", msg="Faktúra bola zmazaná")
 
 
@@ -486,26 +492,67 @@ def invoice_preview(invoice_id: int):
     return HTMLResponse(pdf.render_html(_get(invoice_id)))
 
 
+def _send_page(request: Request, inv, **ctx) -> HTMLResponse:
+    """Ways to send an invoice; ctx may bring back what the user has already filled in."""
+    s, slug = db.get_settings(), db.current_path().stem
+    connection = peppol.connection(slug)
+    postman = peppol.connectors()[connection.connector] if connection else None
+    setup_error = mailer.setup_error(s, slug)
+    return render(request, "invoice_send.html", **{
+        "inv": inv, "today": date.today().isoformat(),
+        "to": inv.buyer.get("email", ""), "cc": inv.buyer.get("email_cc", ""),
+        "subject": mailer.fill(s["email_subject"], inv, s), "body": mailer.fill(s["email_body"], inv, s),
+        "email_setup_error": setup_error, "email_on": not setup_error,
+        "check": _check_xml(inv), "attach_xml": True,
+        "pdf_name": pdf.pdf_filename(inv), "xml_name": pdf.xml_filename(inv),
+        "peppol_connection": connection, "peppol_problem": peppol_invoices.problem(inv, connection),
+        "peppol_receiver": ubl.participants(inv)[1], "peppol_mandatory": peppol_invoices.is_mandatory(inv),
+        "peppol_label": postman.label if postman else "", "peppol_test": bool(postman and postman.test),
+    } | ctx)
+
+
 @app.get("/faktury/{invoice_id}/odoslat", response_class=HTMLResponse)
 def invoice_send_form(request: Request, invoice_id: int):
-    inv = _get(invoice_id)
-    s = db.get_settings()
-    return render(
-        request, "invoice_send.html", inv=inv,
-        to=inv.buyer.get("email", ""), cc=inv.buyer.get("email_cc", ""),
-        subject=mailer.fill(s["email_subject"], inv, s),
-        body=mailer.fill(s["email_body"], inv, s),
-        email_setup_error=mailer.setup_error(s, db.current_path().stem),
-        check=_check_xml(inv), attach_xml=True, pdf_name=pdf.pdf_filename(inv), xml_name=pdf.xml_filename(inv),
-    )
+    return _send_page(request, _get(invoice_id))
 
 
 @app.post("/faktury/{invoice_id}/odoslat")
 async def invoice_send(request: Request, invoice_id: int):
     inv = _get(invoice_id)
     form = await request.form()
-    s = db.get_settings()
     retry = form.get("retry") == "1"  # only for the addresses refused before
+    by_email = "to" in form
+    sent = ""
+    if not retry and form.get("peppol") == "1":
+        # before the e-mail, so that both carry the same XML
+        try:
+            document = await run_in_threadpool(peppol_invoices.send, db.current_path().stem, invoice_id,
+                                               unregistered=form.get("unregistered") == "1")
+        except PeppolError as e:
+            filled = {k: form.get(k, "") for k in ("to", "cc", "subject", "body")} if by_email else {}
+            return _send_page(request, _get(invoice_id), err=str(e) + (" E-mail nebol odoslaný." if by_email else ""),
+                              peppol_on=True, peppol_force=isinstance(e, peppol_invoices.NotRegistered),
+                              email_on=by_email, attach_xml=bool(form.get("attach_xml")) or not by_email, **filled)
+        sent = _peppol_sent(document)
+        inv = _get(invoice_id)
+    elif not by_email:
+        return _send_page(request, inv, err="Vyber, či faktúru poslať cez Peppol alebo e-mailom.")
+    if not by_email:
+        return redirect(f"/faktury/{invoice_id}", msg=sent)
+    return _send_email(request, inv, form, retry, sent)
+
+
+def _peppol_sent(document: invoices.PeppolDocument) -> str:
+    if document.state == "undeliverable":
+        return "Poštár faktúru prevzal, odberateľ ju však cez Peppol zatiaľ prijať nevie."
+    if document.state in ("rejected", "failed"):
+        return "Faktúru sa cez Peppol nepodarilo doručiť, podrobnosti sú na jej detaile."
+    return "Faktúra odišla cez Peppol."
+
+
+def _send_email(request: Request, inv, form, retry: bool, sent: str) -> Response:
+    """sent: what has already happened with the invoice through Peppol."""
+    s = db.get_settings()
     if retry:
         s["smtp_bcc"] = form.get("bcc", "")
     atts = [(pdf.pdf_filename(inv), pdf.build(inv), "application", "pdf")]
@@ -517,14 +564,14 @@ async def invoice_send(request: Request, invoice_id: int):
                                subject=form.get("subject", ""), body=form.get("body", ""),
                                attachments=atts)
     except Exception as e:
-        error = f"Odoslanie zlyhalo: {e}"
+        error = f"{sent} E-mail sa odoslať nepodarilo: {e}" if sent else f"Odoslanie zlyhalo: {e}"
         if retry:  # stay with the refused addresses
             return _retry_form(request, inv, form, form.get("to", ""), form.get("cc", ""), form.get("bcc", ""), error)
-        return redirect(f"/faktury/{invoice_id}/odoslat", err=error)
+        return redirect(f"/faktury/{inv.id}/odoslat", err=error)
     reached = any(address not in delivery.refused for address in delivery.to)
-    invoices.record_delivery(invoice_id, delivery.accepted, reached=reached, append=retry)
+    invoices.record_delivery(inv.id, delivery.accepted, reached=reached, append=retry)
     if not delivery.refused:
-        return redirect(f"/faktury/{invoice_id}", msg="Faktúra bola odoslaná")
+        return redirect(f"/faktury/{inv.id}", msg=f"{sent} E-mail bol odoslaný." if sent else "Faktúra bola odoslaná")
 
     # Offer another attempt for the refused addresses only, so the others get no duplicate.
     to, cc, bcc = ([a for a in group if a in delivery.refused]
@@ -535,18 +582,34 @@ async def invoice_send(request: Request, invoice_id: int):
         to, bcc = bcc, []
     return _retry_form(
         request, inv, form, ", ".join(to), ", ".join(cc), ", ".join(bcc),
-        f"Server odmietol: {delivery.refused_text}. Prijal: {', '.join(delivery.accepted)}. "
+        (f"{sent} " if sent else "") + f"Server odmietol: {delivery.refused_text}. Prijal: {', '.join(delivery.accepted)}. "
         "Oprav adresu a odošli znova. Správa pôjde iba na adresy uvedené nižšie.",
     )
 
 
 def _retry_form(request: Request, inv, form, to: str, cc: str, bcc: str, error: str) -> HTMLResponse:
-    return render(
-        request, "invoice_send.html", inv=inv, retry=True, to=to, cc=cc, bcc=bcc,
-        subject=form.get("subject", ""), body=form.get("body", ""), attach_xml=bool(form.get("attach_xml")),
-        email_setup_error="", check=_check_xml(inv), err=error,
-        pdf_name=pdf.pdf_filename(inv), xml_name=pdf.xml_filename(inv),
-    )
+    return _send_page(request, inv, retry=True, to=to, cc=cc, bcc=bcc, subject=form.get("subject", ""),
+                      body=form.get("body", ""), attach_xml=bool(form.get("attach_xml")), email_setup_error="",
+                      err=error)
+
+
+@app.post("/faktury/{invoice_id}/peppol/stav")
+def invoice_peppol_refresh(invoice_id: int):
+    return _peppol_action(invoice_id, peppol_invoices.refresh, "Stav doručenia bol overený")
+
+
+@app.post("/faktury/{invoice_id}/peppol/znova")
+def invoice_peppol_resume(invoice_id: int):
+    return _peppol_action(invoice_id, peppol_invoices.resume)
+
+
+def _peppol_action(invoice_id: int, action, msg: str = "") -> RedirectResponse:
+    _get(invoice_id)
+    try:
+        document = action(db.current_path().stem, invoice_id)
+    except PeppolError as e:
+        return redirect(f"/faktury/{invoice_id}", err=str(e))
+    return redirect(f"/faktury/{invoice_id}", msg=msg or _peppol_sent(document))
 
 
 # ---------------- bank payments ----------------
@@ -820,9 +883,21 @@ def _render_settings(request: Request, settings: dict, *, preview_number: str = 
         bank_origin, bank_local_error = _bank_origin(request), ""
     except banks.BankError as exc:
         bank_origin, bank_local_error = "", str(exc)
+    try:
+        _peppol_origin(request)
+        peppol_local_error = ""
+    except PeppolError as exc:
+        peppol_local_error = str(exc)
+    try:
+        peppol_id = peppol.participant(settings)
+    except PeppolError:
+        peppol_id = ""
     found = logo.get()
     response = render(request, "settings.html", s=settings, slug=slug, bank_local_error=bank_local_error,
                       bank_open=request.query_params.get("banka", ""),
+                      peppol_open="peppol" in request.query_params, peppol_local_error=peppol_local_error,
+                      peppol_id=peppol_id, peppol_connection=peppol.connection(slug),
+                      peppol_connectors=peppol.connectors(),
                       bank_connectors=_bank_connectors(slug, bank_origin), bank_names=banks.names(),
                       bank_listed=banks.listed(settings["bank_name"]), logo_version=found[2] if found else None,
                       password_env=mailer.password_env(slug),
@@ -1092,6 +1167,57 @@ def bank_disconnect(request: Request, connector_id: str):
     except OSError:
         return _bank_error(connector_id, "Banku sa nepodarilo odpojiť.")
     return redirect("/nastavenia", msg="Banka bola odpojená z aplikácie. Načítané platby ostali uložené")
+
+
+# ---------------- digital postman ----------------
+
+def _peppol_origin(request: Request) -> str:
+    return _local_origin(request, PeppolError, "Peppolu")
+
+
+def _peppol_result(msg: str = "", err: str = "") -> RedirectResponse:
+    """Back to the settings with the Peppol part open; an error is shown there."""
+    return redirect("/nastavenia?" + urlencode({"peppol": 1} | ({"err": err} if err else {"msg": msg})) + "#peppol")
+
+
+@app.post("/nastavenia/peppol/pripojit")
+async def peppol_connect(request: Request):
+    form = await request.form()
+    try:
+        _peppol_origin(request)
+        # DIČ may have been filled in just now, so the rest of the settings is saved first
+        values = {k: v for k, v in form.items() if k in db.DEFAULT_SETTINGS and isinstance(v, str)}
+        if errors := _settings_errors(values):
+            return _render_settings(request, db.get_settings() | values, **errors)
+        db.save_settings(values)
+        await run_in_threadpool(
+            peppol.connect, db.current_path().stem,
+            *(str(form.get(k) or "") for k in ("connector", "client_id", "client_secret")), db.get_settings())
+    except PeppolError as exc:
+        return _peppol_result(err=str(exc))
+    return _peppol_result("Prístup k poštárovi je overený a uložený")
+
+
+@app.post("/nastavenia/peppol/stav")
+def peppol_refresh(request: Request):
+    try:
+        _peppol_origin(request)
+        peppol.refresh(db.current_path().stem, db.get_settings())
+    except PeppolError as exc:
+        return _peppol_result(err=str(exc))
+    return _peppol_result("Stav firmy u poštára bol overený")
+
+
+@app.post("/nastavenia/peppol/odpojit")
+def peppol_disconnect(request: Request):
+    try:
+        _peppol_origin(request)
+        peppol.disconnect(db.current_path().stem)
+    except PeppolError as exc:
+        return _peppol_result(err=str(exc))
+    except OSError:
+        return _peppol_result(err="Poštára sa nepodarilo odpojiť.")
+    return _peppol_result("Prístup k poštárovi bol z aplikácie odstránený")
 
 
 # ---------------- updates ----------------
