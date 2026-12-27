@@ -526,15 +526,15 @@ Pravidlá na kontrolu XML sú v `app/rules/`, ich verzie v `app/rules/VERSIONS.t
 
 ## Licencia
 
-Od verzie 1.10.0 je aplikácia pod [Business Source License 1.1](LICENSE). Kód je verejný, môžeš ho čítať, upravovať aj šíriť ďalej pod tou istou licenciou. Nie je to však open source licencia, ostré používanie má podmienky:
+Od verzie 2.0.0 je aplikácia pod [Business Source License 1.1](LICENSE). Kód je verejný, môžeš ho čítať, upravovať aj šíriť ďalej pod tou istou licenciou. Nie je to však open source licencia, ostré používanie má podmienky:
 
 - **Obrat do 200 000 € ročne: zadarmo.** Počítajú sa všetky výnosy firmy bez DPH za posledné skončené účtovné obdobie, v jednoduchom účtovníctve alebo pri paušálnych výdavkoch príjmy z podnikania. Nová firma má aplikáciu zadarmo aspoň do konca prvého účtovného obdobia.
 - **Vyšší obrat: treba licenciu od autora.** Napíš na [fakturacia@zpis.sk](mailto:fakturacia@zpis.sk). Aplikáciu môžeš bez nej používať ešte 6 mesiacov od konca obdobia, v ktorom firma hranicu prekročila. Vyskúšať si ju môžeš bez licencie.
-- **K svojim dokladom máš prístup vždy.** Zobraziť, exportovať a zálohovať ich môžeš aj bez licencie.
+- **K dokladom z obdobia, keď si aplikáciu smel používať, máš prístup vždy.** Zobraziť, exportovať a zálohovať ich môžeš aj potom bez licencie, bez ohľadu na obrat.
 - **Účtovník** ju môže používať pre klientov, ktorí tieto podmienky spĺňajú. Ponúkať samotnú aplikáciu iným ako platenú alebo hostovanú službu bez súhlasu autora nemožno.
 
 Aplikácia nič neblokuje a o obrate nikomu nič neposiela. Ak faktúry v eurách za minulý rok presiahnu hranicu, iba na to upozorní v zozname faktúr.
 
-Každá verzia prejde štyri roky po zverejnení pod licenciu MIT. Verzie do 1.9.0 sú pod licenciou MIT natrvalo. Toto je zhrnutie, záväzné je znenie v súbore [LICENSE](LICENSE).
+Každá verzia prejde štyri roky po zverejnení pod licenciu MIT. Vydania do 1.9.0 a kód zverejnený pred zmenou licencie ostávajú pod licenciou MIT natrvalo. Toto je zhrnutie, záväzné je znenie v súbore [LICENSE](LICENSE).
 
 Pravidlá v `app/rules/` pochádzajú od iných autorov a majú vlastné podmienky, pozri [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
