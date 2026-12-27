@@ -19,7 +19,7 @@ from starlette._utils import get_route_path
 from starlette.websockets import WebSocket
 
 from . import (backups, bank_payments, banks, db, feedback, gmail, invoices, licensing, logo, mailer, pdf,
-               peppol, peppol_invoices, profiles, received, registry, statement, ubl, ubl_diff, updates, validate, vat,
+               peppol, peppol_invoices, profiles, received, registry, schedule, statement, ubl, ubl_diff, updates, validate, vat,
                version, vies)
 from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
 from .invoices import PARTNER_FIELDS
@@ -647,7 +647,7 @@ def received_list(request: Request, status: str = "", q: str = "", year: str = "
                   unpaid_totals=sorted(totals.items()) or [("EUR", dec(0))],
                   overdue_count=sum(d.is_overdue for d in unpaid), connection=connection,
                   wiped_after=received.wiped_after(connection.connector) if connection else None,
-                  last=received.last(slug), today=date.today().isoformat())
+                  background=_background(), last=received.last(slug), today=date.today().isoformat())
 
 
 @app.post("/prijate/nacitat")
@@ -1129,7 +1129,7 @@ def _render_settings(request: Request, settings: dict, *, preview_number: str = 
                       gmail_local_error=gmail_local_error,
                       google_configured=gmail.configured(), preview_number=preview_number,
                       number_format_error=number_format_error, due_days_error=due_days_error,
-                      update_checks=updates.enabled())
+                      update_checks=updates.enabled(), background=_background())
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -1230,6 +1230,26 @@ async def settings_update_checks(request: Request):
     on = (await request.form()).get("enabled") == "1"
     updates.set_enabled(on)
     return redirect("/nastavenia", msg=f"Kontrola nových vydaní je {'zapnutá' if on else 'vypnutá'}")
+
+
+def _background() -> dict:
+    """Check for received invoices while the application is closed; one task for all copies of it."""
+    owner = schedule.owner()
+    return {"supported": schedule.supported(), "enabled": owner == schedule.this_copy(db.DATA_DIR),
+            "other": owner.root if owner and owner != schedule.this_copy(db.DATA_DIR) else None}
+
+
+@app.post("/nastavenia/kontrola")
+async def settings_background_check(request: Request):
+    on = (await request.form()).get("enabled") == "1"
+    try:
+        if on:
+            await run_in_threadpool(schedule.enable, schedule.this_copy(db.DATA_DIR))
+        elif _background()["enabled"]:
+            await run_in_threadpool(schedule.disable)
+    except schedule.ScheduleError as exc:
+        return redirect("/nastavenia", err=str(exc))
+    return redirect("/nastavenia", msg=f"Kontrola prijatých faktúr na pozadí je {'zapnutá' if on else 'vypnutá'}")
 
 
 def _check_updates() -> str:

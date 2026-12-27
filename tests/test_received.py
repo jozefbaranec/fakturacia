@@ -2,11 +2,12 @@ import base64
 import threading
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from lxml import html
 
-from app import db, invoices, pdf, peppol, profiles, received, ubl, ubl_reader, verteco
+from app import db, invoices, locks, pdf, peppol, profiles, received, schedule, ubl, ubl_reader, verteco
 from app.calc import Line
 from app.main import app
 from app.sapi import INVOICE, WIPED, Downloaded, PeppolError, Received
@@ -48,7 +49,6 @@ class Postman:
 @pytest.fixture(autouse=True)
 def postman(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(received, "_last", {})
     found = Postman()
     monkeypatch.setattr(verteco.Verteco, "received", lambda self, access, **k: found.received(access, **k))
     monkeypatch.setattr(verteco.Verteco, "download", lambda self, access, i: found.download(access, i))
@@ -266,6 +266,56 @@ def test_documents_are_in_the_export(postman):
         assert received.load(received.list_all()[0].id).xml == xml()
     finally:
         db.release(token)
+
+
+def test_state_is_shared_by_processes(postman):
+    assert received.last("firma") is None
+    postman.failures["received",] = PeppolError("výpadok", retryable=True)
+    assert received.download_all() == received.AllDownloads(0, True, True)
+    since = received._state()["firma"]["failing_since"]
+    received.download_all()
+    assert received._state()["firma"]["failing_since"] == since and received.last("firma").error == "výpadok"
+    postman.failures.clear()
+    postman.documents = {"a": xml()}
+    assert received.download_all() == received.AllDownloads(1, False, False)
+    assert received.last("firma").error == ""
+    received._state_path().write_text("{broken", encoding="utf-8")
+    assert received.last("firma") is None
+
+
+def test_long_failure_is_announced_once(postman):
+    postman.failures["received",] = PeppolError("výpadok", retryable=True)
+    received.download_all()
+    assert not received.failing_long()
+    state = received._state()
+    state["firma"]["failing_since"] = "2026-01-01T10:00"
+    received._save_state(state)
+    received.download_all()
+    assert received.failing_long() and not received.failing_long()
+    received.download_all()
+    assert not received.failing_long()
+
+
+def test_download_waits_for_another_process(monkeypatch):
+    monkeypatch.setattr(received, "WAIT", 0)
+    with locks.held(db.DATA_DIR / locks.DOWNLOAD), pytest.raises(PeppolError, match="na pozadí"):
+        received.download("firma")
+
+
+def test_background_check_in_settings(client, postman):
+    assert "aplikácii je vypnutá" in client.get("/p/firma/nastavenia").text
+    postman.available_until = "2027-01-10T10:00:00Z"
+    store(postman, xml())
+    assert "zapni <a" in client.get("/p/firma/prijate").text
+    client.post("/p/firma/nastavenia/kontrola", data={"enabled": "1"})
+    assert "aplikácii je zapnutá" in client.get("/p/firma/nastavenia").text
+    assert "každé 4 hodiny" in client.get("/p/firma/prijate").text
+    client.post("/p/firma/nastavenia/kontrola", data={"enabled": "0"})
+    assert schedule.owner() is None
+    schedule.enable(schedule.Copy(Path("/stara/kopia"), Path("/stara/kopia/data")))
+    assert "v inej kópii aplikácie" in client.get("/p/firma/nastavenia").text
+    client.post("/p/firma/nastavenia/kontrola", data={"enabled": "0"})  # an old page must not turn off the other copy
+    assert schedule.owner()
 
 
 # ---------- payments ----------

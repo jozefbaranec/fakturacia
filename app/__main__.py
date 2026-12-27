@@ -17,7 +17,7 @@ from pathlib import Path
 
 import uvicorn
 
-MAX_LOG = 1_000_000  # bytes; a larger log starts over
+from .logfile import log_to
 
 
 def _port_open(host: str, port: int) -> bool:
@@ -61,13 +61,6 @@ def _browser_helper(url: str, host: str, port: int, auto: bool) -> None:
             print(f"  Prehliadač sa nepodarilo otvoriť – otvor ručne {url}", flush=True)
 
 
-def _log_to(path: Path) -> None:
-    """Without a terminal (or with pythonw, where stdout is None) write the output to a file."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    mode = "w" if path.exists() and path.stat().st_size > MAX_LOG else "a"
-    sys.stdout = sys.stderr = path.open(mode, encoding="utf-8", buffering=1)
-
-
 @contextmanager
 def _recorded(host: str, port: int):
     """Lets scripts/update.py find out that a server uses the data."""
@@ -94,7 +87,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--log-file", type=Path, help="zapisovať výstup do súboru namiesto terminálu")
     args = ap.parse_args(argv)
     if args.log_file:
-        _log_to(args.log_file)
+        log_to(args.log_file)
 
     shown_host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
     authority = f"[{shown_host}]" if ":" in shown_host else shown_host

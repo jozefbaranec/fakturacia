@@ -83,5 +83,22 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (-not (Test-Path .pango)) { throw 'Pango was not downloaded' }
 
+      - name: Check for received invoices in the background
+        shell: powershell
+        run: |
+          uv run --locked python -c "from pathlib import Path; from app import schedule as s; s.enable(s.this_copy(Path('data'))); assert s.owner() == s.this_copy(Path('data'))"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          schtasks /Run /TN Fakturacia-kontrola
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          for ($i = 0; $i -lt 60 -and -not (Test-Path data/kontrola.log); $i++) { Start-Sleep 1 }
+          Start-Sleep 5
+          Get-Content data/kontrola.log -Encoding UTF8
+          if (-not (Select-String -Path data/kontrola.log -Pattern ': 0\.' -Quiet)) { throw 'The check did not run' }
+          uv run --locked python -c "from app import schedule as s; s.disable(); assert s.owner() is None"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmd /c "schtasks /Query /TN Fakturacia-kontrola >nul 2>&1"  # PowerShell would stop at the expected error
+          if ($LASTEXITCODE -eq 0) { throw 'The task is still there' }
+          uv run --locked python -m pytest -q tests/test_schedule.py
+
       - name: Create PDF invoices
         run: uv run --locked python -m pytest -q tests/test_pango.py tests/test_pdf_accessibility.py

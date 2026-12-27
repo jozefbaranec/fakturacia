@@ -6,7 +6,7 @@
 {% if last and last.error and not err %}<div class="flash err">Posledné načítanie zlyhalo. {{ last.error }}</div>{% endif %}
 {% if wiped_after is not none %}
 <div class="flash warn"><b>Poštár prijaté faktúry maže {{ wiped_after }} {{ 'deň' if wiped_after == 1 else 'dni' if 2 <= wiped_after <= 4 else 'dní' }} po prijatí.</b>
-  Aplikácia ich sťahuje, iba keď je otvorená. {% if connection.connector == 'verteco' %}V portáli Verteco zapni v detaile firmy <b>Archív dát</b> pre prijaté doklady. {% endif %}Dovtedy ju otváraj častejšie.
+  Aplikácia ich sťahuje {{ "každé 4 hodiny, ale iba pri zapnutom počítači" if background.enabled else "iba vtedy, keď je otvorená" }}. {% if connection.connector == 'verteco' %}V portáli Verteco zapni v detaile firmy <b>Archív dát</b> pre prijaté doklady. {% endif %}Dovtedy ju otváraj častejšie{% if background.supported and not background.enabled %} alebo zapni <a href="{{ P }}/nastavenia#kontrola">kontrolu na pozadí</a>{% endif %}.
   <span class="muted">Údaj je z posledného prijatého dokladu.</span></div>
 {% endif %}
 {% if connection.state in ("missing", "unverified", "rejected", "registering", "elsewhere", "sending") %}
@@ -16,7 +16,7 @@
   <form method="post" action="{{ P }}/prijate/nacitat" class="bank-sync">
     {% include "_csrf.html" %}
     <button class="btn primary">Načítať od poštára</button>
-    <span class="muted">{% if last %}naposledy {{ last.at|d }} o {{ last.at[11:16] }}{% else %}od spustenia aplikácie ešte nenačítané{% endif %}</span>
+    <span class="muted">{% if last %}naposledy {{ last.at|d }} o {{ last.at[11:16] }}{% else %}ešte nenačítané{% endif %}</span>
     <details class="received-more">
       <summary>Chýbajú staršie doklady?</summary>
       <p class="muted">Po obnove firmy zo staršej zálohy môžu chýbať doklady, ktoré poštár už považuje za prevzaté. Načítajú sa znova, ak ich ešte má uložené.</p>

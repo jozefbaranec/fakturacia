@@ -160,6 +160,22 @@
       Platí pre všetky faktúry firmy, aj už vystavené.</small>
   </div>
 </section>
+{% if background.supported %}
+<h2 id="kontrola">Prijaté faktúry na pozadí</h2>
+<section class="card logo-actions">
+  <form method="post" action="{{ P }}/nastavenia/kontrola">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="enabled" value="{{ '0' if background.enabled else '1' }}">
+    <span>Kontrola pri zavretej aplikácii je {{ 'zapnutá' if background.enabled else 'vypnutá' }}.</span>
+    <button class="btn small">{{ 'Vypnúť' if background.enabled else 'Zapnúť' }}</button>
+  </form>
+  {% if background.other %}
+  <div class="flash warn">Kontrola je zapnutá v inej kópii aplikácie: {{ background.other }}. Faktúry sa ukladajú tam. Zapnutím ju presunieš sem.</div>
+  {% endif %}
+  <small class="muted">Platí pre všetky firmy pripojené k poštárovi. Počítač ich skontroluje každé 4 hodiny, zmeškanú kontrolu po zapnutí doplní a nové doklady oznámi.
+    Pri vypnutom počítači sa nestiahne nič, preto maj v portáli poštára zapnutý aj archív.</small>
+</section>
+{% endif %}
 <h2 id="aktualizacie">Aktualizácie</h2>
 <section class="card logo-actions">
   {% if app_copy.is_dev %}

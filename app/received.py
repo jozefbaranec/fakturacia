@@ -14,13 +14,14 @@ import secrets
 import threading
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from itertools import zip_longest
+from pathlib import Path
 from functools import cached_property
 
-from . import db, peppol, profiles, ubl_diff, ubl_reader
+from . import db, locks, peppol, profiles, ubl_diff, ubl_reader
 from .calc import dec, money, parse_amount
 from .invoices import Payment, _iso_date
 from .peppol import Connection, Postman
@@ -457,6 +458,15 @@ class Download:
     failed: int = 0
     wiped: int = 0  # recorded without the content, the postman no longer has it
     error: str = ""  # the first one
+    retry: bool = False  # an outage, the rest may succeed later
+
+
+@dataclass(frozen=True)
+class AllDownloads:
+    """Of all companies."""
+    new: int
+    failed: bool
+    retry: bool
 
 
 @dataclass(frozen=True)
@@ -466,23 +476,72 @@ class LastDownload:
 
 
 _lock = threading.Lock()
-_last: dict[str, LastDownload] = {}  # by company; only in memory, it is not worth a changed backup
+WAIT = 120  # seconds for another process
+LONG = timedelta(days=1)
+
+
+def _state_path() -> Path:
+    return db.DATA_DIR / "prijate.json"
+
+
+def _state() -> dict[str, dict]:
+    """Last download of every company; not in its database, which would then need a new backup every hour."""
+    try:
+        found = json.loads(_state_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _save_state(state: dict[str, dict]) -> None:
+    draft = _state_path().with_suffix(".tmp")
+    draft.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    draft.replace(_state_path())
+
+
+def _finished(slug: str, error: str = "") -> None:
+    state = _state()
+    previous = state.get(slug, {})
+    state[slug] = {"at": _now(), "error": error}
+    if error:
+        state[slug] |= {"failing_since": previous.get("failing_since") or _now(), "announced": previous.get("announced", False)}
+    _save_state(state)
 
 
 def last(slug: str) -> LastDownload | None:
-    return _last.get(slug)
+    found = _state().get(slug)
+    return LastDownload(found["at"], found["error"]) if found else None
+
+
+def failing_long() -> bool:
+    """Whether a connected company has not been downloaded for a day; only once for every such period."""
+    with locks.held(db.DATA_DIR / locks.DOWNLOAD, WAIT) as free:
+        state = _state()
+        found = [s for slug, s in state.items() if s.get("error") and not s.get("announced") and _receives(slug)
+                 and datetime.now() - datetime.fromisoformat(s["failing_since"]) >= LONG]
+        if not free or not found:
+            return False
+        for s in found:
+            s["announced"] = True
+        _save_state(state)
+        return True
 
 
 def download(slug: str, *, everything: bool = False) -> Download:
     """Store new documents of the current company. everything: also those acknowledged earlier,
     e.g. after the company was restored from an older backup."""
-    with _lock:
+    with _lock, locks.held(db.DATA_DIR / locks.DOWNLOAD, WAIT) as free:
+        if not free:
+            raise PeppolError("Doklady práve načítava kontrola na pozadí. Skús to o chvíľu.", retryable=True)
         try:
             done = _download(slug, everything)
         except PeppolError as exc:
-            _last[slug] = LastDownload(_now(), str(exc))
+            _finished(slug, str(exc))
             raise
-        _last[slug] = LastDownload(_now(), done.error)
+        except Exception:
+            _finished(slug, "Neočakávaná chyba aplikácie.")
+            raise
+        _finished(slug, done.error)
         return done
 
 
@@ -504,7 +563,7 @@ def _download(slug: str, everything: bool) -> Download:
             failed += 1
             error = error or str(exc)
             if exc.retryable:  # an outage or too many requests
-                break
+                return Download(added, failed, wiped, error, retry=True)
     return Download(added, failed, wiped, error)
 
 
@@ -567,24 +626,34 @@ def _insert(c, values: dict) -> int:
                      list(values.values())).lastrowid
 
 
-def download_all(stop: threading.Event) -> None:
+def _receives(slug: str) -> bool:
+    connection = peppol.connection(slug)
+    return bool(connection) and connection.state not in (*NOT_CHOSEN, "sending")
+
+
+def download_all(stop: threading.Event | None = None) -> AllDownloads:
     """New documents of every company that receives through its postman."""
+    new, failed, retry = 0, False, False
     for path in profiles.profile_paths():
-        if stop.is_set():
-            return
-        connection = peppol.connection(path.stem)
-        if not connection or connection.state in (*NOT_CHOSEN, "sending"):
+        if stop and stop.is_set():
+            break
+        if not _receives(path.stem):
             continue
         try:
             token = db.use(path)
             try:
-                download(path.stem)
+                done = download(path.stem)
             finally:
                 db.release(token)
+            new += done.added + done.wiped
+            failed, retry = failed or bool(done.failed), retry or done.retry
         except PeppolError as exc:  # shown in the list of documents
+            failed, retry = True, retry or exc.retryable
             log.warning("Prijaté faktúry firmy %s sa nepodarilo načítať: %s", path.stem, exc)
         except Exception:
+            failed = True
             log.exception("Načítanie prijatých faktúr firmy %s zlyhalo", path.stem)
+    return AllDownloads(new, failed, retry)
 
 
 def run(stop: threading.Event) -> None:

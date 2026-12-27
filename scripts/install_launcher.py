@@ -28,6 +28,8 @@ from PIL import Image
 NAME = "Fakturácia"
 COMMENT = "Vystavovanie faktúr"
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+from app import schedule  # noqa: E402
 ICON = REPO / "app" / "static" / "icon.png"
 LOG = REPO / "data" / "fakturacia.log"
 PORT_FILE = REPO / "data" / "launcher-port.txt"
@@ -332,6 +334,29 @@ def remove_from_desktop() -> list[Path]:
         return []
 
 
+def move_background_check() -> None:
+    """The check for received invoices follows the icon, otherwise the old copy would keep taking them over."""
+    owner = schedule.owner()
+    if not owner:
+        return
+    try:
+        schedule.enable(owner if owner.root == REPO else schedule.Copy(REPO, REPO / "data"))
+        print("Kontrola prijatých faktúr na pozadí používa túto kópiu.")
+    except schedule.ScheduleError as exc:
+        print(f"{exc} Zapni ju znova v Nastaveniach.")
+
+
+def remove_background_check() -> None:
+    owner = schedule.owner()
+    if not owner or owner.root != REPO:
+        return
+    try:
+        schedule.disable()
+        print("Kontrola prijatých faktúr na pozadí je vypnutá.")
+    except schedule.ScheduleError as exc:
+        print(exc)
+
+
 def instructions(system: str, port: int, on_desktop: bool) -> str:
     """The last thing the installation prints."""
     name = "Fakturacia" if system == "win32" else NAME
@@ -375,6 +400,7 @@ def main(argv: list[str] | None = None) -> None:
             print("Žiadna ikona tejto kópie aplikácie sa nenašla.")
         elif sys.platform == "darwin":
             print("Ak je ikona aj v Docku, potiahni ju von.")
+        remove_background_check()
         print(f"Faktúry a nastavenia ostali v priečinku {REPO}. Ak ho zmažeš, prídeš aj o ne.")
         return
 
@@ -391,6 +417,7 @@ def main(argv: list[str] | None = None) -> None:
     PORT_FILE.write_text(f"{port}\n", encoding="utf-8")
     for path in created:
         print("OK →", path)
+    move_background_check()
     print(instructions(sys.platform, port, on_desktop=len(created) > 1))
 
 

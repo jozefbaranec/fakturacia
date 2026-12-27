@@ -144,6 +144,20 @@ def test_reinstall_keeps_chosen_port(tmp_path, monkeypatch):
     assert ports == [8765, 9000, 9000, 9001, 9001, 8765]
 
 
+def test_background_check_follows_the_icon(tmp_path, monkeypatch, capsys):
+    schedule = launcher.schedule
+    launcher.move_background_check()
+    assert schedule.owner() is None  # the installation never turns it on
+    old = schedule.Copy(tmp_path / "stara", tmp_path / "stara" / "data")
+    schedule.enable(old)
+    launcher.remove_background_check()
+    assert schedule.owner() == old  # belongs to another copy
+    launcher.move_background_check()
+    assert schedule.owner() == schedule.Copy(launcher.REPO, launcher.REPO / "data")
+    launcher.remove_background_check()
+    assert schedule.owner() is None
+
+
 BAD_PORTS = ["", "0", "65536", "99999999999999999999", "-1", "80a", "80.5"]
 
 
