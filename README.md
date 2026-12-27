@@ -253,7 +253,7 @@ Testovacia prevádzka má samostatný účet aj kľúče. Firma má naraz jedno 
 
 Prístup sa ukladá nešifrovane v `data/peppol/`, mimo databázy firmy, exportu a záloh e-mailom. **Odpojiť v aplikácii** zmaže iba uložený prístup. Kľúč zrušíš v portáli Verteco a výber poštára sa tým nemení.
 
-Spojenie je napísané podľa dokumentácie Verteco a národného rozhrania SAPI-SK 1.0. So skutočným účtom ešte vyskúšané nebolo.
+Spojenie je napísané podľa dokumentácie Verteco a národného rozhrania SAPI-SK 1.0. Odoslanie je vyskúšané v testovacej prevádzke Verteco medzi dvoma firmami v jednom účte. Ostrá prevádzka, doručenie cez iného poštára a odoslanie faktúry neplatiteľa DPH ešte vyskúšané neboli.
 
 ## Firmy a dáta
 
