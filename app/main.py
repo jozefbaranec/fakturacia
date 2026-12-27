@@ -1020,14 +1020,18 @@ async def settings_update_checks(request: Request):
     return redirect("/nastavenia", msg=f"Kontrola nových vydaní je {'zapnutá' if on else 'vypnutá'}")
 
 
-@app.post("/nastavenia/aktualizacie/skontrolovat")
-def settings_check_updates():
+def _check_updates() -> str:
     if version.CURRENT.is_dev:
         raise HTTPException(409, "Vývojová kópia sa neaktualizuje.")
     try:
-        tag = updates.check_now(date.today())
+        return updates.check_now(date.today())
     except (OSError, ValueError) as exc:
         raise HTTPException(502, f"Nové vydanie sa nepodarilo zistiť. Skús to neskôr. ({exc})") from exc
+
+
+@app.post("/nastavenia/aktualizacie/skontrolovat")
+def settings_check_updates():
+    tag = _check_updates()
     if not tag:
         return {"message": "Máš najnovšiu verziu.",
                 "link": {"url": _prefix() + "/aktualizacia/novinky", "text": "Čo je nové"}}
@@ -1247,6 +1251,16 @@ async def update_install(request: Request):
         raise HTTPException(409, "Práve sa odosiela e-mail. Skús to o chvíľu.")
     app.state.install_update(tag)
     return {"instance": updates.INSTANCE}
+
+
+@app.post("/aktualizacia/skontrolovat")
+def update_check():
+    """The same check as in the settings, for the page that works without a company."""
+    try:
+        tag = _check_updates()
+    except HTTPException as exc:
+        return redirect("/firmy", err=exc.detail)
+    return redirect("/firmy", msg="" if tag else "Máš najnovšiu verziu.")  # a new release has its own notice
 
 
 @app.get("/aktualizacia/novinky", response_class=HTMLResponse)  # also under /p/<slug>, to keep the company
