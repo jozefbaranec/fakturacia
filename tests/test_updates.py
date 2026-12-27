@@ -144,6 +144,27 @@ def test_settings_switch_the_check_off_and_run_it_now(github):
     assert (response.status_code, "nepodarilo zistiť" in response.json()["detail"]) == (502, True)
 
 
+def test_check_and_offer_work_without_a_company(installed, github):
+    updates._save_state(latest="")
+    client = FormClient(app)
+    page = client.get("/firmy").text
+    assert "Zatiaľ žiadna firma" in page and 'action="/aktualizacia/skontrolovat"' in page
+    page = client.post("/aktualizacia/skontrolovat").text
+    assert "Vyšla verzia v1.2.0" in page and 'action="/aktualizacia"' in page
+    assert client.post("/aktualizacia", data={"tag": "v1.2.0"}).status_code == 202
+    assert installed == ["v1.2.0"]
+    github.answer = "v1.1.0"
+    assert "Máš najnovšiu verziu." in client.post("/aktualizacia/skontrolovat").text
+    github.answer = OSError("bez siete")
+    assert "nepodarilo zistiť" in client.post("/aktualizacia/skontrolovat").text
+
+
+def test_dev_copy_is_not_checked_without_a_company(github, released):
+    released(False)
+    assert "neaktualizuje" in FormClient(app).post("/aktualizacia/skontrolovat").text
+    assert not github.requests
+
+
 def test_install_needs_the_form_token_and_the_offered_release(installed):
     client = FormClient(app)
     form = html.fromstring(client.get("/firmy").text).xpath("//form[@action='/aktualizacia']")[0]

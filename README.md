@@ -315,7 +315,7 @@ Príloha ZIP obsahuje databázu `<skratka>.sqlite`, PDF a UBL XML faktúr vygene
 
 ## Aktualizácia
 
-Aplikácia raz za deň zistí na GitHube, či vyšlo nové vydanie, a zobrazí oznam s odkazom **Čo je nové**. Poznámky k vydaniam si uloží, preto ich otvoríš aj bez internetu, kedykoľvek klikom na číslo verzie v pätičke. Bez tvojho potvrdenia nič neinštaluje. Hneď ju spustíš cez **Nastavenia → Skontrolovať aktualizácie**. Vypneš ju nižšie v časti **Aktualizácie**, platí to pre všetky firmy.
+Aplikácia raz za deň zistí na GitHube, či vyšlo nové vydanie, a zobrazí oznam s odkazom **Čo je nové**. Poznámky k vydaniam si uloží, preto ich otvoríš aj bez internetu, kedykoľvek klikom na číslo verzie v pätičke. Bez tvojho potvrdenia nič neinštaluje. Hneď ju spustíš tlačidlom **Skontrolovať aktualizácie** na stránke **Firmy** (aj keď ešte žiadnu nemáš) alebo v **Nastaveniach**. Vypneš ju v **Nastaveniach** v časti **Aktualizácie**, platí to pre všetky firmy.
 
 Ďalší postup závisí od toho, ako si aplikáciu stiahol. Tlačidlo **Aktualizovať** je iba v kópii stiahnutej cez Git, pri ZIP sa zobrazí len oznam.
 

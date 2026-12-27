@@ -1,7 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Firmy{% endblock %}
 {% block content %}
-<h1>Firmy</h1>
+<div class="head-row">
+  <h1>Firmy</h1>
+  <form method="post" action="/aktualizacia/skontrolovat" class="inline">
+    {% include "_csrf.html" %}
+    <button class="btn"
+      {% if app_copy.is_dev %}disabled title="Vývojová kópia nové vydania nekontroluje"{% else %}title="Zistí na GitHube, či vyšlo nové vydanie"{% endif %}>Skontrolovať aktualizácie</button>
+  </form>
+</div>
 <p class="muted">Každá firma má vlastnú databázu v súbore <code>data/profiles/&lt;skratka&gt;.sqlite</code>.
   Na iný počítač ju prenesieš exportom a importom (alebo skopírovaním súboru).</p>
 
