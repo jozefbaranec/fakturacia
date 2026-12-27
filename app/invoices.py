@@ -131,6 +131,27 @@ class Payment:
 
 
 @dataclass
+class PeppolDocument:
+    """The invoice as it was handed over to the digital postman."""
+    connector: str
+    test: bool
+    sender: str
+    receiver: str
+    xml: bytes
+    state: str
+    reason: str
+    detail: str
+    provider_id: str
+    fs_state: str
+    sent_at: str
+    delivered_at: str
+    checked_at: str
+
+
+SENT_LOCK = "Faktúra už išla cez Peppol, preto sa nedá upraviť ani zmazať."
+
+
+@dataclass
 class InvoiceView:
     row: dict
     supplier: dict
@@ -138,6 +159,12 @@ class InvoiceView:
     items: list[dict]
     totals: Totals
     payments: list[Payment]
+    peppol: PeppolDocument | None = None
+
+    @property
+    def locked(self) -> bool:
+        """Left to the real network, or may have left."""
+        return self.peppol is not None and not self.peppol.test
 
     def __getattr__(self, name):
         try:
@@ -230,6 +257,7 @@ def _load(c, invoice_id: int) -> InvoiceView | None:
             "ORDER BY payment_date, id", (invoice_id,)
         )
     ]
+    sent = c.execute("SELECT * FROM peppol_documents WHERE invoice_id = ?", (invoice_id,)).fetchone()
     return InvoiceView(
         row=dict(row),
         supplier=json.loads(row["supplier_json"]),
@@ -237,7 +265,13 @@ def _load(c, invoice_id: int) -> InvoiceView | None:
         items=items,
         totals=compute(lines_from_rows(items)),
         payments=payments,
+        peppol=PeppolDocument(**{k: sent[k] for k in sent.keys() if k != "invoice_id"}) if sent else None,
     )
+
+
+def _check_unlocked(c, invoice_id: int) -> None:
+    if c.execute("SELECT 1 FROM peppol_documents WHERE invoice_id = ? AND test = 0", (invoice_id,)).fetchone():
+        raise ValueError(SENT_LOCK)
 
 
 def load(invoice_id: int) -> InvoiceView | None:
@@ -334,6 +368,7 @@ def save(invoice_id: int | None, header: dict, lines: list[Line], refresh_snapsh
             ).fetchone()
             if previous is None:
                 raise ValueError("Faktúra neexistuje")
+            _check_unlocked(c, invoice_id)
             previous_advance = previous["advance_amount"]
             previous_vat = (previous["vat_regime"], previous["vat_text"])
             supplier_json = fields.get("supplier_json", previous["supplier_json"])
@@ -401,6 +436,7 @@ def delete(invoice_id: int) -> None:
     """Delete an invoice and remember its number, which next_number() then skips."""
     with db.tx() as c:
         c.execute("BEGIN IMMEDIATE")
+        _check_unlocked(c, invoice_id)
         c.execute("INSERT OR REPLACE INTO deleted_invoice_numbers (number, issue_date) "
                   "SELECT number, issue_date FROM invoices WHERE id = ?", (invoice_id,))
         c.execute("DELETE FROM invoices WHERE id = ?", (invoice_id,))

@@ -1,0 +1,52 @@
+{# Connection to the digital postman within the settings form; its fields belong to #peppol-form after it. #}
+{% set STATES = {
+  "active": ("firma je pripojená", "ok", "Firma je u poštára aktívna, môže cez neho odosielať aj prijímať."),
+  "sending": ("iba odosielanie", "ok", "Cez tohto poštára môže firma odosielať, prijíma cez iného."),
+  "registering": ("registrácia prebieha", "warn", "Poštár práve zapisuje firmu do siete Peppol. Zvyčajne to trvá sekundy, výnimočne hodiny. Potom over stav znova."),
+  "elsewhere": ("príjem má iný poštár", "warn", "Príjem má ešte iný poštár. Vyžiadaj si od neho migračný kód a vlož ho v portáli nového poštára. Dovtedy faktúry chodia pôvodnému."),
+  "rejected": ("výber treba zopakovať", "err", "Overenie z Finančnej správy nebolo prijaté. Vyber poštára na jej portáli znova."),
+  "unverified": ("čaká na výber poštára", "warn", "Firma ešte nemá tohto poštára vybraného na portáli Finančnej správy. Dovtedy nemôže odosielať ani prijímať. Po výbere over stav znova."),
+  "missing": ("firma u poštára nie je", "warn", "Prístup funguje, ale firmu s týmto DIČ v účte nevidno. Vyber poštára na portáli Finančnej správy. Ak tam firma už je, povoľ k nej prístup API kľúču."),
+  "unknown": ("neznámy stav", "warn", "Poštár vrátil stav, ktorý aplikácia nepozná. Pozri si firmu v jeho portáli."),
+} %}
+{% set connection = peppol_connection %}
+{% set chosen = connection.connector if connection else peppol_connectors.keys()|first %}
+{% set title, level, text = STATES.get(connection.state, STATES.unknown) if connection else ("nepripojený", "", "") %}
+<details class="bank-connection peppol-connection" {{ 'open' if peppol_open }}>
+  <summary><b>Digitálny poštár</b> <span class="muted">{% if connection %}{{ peppol_connectors[chosen].label }}{{ ' (test)' if peppol_connectors[chosen].test }} · {% endif %}{{ title }}</span></summary>
+  {% if peppol_local_error %}<p>{{ peppol_local_error }}</p>{% else %}
+  {% if err and peppol_open %}<div class="flash err">{{ err }}</div>{% endif %}
+  {% if connection %}
+    {% if connection.participant != peppol_id %}
+    <div class="flash warn">DIČ firmy sa od pripojenia zmenilo. Pripoj poštára znova.</div>
+    {% else %}
+    <div class="flash {{ level }}">{{ text }}{% if connection.holder %} Teraz ho má: {{ connection.holder }}{% endif %}</div>
+    {% endif %}
+    <p class="muted">Adresa v sieti Peppol {{ connection.participant }} · stav overený {{ connection.checked_at|d }} o {{ connection.checked_at[11:16] }}</p>
+  {% endif %}
+  <p class="muted">Či faktúra pôjde cez Peppol, vyberáš pri každej zvlášť po kliknutí na <b>Odoslať</b>. Prijaté faktúry aplikácia zatiaľ nenačítava, nájdeš ich v portáli poštára.</p>
+  <div class="peppol-environments" role="radiogroup" aria-label="Prevádzka poštára">
+    {% for c in peppol_connectors.values() %}
+    <label class="check"><input type="radio" name="connector" form="peppol-form" value="{{ c.id }}" {{ 'checked' if c.id == chosen }}> {{ c.label }} · {{ c.environment }}</label>
+    {% endfor %}
+  </div>
+  {% for c in peppol_connectors.values() %}
+  <details class="bank-guide" data-peppol-guide="{{ c.id }}" {{ 'open' if not connection or c.id != chosen }} {{ 'hidden' if c.id != chosen }}>
+    <summary>{{ 'Ako pripojiť testovaciu prevádzku' if c.test else 'Ako pripojiť poštára' }}</summary>
+    {% include "peppol_guides/" ~ c.guide ~ ".html" %}
+  </details>
+  {% endfor %}
+  <div class="grid4">
+    <label class="span2">Client ID <input name="client_id" form="peppol-form" value="{{ connection.client_id if connection }}" autocomplete="off"></label>
+    <label class="span2">Client secret <input type="password" name="client_secret" form="peppol-form" autocomplete="new-password"
+      placeholder="{{ 'uložené' if connection else 'vpt_…' }}" data-saved-for="{{ connection.connector if connection }}"></label>
+  </div>
+  <div class="actions-bar">
+    <button type="submit" form="peppol-form" class="btn">{{ 'Pripojiť znova' if connection else 'Pripojiť' }}</button>
+    {% if connection %}
+    <button type="submit" form="peppol-form" class="btn" formaction="{{ P }}/nastavenia/peppol/stav">Overiť stav</button>
+    <button type="submit" form="peppol-form" class="btn ghost" formaction="{{ P }}/nastavenia/peppol/odpojit">Odpojiť v aplikácii</button>
+    {% endif %}
+  </div>
+  {% endif %}
+</details>

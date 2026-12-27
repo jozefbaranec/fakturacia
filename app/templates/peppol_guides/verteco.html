@@ -1,0 +1,48 @@
+{# Guide for one environment of Verteco, `c` is its connector. Names of pages and buttons are the ones in the
+   portal of Verteco. After a change there, fix them and the date below. #}
+{% from "bank_guides/_macros.html" import link %}
+{% macro address(url) %}{{ link(url, url|replace('https://', '')) }}{% endmacro %}
+{% if c.test %}
+<div class="flash warn">Toto je postup pre <b>testovacie konto</b> vo Verteco. Účet ani kľúč z ostrej prevádzky v ňom nefungujú. Faktúry idú iba do testovacej siete, preto používaj vymyslené údaje.</div>
+{% endif %}
+<ol>
+  <li>
+    <h4>{{ 'Založ si testovacie konto' if c.test else 'Založ si účet' }}</h4>
+    <p>{{ address(c.base ~ '/register') }}</p>
+    {% if c.test %}
+    <p>Je zadarmo a oddelené od ostrého. Prihlás sa cez odkaz, ktorý ti príde e-mailom, inak testovaciu firmu nevytvoríš.</p>
+    {% else %}
+    <p>Zaregistruj sa a potvrď e-mail.</p>
+    {% endif %}
+  </li>
+  {% if c.test %}
+  <li>
+    <h4>Pridaj testovacie firmy</h4>
+    <p>{{ address(c.base ~ '/dashboard/companies') }}</p>
+    <p>Pridaj firmu s vymyslenými údajmi a rovnakým DIČ, aké má firma v tejto aplikácii{% if peppol_id %} (<b>{{ peppol_id.split(':')[1] }}</b>){% endif %}. Skutočné DIČ sem nedávaj, na skúšku si v aplikácii založ samostatnú firmu. Druhú testovaciu firmu použi ako odberateľa, uvidíš tak, že faktúra prišla.</p>
+    <p>Na portáli Finančnej správy nič nevyberáš, Verteco výber poštára iba simuluje a firma sa aktivuje automaticky.</p>
+  </li>
+  {% else %}
+  <li>
+    <h4>Vyber Verteco na portáli Finančnej správy</h4>
+    <p>{{ address('https://vpds.financnasprava.sk/vyber-certifikovaneho-poskytovatela?id=33') }}</p>
+    <p>Prihlás sa za firmu a výber potvrď. Ako kontakt uveď rovnaký e-mail, aký má účet vo Verteco, podľa neho sa k nemu firma priradí.</p>
+    <p>Firma, ktorá ešte poštára nemá, nepotrebuje nič ďalšie. Ak už faktúry prijíma cez iného, vyžiadaj si od neho migračný kód a vlož ho v portáli Verteco.</p>
+  </li>
+  {% endif %}
+  <li>
+    <h4>Vytvor {{ 'testovací ' if c.test }}API kľúč</h4>
+    <p>{{ address(c.base ~ '/dashboard/tokens') }}</p>
+    <p>Kľúč musí mať prístup k tejto firme. {% if not c.test %}Ak firma v účte ešte nie je, zvoľ prístup ku všetkým firmám, aj k tým, ktoré pribudnú neskôr. {% endif %}Nevyberaj <b>Len odosielať doklady</b>, taký kľúč nevidí stav firmy ani prijaté faktúry.</p>
+  </li>
+  <li>
+    <h4>Pripoj {{ 'testovaciu prevádzku' if c.test else 'poštára' }}</h4>
+    <p>Do <b>Client ID</b> vlož identifikátor kľúča, do <b>Client secret</b> celý kľúč, ktorý sa začína na <code>vpt_</code>, a klikni na <b>Pripojiť</b>.{% if not c.test %} Pripojiť sa dá aj pred výberom v 2. kroku, stav potom overíš znova.{% endif %}</p>
+  </li>
+</ol>
+{% if c.test %}
+<p class="muted">Testovacie faktúry Verteco po 60 dňoch vymaže. E-maily posiela aj odtiaľto naozaj, na adresy, ktoré zadáš v portáli.</p>
+{% else %}
+<p class="muted">Ceny a dobu uchovávania faktúr si pozri v portáli. Bez zapnutého archívu Verteco ich obsah po čase vymaže.</p>
+{% endif %}
+<p class="muted">Postup je podľa dokumentácie Verteco z 27.12.2026.</p>

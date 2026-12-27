@@ -1,7 +1,7 @@
 """UBL 2.1 invoice following Peppol BIS Billing 3.0 (EN 16931).
 
-The XML is generated locally and only attached to the e-mail / embedded in the
-PDF; nothing is sent to the Peppol network.
+The XML is generated locally, attached to the e-mail and embedded in the PDF.
+app/peppol_invoices.py sends it to the Peppol network when the user asks for it.
 """
 
 from __future__ import annotations
@@ -56,6 +56,12 @@ def _digits(s: str) -> str:
     return "".join(ch for ch in s or "" if ch.isalnum())
 
 
+def _not_vat_payer(inv: InvoiceView) -> bool:
+    """Everything is outside the scope of VAT. Category O forbids VAT numbers of both parties and rates."""
+    return (not inv.without_vat and not _digits(inv.supplier.get("company_ic_dph", ""))
+            and not any(ln.vat_rate for ln in inv.totals.lines))
+
+
 def _tax_category(inv: InvoiceView, rate: Decimal) -> tuple[str, str | None, str | None]:
     """(category code, exemption reason code, exemption reason)."""
     if inv.without_vat:
@@ -63,6 +69,8 @@ def _tax_category(inv: InvoiceView, rate: Decimal) -> tuple[str, str | None, str
         return regime.category, regime.reason_code, inv.vat_text
     if rate > 0:
         return "S", None, None
+    if _not_vat_payer(inv):
+        return "O", "VATEX-EU-O", "Dodávateľ nie je platiteľom DPH"
     return "E", None, "Oslobodené od DPH"
 
 
@@ -81,12 +89,18 @@ def _supplier(inv: InvoiceView) -> dict:
     return {k.removeprefix("company_"): v for k, v in inv.supplier.items()}
 
 
+def participants(inv: InvoiceView) -> tuple[str, str]:
+    """Peppol IDs of the supplier and the buyer, empty when unknown."""
+    found = (_endpoint(_supplier(inv)), _endpoint(inv.buyer))
+    return tuple(f"{e[1]}:{e[0]}" if e else "" for e in found)
+
+
 def parties_without_endpoint(inv: InvoiceView) -> list[str]:
     """Which of "supplier" and "buyer" lack an electronic address required by Peppol."""
     return [role for role, p in (("supplier", _supplier(inv)), ("buyer", inv.buyer)) if not _endpoint(p)]
 
 
-def _party(parent, p: dict, *, is_supplier: bool):
+def _party(parent, p: dict, *, is_supplier: bool, vat_number: bool = True):
     party = _cac(parent, "Party")
     country = vat.iso_country(p.get("country"))
     # Without an identifier with a Peppol scheme validation reports CL008 and
@@ -105,7 +119,7 @@ def _party(parent, p: dict, *, is_supplier: bool):
     _cbc(c, "IdentificationCode", country)
 
     ic_dph = _digits(p.get("ic_dph", "")).upper()
-    if ic_dph:
+    if ic_dph and vat_number:
         ts = _cac(party, "PartyTaxScheme")
         _cbc(ts, "CompanyID", ic_dph)
         _cbc(_cac(ts, "TaxScheme"), "ID", "VAT")
@@ -124,6 +138,11 @@ def _party(parent, p: dict, *, is_supplier: bool):
 
 
 def build(inv: InvoiceView) -> bytes:
+    """XML of the invoice; after it left to the Peppol network always the one that was sent."""
+    return inv.peppol.xml if inv.locked else _build(inv)
+
+
+def _build(inv: InvoiceView) -> bytes:
     cur = inv.currency
     s = _supplier(inv)
     b = inv.buyer
@@ -145,7 +164,8 @@ def build(inv: InvoiceView) -> bytes:
         _cbc(_cac(root, "OrderReference"), "ID", inv.order_reference)
 
     _party(_cac(root, "AccountingSupplierParty"), s, is_supplier=True)
-    _party(_cac(root, "AccountingCustomerParty"), b, is_supplier=False)
+    _party(_cac(root, "AccountingCustomerParty"), b, is_supplier=False,
+           vat_number=not _not_vat_payer(inv))
 
     delivery = _cac(root, "Delivery")
     _cbc(delivery, "ActualDeliveryDate", inv.delivery_date)
@@ -172,7 +192,8 @@ def build(inv: InvoiceView) -> bytes:
         cat = _cac(sub, "TaxCategory")
         code, reason_code, reason = _tax_category(inv, g.rate)
         _cbc(cat, "ID", code)
-        _cbc(cat, "Percent", fmt_num(g.rate).replace(",", "."))
+        if code != "O":
+            _cbc(cat, "Percent", fmt_num(g.rate).replace(",", "."))
         _cbc(cat, "TaxExemptionReasonCode", reason_code)
         _cbc(cat, "TaxExemptionReason", reason)
         _cbc(_cac(cat, "TaxScheme"), "ID", "VAT")
@@ -197,7 +218,8 @@ def build(inv: InvoiceView) -> bytes:
         cat = _cac(item, "ClassifiedTaxCategory")
         code, *_ = _tax_category(inv, ln.vat_rate)
         _cbc(cat, "ID", code)
-        _cbc(cat, "Percent", fmt_num(ln.vat_rate).replace(",", "."))
+        if code != "O":
+            _cbc(cat, "Percent", fmt_num(ln.vat_rate).replace(",", "."))
         _cbc(_cac(cat, "TaxScheme"), "ID", "VAT")
         price = _cac(il, "Price")
         _cbc(price, "PriceAmount", format(ln.unit_price.normalize(), "f"), currencyID=cur)

@@ -29,6 +29,7 @@ SCHEMATRONS = [
     ("EN 16931", RULES / "en16931" / "EN16931-UBL-validation.xslt"),
     ("Peppol", RULES / "peppol" / "PEPPOL-EN16931-UBL.xslt"),
 ]
+SKIPPED = "Kontrola vynechaná"
 SVRL = "{http://purl.oclc.org/dsdl/svrl}"
 
 # Saxon objects must be used and released on their owning thread. The executor
@@ -61,6 +62,11 @@ class Result:
     @property
     def warnings(self) -> list[Issue]:
         return [i for i in self.issues if i.severity == "warning"]
+
+    @property
+    def complete(self) -> bool:
+        """False when the Peppol rules are not installed."""
+        return not any(i.rule == SKIPPED for i in self.issues)
 
     @property
     def ok(self) -> bool:
@@ -142,7 +148,7 @@ def _validate(xml: bytes) -> Result:
     for layer, exe in exes:
         issues += _svrl_issues(layer, exe.transform_to_string(xdm_node=node))
     if "Peppol" not in (layer for layer, _ in exes):
-        issues.append(Issue("Peppol", "Kontrola vynechaná", "warning",
+        issues.append(Issue("Peppol", SKIPPED, "warning",
                             "Pravidlá Peppol nie sú nainštalované. Spusti „uv run python scripts/update_rules.py "
                             "--peppol“ a reštartuj aplikáciu."))
     return Result(issues)

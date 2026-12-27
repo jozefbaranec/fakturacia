@@ -9,13 +9,14 @@
       {% if inv.without_vat %}<span class="badge muted">{{ REGIMES[inv.vat_regime].label }}</span>{% endif %}
       {% if inv.sent_at %}<span class="badge muted">Odoslaná {{ inv.sent_at|replace('T', ' ') }} → {{ inv.sent_to }}</span>
       {% elif inv.sent_to %}<span class="badge muted">Odberateľovi neodoslaná, prijal iba {{ inv.sent_to }}</span>{% endif %}
+      {% if inv.peppol %}{% with peppol_badge = true %}{% include "_peppol_document.html" %}{% endwith %}{% endif %}
     </p>
   </div>
   <div class="btns">
-    <a class="btn primary" href="{{ P }}/faktury/{{ inv.id }}/odoslat">Odoslať e-mailom</a>
+    <a class="btn primary" href="{{ P }}/faktury/{{ inv.id }}/odoslat">Odoslať</a>
     <a class="btn" href="{{ P }}/faktury/{{ inv.id }}/pdf?download=1">Stiahnuť PDF</a>
     <a class="btn" href="{{ P }}/faktury/{{ inv.id }}/xml">Stiahnuť XML</a>
-    <a class="btn" href="{{ P }}/faktury/{{ inv.id }}/upravit">Upraviť</a>
+    {% if not inv.locked %}<a class="btn" href="{{ P }}/faktury/{{ inv.id }}/upravit">Upraviť</a>{% endif %}
     <a class="btn" href="{{ P }}/faktury/nova?kopia={{ inv.id }}">Kopírovať</a>
   </div>
 </div>
@@ -25,6 +26,8 @@
   <a href="{{ P }}/faktury/{{ inv.id }}/upravit">Uprav faktúru</a> a vyber režim DPH pre služby alebo tovar do EÚ.</div>
 {% endif %}
 {% include "_xml_check.html" %}
+
+{% if inv.peppol %}{% include "_peppol_document.html" %}{% endif %}
 
 {% set invoice_url = P ~ '/faktury/' ~ inv.id %}
 <section class="card payments">
@@ -83,6 +86,9 @@
   </div>
 </section>
 
+{% if inv.locked %}
+<p class="muted">Faktúra už išla cez Peppol, preto sa nedá upraviť ani zmazať. Opravuje sa dobropisom.</p>
+{% else %}
 <section class="card">
   <form method="post" action="{{ invoice_url }}/zmazat" class="inline"
         onsubmit="return confirm('Naozaj zmazať faktúru {{ inv.number }}? Túto akciu nie je možné vrátiť. Číslo sa už automaticky neponúkne ďalšej faktúre.')">
@@ -90,6 +96,7 @@
     <button class="btn ghost danger">Zmazať</button>
   </form>
 </section>
+{% endif %}
 
 <iframe class="preview" src="{{ invoice_url }}/pdf#view=FitH" title="Náhľad PDF"></iframe>
 {% endblock %}
