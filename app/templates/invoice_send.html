@@ -44,6 +44,17 @@
   {% endif %}
   {# a disabled fieldset is not submitted, which is how the server knows that no e-mail is wanted #}
   <fieldset class="grid1" id="email-fields" {{ 'disabled' if not (retry or email_on) }}>
+  {% if retry %}<input type="hidden" name="pdf_language" value="{{ inv.pdf_language }}">
+  <p class="muted">Jazyk PDF: {{ LANGUAGES[inv.pdf_language].label }}</p>
+  {% else %}
+  <label>V akom jazyku poslať PDF?
+    <select name="pdf_language" id="send-language">
+      {% for code, language in LANGUAGES.items() %}
+      <option value="{{ code }}" data-subject="{{ messages[code][0] }}" data-body="{{ messages[code][1] }}" {{ 'selected' if code == inv.pdf_language }}>{{ language.label }}</option>
+      {% endfor %}
+    </select>
+    <small>Predmet a text správy sa zmenia tiež, ak si ich neupravil. XML zostane rovnaké.</small></label>
+  {% endif %}
   <label>Komu <input name="to" value="{{ to }}" required placeholder="adresa@firma.sk, ďalšia@firma.sk"></label>
   <label>Kópia (Cc) <input name="cc" value="{{ cc }}"></label>
   <label>Predmet <input name="subject" value="{{ subject }}" required></label>
@@ -61,4 +72,5 @@
 </form>
 {% endblock %}
 {% block scripts %}<script src="{{ static('draft.js') }}"></script>
+<script src="{{ static('language.js') }}"></script>
 <script src="{{ static('send.js') }}"></script>{% endblock %}

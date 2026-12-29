@@ -74,6 +74,12 @@ def test_metadata_declares_both_standards(company):
     assert root["/MarkInfo"]["/Marked"] and root["/ViewerPreferences"]["/DisplayDocTitle"]
 
 
+def test_language_is_declared_for_screen_readers(company):
+    root, elements = _structure(pdf.build(_invoice(pdf_language="de")))
+    assert root["/Lang"] == "de"
+    assert [e["/Alt"] for e in elements if e["/S"] == "/Figure"] == ["QR-Code PAY by square mit Zahlungsdaten"]
+
+
 def test_structure_has_headings_alt_texts_and_table_headers(company):
     logo.save(_png_logo())
     _, elements = _structure(pdf.build(_invoice()))
@@ -92,6 +98,8 @@ def test_verapdf(company, tmp_path):
         "more-pages": (_png_logo(), {"lines": 60, "advance_amount": "50", "note": "Poznámka\nk faktúre",
                                      "footer_note": "Ďakujeme", "order_reference": "OBJ-1"}),
         "without-vat": (SVG_LOGO, {"vat_regime": vat.EU_SERVICES}),
+        "german": (None, {"pdf_language": "de"}),
+        "english": (None, {"pdf_language": "en"}),
     }
     files = []
     for name, (image, options) in cases.items():

@@ -128,6 +128,15 @@
     <label class="span4">Predmet <input name="email_subject" value="{{ s.email_subject }}"></label>
     <label class="span4">Text správy <textarea name="email_body" rows="6">{{ s.email_body }}</textarea>
       <small>Premenné: {cislo} {suma} {splatnost} {vs} {firma} {odberatel}</small></label>
+    {% for code, name in [('de', 'po nemecky'), ('en', 'po anglicky')] %}
+    <details class="span4">
+      <summary>Predmet a text správy k PDF {{ name }}</summary>
+      <div class="grid4">
+        <label class="span4">Predmet {{ name }} <input name="email_subject_{{ code }}" value="{{ s['email_subject_' ~ code] }}"></label>
+        <label class="span4">Text správy {{ name }} <textarea name="email_body_{{ code }}" rows="6">{{ s['email_body_' ~ code] }}</textarea></label>
+      </div>
+    </details>
+    {% endfor %}
     <div class="span4">
       <button type="button" class="btn" id="test-email-open" aria-haspopup="dialog"
         data-gmail-email="{{ gmail_account.email if gmail_account }}">Odoslať testovací e-mail</button>

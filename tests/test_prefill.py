@@ -12,13 +12,14 @@ const [prefill, dates] = process.argv.slice(1).map((path) => require(path));
 const { start, steps } = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const field = (props) => Object.assign(new EventTarget(), props);
 const options = {
-  "": { due: "14", ref: "" }, A: { due: "30", ref: "REF-A" }, B: { due: "14", ref: "REF-B" },
-  C: { due: "7", ref: "" }, broken: { due: "", ref: "" },
+  "": { due: "14", ref: "", lang: "sk" }, A: { due: "30", ref: "REF-A", lang: "de" }, B: { due: "14", ref: "REF-B", lang: "en" },
+  C: { due: "7", ref: "", lang: "sk" }, broken: { due: "", ref: "", lang: "sk" },
 };
 const choose = (name) => [{ dataset: options[name] }];
 const form = {
   partner: field({ selectedOptions: choose(start.partner) }), issue: field({ value: "2026-03-01" }),
-  due: field({ value: start.due }), ref: field({ value: start.ref }), quick: [field({ dataset: { days: "7" } })],
+  due: field({ value: start.due }), ref: field({ value: start.ref }),
+  language: field({ value: start.language || "sk" }), quick: [field({ dataset: { days: "7" } })],
 };
 prefill.bind(form, dates);
 for (const [name, value] of steps) {
@@ -32,7 +33,7 @@ for (const [name, value] of steps) {
     form[name].dispatchEvent(new Event("input"));
   }
 }
-console.log(JSON.stringify([form.due.value, form.ref.value]));
+console.log(JSON.stringify([form.due.value, form.ref.value, form.language.value]));
 """
 
 NEW = {"partner": "", "due": "2026-03-15", "ref": ""}
@@ -55,9 +56,25 @@ FOR_A = {"partner": "A", "due": "2026-03-31", "ref": "REF-A"}
     (NEW, [("partner", "broken"), ("partner", "A")], ["2026-03-31", "REF-A"]),
 ])
 def test_partner_change(start, steps, expected):
+    assert _run(start, steps)[:2] == expected
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
+@pytest.mark.parametrize("start,steps,expected", [
+    (NEW, [("partner", "A"), ("partner", "B")], "en"),
+    (NEW, [("partner", "A"), ("partner", "")], "sk"),
+    (NEW, [("partner", "A"), ("language", "en"), ("partner", "C")], "en"),
+    (FOR_A | {"language": "de"}, [("partner", "B")], "en"),
+    (FOR_A | {"language": "sk"}, [("partner", "B")], "sk"),  # chosen for this invoice before
+])
+def test_language_follows_the_partner_until_it_is_chosen(start, steps, expected):
+    assert _run(start, steps)[2] == expected
+
+
+def _run(start, steps):
     static = Path(__file__).resolve().parents[1] / "app/static"
     run = subprocess.run(["node", "-e", SCRIPT, str(static / "prefill.js"), str(static / "dates.js")],
                          input=json.dumps({"start": start, "steps": steps}),
                          capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert run.returncode == 0, run.stderr
-    assert json.loads(run.stdout) == expected
+    return json.loads(run.stdout)

@@ -30,6 +30,7 @@ class Regime:
     text_de: str = ""       # its German translation, added for buyers in Austria and Germany
     required: str = ""      # what an edited statement must still contain (regular expression)
     required_hint: str = ""
+    text_en: str = ""       # its English translation, already part of the default statement
 
 
 DOMESTIC = "domestic"
@@ -43,6 +44,7 @@ REGIMES: dict[str, Regime] = {
         "Prenesenie daňovej povinnosti / Reverse charge",
         "Steuerschuldnerschaft des Leistungsempfängers",
         r"prenesenie\s+daňovej\s+povinnosti", "„prenesenie daňovej povinnosti“",
+        "Reverse charge",
     ),
     EU_GOODS: Regime(
         "Tovar do EÚ – oslobodené od dane", "K", "VATEX-EU-IC",
@@ -51,6 +53,7 @@ REGIMES: dict[str, Regime] = {
         "Steuerfreie innergemeinschaftliche Lieferung",
         r"oslobodené\s+od\s+dane|2006/112|§\s*43\b",
         "„dodanie je oslobodené od dane“ alebo odkaz na § 43 zákona či smernicu 2006/112/ES",
+        "VAT-exempt intra-Community supply",
     ),
 }
 
@@ -87,6 +90,15 @@ def default_text(regime: str, buyer_country: str | None) -> str:
     if r.text_de and iso_country(buyer_country) in _GERMAN_SPEAKING:
         return f"{r.text} / {r.text_de}"
     return r.text
+
+
+def in_language(regime: str, text: str, language: str) -> str:
+    """The stored statement with its translation. Only for the PDF: the XML carries the stored one."""
+    r = REGIMES[regime]
+    translation = {"de": r.text_de, "en": r.text_en}.get(language, "")
+    if not text or translation.lower() in text.lower():
+        return text
+    return f"{text} / {translation}"
 
 
 def custom_text(text: str) -> str:

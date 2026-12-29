@@ -1,0 +1,1 @@
+{% for code, language in LANGUAGES.items() %}<option value="{{ code }}" {{ 'selected' if code == (selected or 'sk') }}>{{ language.label }}</option>{% endfor %}
