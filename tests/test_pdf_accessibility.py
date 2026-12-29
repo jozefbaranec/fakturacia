@@ -79,7 +79,7 @@ def test_structure_has_headings_alt_texts_and_table_headers(company):
     _, elements = _structure(pdf.build(_invoice()))
     assert [e["/S"] for e in elements if e["/S"].startswith("/H")] == ["/H1", "/H2", "/H2"]
     assert [e["/Alt"] for e in elements if e["/S"] == "/Figure"] == [
-        "Moja Firma s.r.o.", "QR kód PAY by square s platobnými údajmi"]
+        "Moja Firma s.r.o.", "Európsky QR kód (EPC) s platobnými údajmi"]
     ids = {e["/ID"] for e in elements if e["/S"] == "/TH"}
     cells = [e for e in elements if e["/S"] == "/TD"]
     assert cells and all(e["/A"]["/Headers"] and set(e["/A"]["/Headers"]) <= ids for e in cells)
@@ -91,6 +91,7 @@ def test_verapdf(company, tmp_path):
         "one-page": (None, {}),
         "more-pages": (_png_logo(), {"lines": 60, "advance_amount": "50", "note": "Poznámka\nk faktúre",
                                      "footer_note": "Ďakujeme", "order_reference": "OBJ-1"}),
+        "by-square": (None, {"qr_code": "by_square"}),
         "without-vat": (SVG_LOGO, {"vat_regime": vat.EU_SERVICES}),
     }
     files = []

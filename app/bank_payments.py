@@ -202,7 +202,10 @@ def suggest(payment: BankPayment, all_invoices: list[InvoiceView]) -> list[Sugge
         return []
     fitting = [inv for inv in all_invoices if _fits(payment, inv)]
     symbol = _symbol(payment.variable_symbol)
-    in_message = {_symbol(n) for n in re.findall(r"\d{4,}", payment.message)} if not symbol else set()
+    # A short number is a symbol only when marked, as in the message of the European QR code.
+    marked = r"(?<![A-Z0-9])VS[:.\s]*(\d{1,10})(?!\d)"
+    in_message = {_symbol(n) for n in re.findall(r"\d{4,}", payment.message)
+                  + re.findall(marked, payment.message, re.I)} if not symbol else set()
     for reason, symbols in (("vs", {symbol}), ("message", in_message)):
         # A settled invoice is offered only to link its payment entered by hand.
         found = [s for inv in fitting if (vs := _symbol(inv.variable_symbol)) and vs in symbols

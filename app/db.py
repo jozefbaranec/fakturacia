@@ -377,8 +377,16 @@ def _m10_received_documents(c: sqlite3.Connection) -> None:
     c.execute("CREATE INDEX received_payments_document ON received_payments (document_id)")
 
 
+def _m11_qr_code(c: sqlite3.Connection) -> None:
+    """Format of the QR code (see app/payment_qr.py). Issued invoices keep PAY by square,
+    partners get the format by their country."""
+    c.execute("ALTER TABLE partners ADD COLUMN qr_code TEXT NOT NULL DEFAULT ''")
+    c.execute("ALTER TABLE invoices ADD COLUMN qr_code TEXT NOT NULL DEFAULT 'by_square'")
+
+
 MIGRATIONS = [_m1_base_schema, _m2_profiles, _m3_one_profile_per_file, _m4_invoice_payments, _m5_assets,
-              _m6_deleted_numbers, _m7_vat_regime, _m8_bank_transactions, _m9_peppol_documents, _m10_received_documents]
+              _m6_deleted_numbers, _m7_vat_regime, _m8_bank_transactions, _m9_peppol_documents, _m10_received_documents,
+              _m11_qr_code]
 
 
 def _backup(path: Path) -> Path:

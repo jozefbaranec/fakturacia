@@ -1,5 +1,5 @@
 """Invoice PDF: HTML template rendered by WeasyPrint (tagged, PDF/A-3a + PDF/UA-1) with the UBL XML
-embedded as an attachment and a PAY by square QR code."""
+embedded as an attachment and a QR code with the payment."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 import segno
 
-from . import logo, pango, paybysquare, ubl
+from . import logo, pango, paybysquare, payment_qr, ubl
 from .invoices import InvoiceView
 from .received import ReceivedDocument
 from .ubl_reader import Document
@@ -54,8 +54,13 @@ def _declare_pdfua(_document, pdf) -> None:
 
 def qr_svg(inv: InvoiceView) -> str | None:
     iban = inv.supplier.get("iban")
-    if not iban or inv.payable <= 0:
+    if not iban or inv.payable <= 0 or inv.qr_code == payment_qr.NONE:
         return None
+    if inv.qr_code == payment_qr.EPC:
+        text = payment_qr.epc_payload(
+            name=inv.supplier.get("company_name", ""), iban=iban, bic=inv.supplier.get("bic", ""),
+            amount=inv.payable, variable_symbol=inv.variable_symbol, number=inv.number)
+        return text and _svg(text, "Európsky QR kód (EPC) s platobnými údajmi", boost_error=False)
     return _pay_by_square(
         amount=inv.payable,
         iban=iban,
@@ -83,12 +88,15 @@ def received_qr_svg(doc: ReceivedDocument) -> str | None:
 
 
 def _pay_by_square(*, scalable: bool = False, **payment) -> str:
+    return _svg(paybysquare.encode(paybysquare.payload(**payment)), "QR kód PAY by square s platobnými údajmi",
+                scalable=scalable)
+
+
+def _svg(text: str, title: str, *, scalable: bool = False, boost_error: bool = True) -> str:
     """scalable: the size comes from the CSS of the page; a browser would crop a fixed one."""
-    text = paybysquare.encode(paybysquare.payload(**payment))
     buf = io.BytesIO()
-    segno.make(text, error="m", micro=False).save(buf, kind="svg", scale=4, border=0, xmldecl=False,
-                                                    svgns=True, dark="#000", omitsize=scalable,
-                                                    title="QR kód PAY by square s platobnými údajmi")
+    segno.make(text, error="m", micro=False, encoding="utf-8", boost_error=boost_error).save(
+        buf, kind="svg", scale=4, border=0, xmldecl=False, svgns=True, dark="#000", omitsize=scalable, title=title)
     return buf.getvalue().decode()
 
 

@@ -29,7 +29,7 @@ def _draft():
     return {
         "partner_id": "1", "number": "TEST-20", "issue_date": "2026-12-20",
         "delivery_date": "2026-12-19", "due_date": "2027-01-03",
-        "variable_symbol": "20001", "constant_symbol": "0308", "currency": "EUR",
+        "variable_symbol": "20001", "constant_symbol": "0308", "qr_code": "by_square", "currency": "EUR",
         "advance_amount": "1,23", "vat_regime": "domestic", "vat_text": "Text <1>",
         "buyer_reference": 'Zmluva "A" & B', "order_reference": "OBJ-20",
         "note": "Poznámka <test>\nDruhý riadok", "footer_note": "Ďakujeme & dovidenia",

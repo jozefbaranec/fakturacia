@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette._utils import get_route_path
 from starlette.websockets import WebSocket
 
-from . import (backups, bank_payments, banks, db, feedback, gmail, invoices, licensing, logo, mailer, pdf,
+from . import (backups, bank_payments, banks, db, feedback, gmail, invoices, licensing, logo, mailer, payment_qr, pdf,
                peppol, peppol_invoices, profiles, received, registry, schedule, statement, ubl, ubl_diff, updates, validate, vat,
                version, vies)
 from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
@@ -280,6 +280,7 @@ def _invoice_form_ctx(header: dict, items: list[dict], *, raw: bool = False, par
         ]
     return {"h": header, "items": items or [{}], "partners": partners,
             "regimes": {p["id"]: vat.suggest(settings["company_ic_dph"], p) for p in partners},
+            "qr_codes": {p["id"]: payment_qr.suggest(p, header.get("currency") or "EUR") for p in partners},
             "REGIMES": vat.REGIMES, "default_due_days": default_due_days, "due_days": due_days,
             "settings": settings, "item_errors": item_errors or {}}
 
@@ -318,6 +319,7 @@ def invoice_new(request: Request, partner_id: int | None = None, kopia: int | No
             "currency": src.currency,
             "vat_regime": src.vat_regime,
             "vat_text": src.vat_text,
+            "qr_code": src.qr_code,
             "buyer_reference": src.buyer_reference,
             "order_reference": "",
             "note": src.note,
@@ -339,7 +341,7 @@ async def _parse_invoice_form(request: Request) -> tuple[dict, list[Line]]:
     header["currency"] = header["currency"] or "EUR"
     if "advance_amount" in form:
         header["advance_amount"] = (form.get("advance_amount") or "").strip()
-    for key in ("vat_regime", "vat_text"):
+    for key in ("vat_regime", "vat_text", "qr_code"):
         if key in form:
             header[key] = (form.get(key) or "").strip()
     lines = []
@@ -1029,6 +1031,8 @@ def _partner_values(form) -> dict:
     v["due_days"] = invoices.parse_due_days(v["due_days"])
     if not v["name"]:
         raise ValueError("Názov partnera je povinný")
+    if v["qr_code"] not in (payment_qr.AUTOMATIC, *payment_qr.FORMATS):
+        raise ValueError("Neznámy formát QR kódu.")
     return v
 
 

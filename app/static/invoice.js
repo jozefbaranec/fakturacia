@@ -79,6 +79,7 @@
     issue: document.getElementById("issue"),
     due: document.getElementById("due"),
     ref: document.getElementById("bref"),
+    qr: document.getElementById("qr-code"),
     quick: document.querySelectorAll(".quick a"),
   }, InvoiceDates);
 
