@@ -98,5 +98,13 @@
 </section>
 {% endif %}
 
+<form method="post" action="{{ invoice_url }}/jazyk" class="inline pdf-language">
+  {% include "_csrf.html" %}
+  <label>Jazyk PDF
+    <select name="pdf_language" onchange="this.form.requestSubmit()">
+      {% with selected = inv.pdf_language %}{% include "_language_options.html" %}{% endwith %}
+    </select></label>
+  <noscript><button class="btn">Zmeniť</button></noscript>
+</form>
 <iframe class="preview" src="{{ invoice_url }}/pdf#view=FitH" title="Náhľad PDF"></iframe>
 {% endblock %}

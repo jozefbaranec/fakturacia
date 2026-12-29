@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal, DecimalException
 
-from . import db, payment_qr, vat
+from . import db, languages, payment_qr, vat
 from .calc import Line, Totals, compute, dec, lines_from_rows, money, parse_amount, parse_item_number
 
 PARTNER_FIELDS = [
@@ -165,6 +165,10 @@ class InvoiceView:
     def locked(self) -> bool:
         """Left to the real network, or may have left."""
         return self.peppol is not None and not self.peppol.test
+
+    def in_language(self, code: str) -> InvoiceView:
+        """The same invoice with another language of the PDF; nothing is stored."""
+        return replace(self, row=self.row | {"pdf_language": languages.check(code)})
 
     def __getattr__(self, name):
         try:
@@ -360,11 +364,13 @@ def save(invoice_id: int | None, header: dict, lines: list[Line], refresh_snapsh
         if invoice_id is None:
             previous_advance = "0.00"
             previous_vat = (vat.DOMESTIC, "")
+            previous_language = languages.DEFAULT
             previous_qr = payment_qr.BY_SQUARE
             supplier_json, buyer_json = fields["supplier_json"], fields["buyer_json"]
         else:
             previous = c.execute(
-                "SELECT advance_amount, currency, vat_regime, vat_text, qr_code, supplier_json, buyer_json "
+                "SELECT advance_amount, currency, vat_regime, vat_text, supplier_json, buyer_json, "
+                "pdf_language, qr_code "
                 "FROM invoices WHERE id = ?", (invoice_id,)
             ).fetchone()
             if previous is None:
@@ -373,6 +379,7 @@ def save(invoice_id: int | None, header: dict, lines: list[Line], refresh_snapsh
             previous_advance = previous["advance_amount"]
             previous_vat = (previous["vat_regime"], previous["vat_text"])
             previous_qr = previous["qr_code"]
+            previous_language = previous["pdf_language"]
             supplier_json = fields.get("supplier_json", previous["supplier_json"])
             buyer_json = fields.get("buyer_json", previous["buyer_json"])
             if fields["currency"] != previous["currency"] and c.execute(
@@ -393,6 +400,7 @@ def save(invoice_id: int | None, header: dict, lines: list[Line], refresh_snapsh
             if "buyer_json" in fields:
                 raise
             raise ValueError(f"{e} Potom tu zaškrtni aktualizáciu údajov dodávateľa a odberateľa.") from e
+        fields["pdf_language"] = languages.check(header.get("pdf_language", previous_language))
         dup = c.execute(
             "SELECT id FROM invoices WHERE number = ? AND id IS NOT ?", (fields["number"], invoice_id)
         ).fetchone()
@@ -419,6 +427,12 @@ def save(invoice_id: int | None, header: dict, lines: list[Line], refresh_snapsh
                  str(ln.unit_price), str(ln.vat_rate)),
             )
     return invoice_id
+
+
+def set_language(invoice_id: int, code: str) -> None:
+    """Also for an invoice locked by Peppol: its XML does not depend on the language of the PDF."""
+    with db.tx() as c:
+        c.execute("UPDATE invoices SET pdf_language = ? WHERE id = ?", (languages.check(code), invoice_id))
 
 
 def record_delivery(invoice_id: int, accepted: list[str], *, reached: bool, append: bool) -> None:
@@ -508,16 +522,19 @@ def defaults_for_new(settings: dict, partner_id: int | None = None) -> dict:
     due_days = default_due_days(settings)
     buyer_reference = ""
     regime = vat.DOMESTIC
+    language = languages.DEFAULT
     qr_code = payment_qr.BY_SQUARE
     if partner_id:
         with db.tx() as c:
-            p = c.execute("SELECT id, due_days, buyer_reference, country, ic_dph, qr_code FROM partners WHERE id = ?",
+            p = c.execute("SELECT id, due_days, buyer_reference, country, ic_dph, pdf_language, qr_code "
+                          "FROM partners WHERE id = ?",
                           (partner_id,)).fetchone()
         if p:
             due_days = partner_due_days(p, due_days)
             buyer_reference = p["buyer_reference"]
             regime = vat.suggest(settings["company_ic_dph"], p)
             qr_code = payment_qr.suggest(p)
+            language = p["pdf_language"]
     number = next_number(settings["number_format"], today)
     return {
         "number": number,
@@ -534,6 +551,7 @@ def defaults_for_new(settings: dict, partner_id: int | None = None) -> dict:
         "vat_regime": regime,
         "vat_text": "",
         "qr_code": qr_code,
+        "pdf_language": language,
         "note": settings.get("default_note", ""),
         "footer_note": settings.get("default_footer", ""),
     }

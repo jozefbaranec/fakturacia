@@ -86,6 +86,11 @@ def test_pdf_has_the_chosen_code(client):
     assert pdf.qr_svg(none) is None and "PAY by square" not in _text(none) and "EPC QR" not in _text(none)
 
 
+@pytest.mark.parametrize("language,title", [("de", "Europäischer QR-Code (EPC)"), ("en", "European QR code (EPC)")])
+def test_code_is_described_in_the_language_of_the_pdf(client, language, title):
+    assert title in pdf.qr_svg(_save(pdf_language=language))
+
+
 def test_choice_does_not_change_xml(client):
     inv = _save(qr_code="epc")
     xml = ubl.build(inv)
@@ -130,7 +135,7 @@ def test_payment_with_the_message_finds_its_invoice(client, symbol):
 def test_migration_keeps_by_square_on_issued_invoices(tmp_path, monkeypatch):
     path = tmp_path / "old.db"
     with monkeypatch.context() as m:
-        m.setattr(db, "MIGRATIONS", db.MIGRATIONS[:10])
+        m.setattr(db, "MIGRATIONS", db.MIGRATIONS[:11])
         db.init(path, cache=False)
     conn = db.connect(path)
     conn.execute("INSERT INTO partners (name, country) VALUES ('Muster GmbH', 'AT')")

@@ -18,7 +18,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette._utils import get_route_path
 from starlette.websockets import WebSocket
 
-from . import (backups, bank_payments, banks, db, feedback, gmail, invoices, licensing, logo, mailer, payment_qr, pdf,
+from . import (backups, bank_payments, banks, db, feedback, gmail, invoices, languages, licensing, logo, mailer,
+               payment_qr, pdf,
                peppol, peppol_invoices, profiles, received, registry, schedule, statement, ubl, ubl_diff, updates, validate, vat,
                version, vies)
 from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
@@ -320,6 +321,7 @@ def invoice_new(request: Request, partner_id: int | None = None, kopia: int | No
             "vat_regime": src.vat_regime,
             "vat_text": src.vat_text,
             "qr_code": src.qr_code,
+            "pdf_language": src.pdf_language,
             "buyer_reference": src.buyer_reference,
             "order_reference": "",
             "note": src.note,
@@ -341,7 +343,7 @@ async def _parse_invoice_form(request: Request) -> tuple[dict, list[Line]]:
     header["currency"] = header["currency"] or "EUR"
     if "advance_amount" in form:
         header["advance_amount"] = (form.get("advance_amount") or "").strip()
-    for key in ("vat_regime", "vat_text", "qr_code"):
+    for key in ("vat_regime", "vat_text", "pdf_language", "qr_code"):
         if key in form:
             header[key] = (form.get(key) or "").strip()
     lines = []
@@ -509,16 +511,28 @@ def invoice_preview(invoice_id: int):
     return HTMLResponse(pdf.render_html(_get(invoice_id)))
 
 
+@app.post("/faktury/{invoice_id}/jazyk")
+async def invoice_language(request: Request, invoice_id: int):
+    _get(invoice_id)
+    try:
+        invoices.set_language(invoice_id, str((await request.form()).get("pdf_language", "")))
+    except ValueError as e:
+        return redirect(f"/faktury/{invoice_id}", err=str(e))
+    return redirect(f"/faktury/{invoice_id}", msg="Jazyk PDF bol zmenený")
+
+
 def _send_page(request: Request, inv, **ctx) -> HTMLResponse:
     """Ways to send an invoice; ctx may bring back what the user has already filled in."""
     s, slug = db.get_settings(), db.current_path().stem
     connection = peppol.connection(slug)
     postman = peppol.connectors()[connection.connector] if connection else None
     setup_error = mailer.setup_error(s, slug)
+    messages = {code: mailer.message(inv, s, code) for code in languages.LANGUAGES}
+    subject, body = messages[inv.pdf_language]
     return render(request, "invoice_send.html", **{
         "inv": inv, "today": date.today().isoformat(),
         "to": inv.buyer.get("email", ""), "cc": inv.buyer.get("email_cc", ""),
-        "subject": mailer.fill(s["email_subject"], inv, s), "body": mailer.fill(s["email_body"], inv, s),
+        "subject": subject, "body": body, "messages": messages,
         "email_setup_error": setup_error, "email_on": not setup_error,
         "check": _check_xml(inv), "attach_xml": True,
         "pdf_name": pdf.pdf_filename(inv), "xml_name": pdf.xml_filename(inv),
@@ -529,8 +543,10 @@ def _send_page(request: Request, inv, **ctx) -> HTMLResponse:
 
 
 @app.get("/faktury/{invoice_id}/odoslat", response_class=HTMLResponse)
-def invoice_send_form(request: Request, invoice_id: int):
-    return _send_page(request, _get(invoice_id))
+def invoice_send_form(request: Request, invoice_id: int, jazyk: str = ""):
+    """jazyk: chosen in an attempt that failed."""
+    inv = _get(invoice_id)
+    return _send_page(request, inv.in_language(jazyk) if jazyk in languages.LANGUAGES else inv)
 
 
 @app.post("/faktury/{invoice_id}/odoslat")
@@ -540,6 +556,10 @@ async def invoice_send(request: Request, invoice_id: int):
     retry = form.get("retry") == "1"  # only for the addresses refused before
     by_email = "to" in form
     sent = ""
+    try:
+        language = languages.check(form.get("pdf_language") or inv.pdf_language)
+    except ValueError as e:
+        return _send_page(request, inv, err=str(e))
     if not retry and form.get("peppol") == "1":
         # before the e-mail, so that both carry the same XML
         try:
@@ -547,7 +567,7 @@ async def invoice_send(request: Request, invoice_id: int):
                                                unregistered=form.get("unregistered") == "1")
         except PeppolError as e:
             filled = {k: form.get(k, "") for k in ("to", "cc", "subject", "body")} if by_email else {}
-            return _send_page(request, _get(invoice_id), err=str(e) + (" E-mail nebol odoslaný." if by_email else ""),
+            return _send_page(request, _get(invoice_id).in_language(language), err=str(e) + (" E-mail nebol odoslaný." if by_email else ""),
                               peppol_on=True, peppol_force=isinstance(e, peppol_invoices.NotRegistered),
                               email_on=by_email, attach_xml=bool(form.get("attach_xml")) or not by_email, **filled)
         sent = _peppol_sent(document)
@@ -556,7 +576,7 @@ async def invoice_send(request: Request, invoice_id: int):
         return _send_page(request, inv, err="Vyber, či faktúru poslať cez Peppol alebo e-mailom.")
     if not by_email:
         return redirect(f"/faktury/{invoice_id}", msg=sent)
-    return _send_email(request, inv, form, retry, sent)
+    return _send_email(request, inv.in_language(language), form, retry, sent)
 
 
 def _peppol_sent(document: invoices.PeppolDocument) -> str:
@@ -568,7 +588,7 @@ def _peppol_sent(document: invoices.PeppolDocument) -> str:
 
 
 def _send_email(request: Request, inv, form, retry: bool, sent: str) -> Response:
-    """sent: what has already happened with the invoice through Peppol."""
+    """inv: in the language chosen for the PDF. sent: what has already happened with it through Peppol."""
     s = db.get_settings()
     if retry:
         s["smtp_bcc"] = form.get("bcc", "")
@@ -584,8 +604,9 @@ def _send_email(request: Request, inv, form, retry: bool, sent: str) -> Response
         error = f"{sent} E-mail sa odoslať nepodarilo: {e}" if sent else f"Odoslanie zlyhalo: {e}"
         if retry:  # stay with the refused addresses
             return _retry_form(request, inv, form, form.get("to", ""), form.get("cc", ""), form.get("bcc", ""), error)
-        return redirect(f"/faktury/{inv.id}/odoslat", err=error)
+        return redirect(f"/faktury/{inv.id}/odoslat?jazyk={inv.pdf_language}", err=error)
     reached = any(address not in delivery.refused for address in delivery.to)
+    invoices.set_language(inv.id, inv.pdf_language)  # a PDF downloaded later is the one that was sent
     invoices.record_delivery(inv.id, delivery.accepted, reached=reached, append=retry)
     if not delivery.refused:
         return redirect(f"/faktury/{inv.id}", msg=f"{sent} E-mail bol odoslaný." if sent else "Faktúra bola odoslaná")
@@ -1029,6 +1050,7 @@ def _partner_values(form) -> dict:
     v = {k: (form.get(k) or "").strip() for k in PARTNER_FIELDS}
     v["country"] = (v["country"] or "SK").upper()
     v["due_days"] = invoices.parse_due_days(v["due_days"])
+    v["pdf_language"] = languages.check(form.get("pdf_language") or languages.DEFAULT)
     if not v["name"]:
         raise ValueError("Názov partnera je povinný")
     if v["qr_code"] not in (payment_qr.AUTOMATIC, *payment_qr.FORMATS):

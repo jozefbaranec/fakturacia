@@ -13,7 +13,7 @@ from email.utils import formataddr, make_msgid, parseaddr
 from threading import Lock
 
 from . import gmail, tls
-from .calc import fmt_money
+from .languages import LANGUAGES
 
 SMTP_SETUP_ERROR = "SMTP server nie je nastavený."
 GMAIL_SMTP = {"smtp_host": "smtp.gmail.com", "smtp_port": "587", "smtp_security": "starttls"}
@@ -25,11 +25,17 @@ def _split(addrs: str) -> list[str]:
     return [a.strip() for a in (addrs or "").replace(";", ",").split(",") if a.strip()]
 
 
-def fill(template: str, inv, settings: dict) -> str:
+def message(inv, settings: dict, language: str) -> tuple[str, str]:
+    """Subject and body from the templates for the language."""
+    suffix = "" if language == "sk" else f"_{language}"
+    return tuple(fill(settings[f"email_{part}{suffix}"], inv, settings, language) for part in ("subject", "body"))
+
+
+def fill(template: str, inv, settings: dict, language: str = "sk") -> str:
     values = {
         "cislo": inv.number,
-        "suma": fmt_money(inv.payable, inv.currency),
-        "splatnost": inv.due.strftime("%d.%m.%Y"),
+        "suma": LANGUAGES[language].money(inv.payable, inv.currency),
+        "splatnost": LANGUAGES[language].date(inv.due),
         "vs": inv.variable_symbol,
         "firma": settings.get("company_name", ""),
         "odberatel": inv.buyer.get("name", ""),

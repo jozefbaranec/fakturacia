@@ -377,7 +377,13 @@ def _m10_received_documents(c: sqlite3.Connection) -> None:
     c.execute("CREATE INDEX received_payments_document ON received_payments (document_id)")
 
 
-def _m11_qr_code(c: sqlite3.Connection) -> None:
+def _m11_pdf_language(c: sqlite3.Connection) -> None:
+    """Language of the PDF (see app/languages.py), of the partner as the default for new invoices."""
+    c.execute("ALTER TABLE partners ADD COLUMN pdf_language TEXT NOT NULL DEFAULT 'sk'")
+    c.execute("ALTER TABLE invoices ADD COLUMN pdf_language TEXT NOT NULL DEFAULT 'sk'")
+
+
+def _m12_qr_code(c: sqlite3.Connection) -> None:
     """Format of the QR code (see app/payment_qr.py). Issued invoices keep PAY by square,
     partners get the format by their country."""
     c.execute("ALTER TABLE partners ADD COLUMN qr_code TEXT NOT NULL DEFAULT ''")
@@ -386,7 +392,7 @@ def _m11_qr_code(c: sqlite3.Connection) -> None:
 
 MIGRATIONS = [_m1_base_schema, _m2_profiles, _m3_one_profile_per_file, _m4_invoice_payments, _m5_assets,
               _m6_deleted_numbers, _m7_vat_regime, _m8_bank_transactions, _m9_peppol_documents, _m10_received_documents,
-              _m11_qr_code]
+              _m11_pdf_language, _m12_qr_code]
 
 
 def _backup(path: Path) -> Path:
@@ -471,6 +477,16 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "email_body": (
         "Dobrý deň,\n\nv prílohe Vám posielam faktúru č. {cislo} na sumu {suma} "
         "so splatnosťou {splatnost}.\n\nS pozdravom\n{firma}"
+    ),
+    "email_subject_de": "Rechnung {cislo}",
+    "email_body_de": (
+        "Guten Tag,\n\nanbei erhalten Sie die Rechnung Nr. {cislo} über {suma}, "
+        "fällig am {splatnost}.\n\nMit freundlichen Grüßen\n{firma}"
+    ),
+    "email_subject_en": "Invoice {cislo}",
+    "email_body_en": (
+        "Hello,\n\nplease find attached invoice No. {cislo} for {suma}, "
+        "due on {splatnost}.\n\nKind regards\n{firma}"
     ),
     "email_provider": "smtp",
     "smtp_host": "",

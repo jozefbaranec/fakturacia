@@ -33,7 +33,9 @@
     <label class="span2">Kópia (Cc) <input name="email_cc" value="{{ p.email_cc }}"></label>
     <label>Splatnosť (dní) <input name="due_days" value="{{ p.due_days if p.due_days is not none else '' }}"
       inputmode="numeric" placeholder="podľa nastavení"></label>
-    <label class="span3">Predvolená referencia odberateľa <input name="buyer_reference" value="{{ p.buyer_reference }}"
+    <label>Jazyk PDF faktúr <select name="pdf_language">
+      {% with selected = p.pdf_language %}{% include "_language_options.html" %}{% endwith %}</select></label>
+    <label class="span2">Predvolená referencia odberateľa <input name="buyer_reference" value="{{ p.buyer_reference }}"
       placeholder="napr. číslo zmluvy – predvyplní sa na faktúre"></label>
     <label class="span2">QR kód na faktúrach
       <select name="qr_code">

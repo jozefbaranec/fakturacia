@@ -9,10 +9,11 @@
   <section class="card grid4">
     <label class="span2">Odberateľ
       <select name="partner_id" id="partner" required>
-        <option value="" data-due="{{ default_due_days if default_due_days is not none else '' }}" data-ref="" data-qr="by_square">— vyber partnera —</option>
+        <option value="" data-due="{{ default_due_days if default_due_days is not none else '' }}" data-ref="" data-lang="sk" data-qr="by_square">— vyber partnera —</option>
         {% for p in partners %}
         <option value="{{ p.id }}" data-due="{{ due_days[p.id] if due_days.get(p.id) is not none else '' }}"
-                data-ref="{{ p.buyer_reference }}" data-regime="{{ regimes[p.id] }}" data-qr="{{ qr_codes[p.id] }}"
+                data-ref="{{ p.buyer_reference }}" data-regime="{{ regimes[p.id] }}" data-lang="{{ p.pdf_language }}"
+                data-qr="{{ qr_codes[p.id] }}"
                 {{ 'selected' if h.partner_id|string == p.id|string }}>{{ p.name }}{% if p.ico %} · IČO {{ p.ico }}{% endif %}{{ ' (archivovaný)' if p.archived }}{{ ' – neplatná splatnosť, oprav ju na karte partnera' if p.id not in due_days }}</option>
         {% endfor %}
       </select>
@@ -30,13 +31,17 @@
     <label>Referencia odberateľa <input name="buyer_reference" id="bref" value="{{ h.buyer_reference }}"
       placeholder="napr. číslo zmluvy"></label>
     <label>Číslo objednávky <input name="order_reference" value="{{ h.order_reference }}"></label>
-    <label class="span2">Režim DPH
+    <label>Režim DPH
       <select name="vat_regime" id="regime" data-default-rate="{{ settings.default_vat_rate }}">
         {% for key, r in REGIMES.items() %}
         <option value="{{ key }}" {{ 'selected' if h.vat_regime == key }}>{{ r.label }}</option>
         {% endfor %}
       </select>
       <small id="regime-hint" hidden>Odberateľ je platiteľ DPH z iného štátu EÚ. Zváž režim pre služby alebo tovar do EÚ.</small></label>
+    <label>Jazyk PDF
+      <select name="pdf_language" id="language">
+        {% with selected = h.pdf_language %}{% include "_language_options.html" %}{% endwith %}
+      </select></label>
     <label class="span4" id="regime-details" hidden>Povinný text na faktúre
       <input name="vat_text" value="{{ h.vat_text or '' }}" placeholder="doplní sa podľa režimu">
       <small>Faktúra bude bez DPH, na položkách je sadzba 0 %. Dodávateľ aj odberateľ musia mať IČ DPH.</small></label>
