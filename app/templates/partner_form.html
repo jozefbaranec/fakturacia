@@ -37,6 +37,13 @@
       {% with selected = p.pdf_language %}{% include "_language_options.html" %}{% endwith %}</select></label>
     <label class="span2">Predvolená referencia odberateľa <input name="buyer_reference" value="{{ p.buyer_reference }}"
       placeholder="napr. číslo zmluvy – predvyplní sa na faktúre"></label>
+    <label class="span2">QR kód na faktúrach
+      <select name="qr_code">
+        <option value="">Podľa krajiny (Slovensko PAY by square, inak európsky)</option>
+        {% for key, label in QR_FORMATS.items() %}
+        <option value="{{ key }}" {{ 'selected' if p.qr_code == key }}>{{ label }}</option>
+        {% endfor %}
+      </select></label>
     <label class="span4">Interná poznámka <textarea name="note" rows="2">{{ p.note }}</textarea></label>
     {% if partner_id %}
     <label class="check span4"><input type="checkbox" name="archived" value="1" {{ 'checked' if p.archived }}>

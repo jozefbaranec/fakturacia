@@ -8,12 +8,12 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal, DecimalException
 
-from . import db, languages, vat
+from . import db, languages, payment_qr, vat
 from .calc import Line, Totals, compute, dec, lines_from_rows, money, parse_amount, parse_item_number
 
 PARTNER_FIELDS = [
     "name", "street", "city", "zip", "country", "ico", "dic", "ic_dph",
-    "email", "email_cc", "buyer_reference", "due_days", "note",
+    "email", "email_cc", "buyer_reference", "due_days", "note", "qr_code",
 ]
 
 
@@ -365,11 +365,12 @@ def save(invoice_id: int | None, header: dict, lines: list[Line], refresh_snapsh
             previous_advance = "0.00"
             previous_vat = (vat.DOMESTIC, "")
             previous_language = languages.DEFAULT
+            previous_qr = payment_qr.BY_SQUARE
             supplier_json, buyer_json = fields["supplier_json"], fields["buyer_json"]
         else:
             previous = c.execute(
                 "SELECT advance_amount, currency, vat_regime, vat_text, supplier_json, buyer_json, "
-                "pdf_language "
+                "pdf_language, qr_code "
                 "FROM invoices WHERE id = ?", (invoice_id,)
             ).fetchone()
             if previous is None:
@@ -377,6 +378,7 @@ def save(invoice_id: int | None, header: dict, lines: list[Line], refresh_snapsh
             _check_unlocked(c, invoice_id)
             previous_advance = previous["advance_amount"]
             previous_vat = (previous["vat_regime"], previous["vat_text"])
+            previous_qr = previous["qr_code"]
             previous_language = previous["pdf_language"]
             supplier_json = fields.get("supplier_json", previous["supplier_json"])
             buyer_json = fields.get("buyer_json", previous["buyer_json"])
@@ -388,6 +390,7 @@ def save(invoice_id: int | None, header: dict, lines: list[Line], refresh_snapsh
         if advance > 0 and advance > gross:
             raise ValueError("Odpočet zálohy nesmie presiahnuť sumu faktúry s DPH.")
         fields["advance_amount"] = str(advance)
+        fields["qr_code"] = payment_qr.check(header.get("qr_code", previous_qr), fields["currency"])
         fields["vat_regime"] = header.get("vat_regime", previous_vat[0])
         try:
             fields["vat_text"] = vat.check(
@@ -520,14 +523,17 @@ def defaults_for_new(settings: dict, partner_id: int | None = None) -> dict:
     buyer_reference = ""
     regime = vat.DOMESTIC
     language = languages.DEFAULT
+    qr_code = payment_qr.BY_SQUARE
     if partner_id:
         with db.tx() as c:
-            p = c.execute("SELECT id, due_days, buyer_reference, country, ic_dph, pdf_language FROM partners WHERE id = ?",
+            p = c.execute("SELECT id, due_days, buyer_reference, country, ic_dph, pdf_language, qr_code "
+                          "FROM partners WHERE id = ?",
                           (partner_id,)).fetchone()
         if p:
             due_days = partner_due_days(p, due_days)
             buyer_reference = p["buyer_reference"]
             regime = vat.suggest(settings["company_ic_dph"], p)
+            qr_code = payment_qr.suggest(p)
             language = p["pdf_language"]
     number = next_number(settings["number_format"], today)
     return {
@@ -544,6 +550,7 @@ def defaults_for_new(settings: dict, partner_id: int | None = None) -> dict:
         "advance_amount": "",
         "vat_regime": regime,
         "vat_text": "",
+        "qr_code": qr_code,
         "pdf_language": language,
         "note": settings.get("default_note", ""),
         "footer_note": settings.get("default_footer", ""),

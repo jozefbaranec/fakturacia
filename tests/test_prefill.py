@@ -12,14 +12,16 @@ const [prefill, dates] = process.argv.slice(1).map((path) => require(path));
 const { start, steps } = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const field = (props) => Object.assign(new EventTarget(), props);
 const options = {
-  "": { due: "14", ref: "", lang: "sk" }, A: { due: "30", ref: "REF-A", lang: "de" }, B: { due: "14", ref: "REF-B", lang: "en" },
-  C: { due: "7", ref: "", lang: "sk" }, broken: { due: "", ref: "", lang: "sk" },
+  "": { due: "14", ref: "", lang: "sk", qr: "by_square" }, A: { due: "30", ref: "REF-A", lang: "de", qr: "epc" },
+  B: { due: "14", ref: "REF-B", lang: "en", qr: "none" }, C: { due: "7", ref: "", lang: "sk", qr: "by_square" },
+  broken: { due: "", ref: "", lang: "sk", qr: "by_square" },
 };
 const choose = (name) => [{ dataset: options[name] }];
 const form = {
   partner: field({ selectedOptions: choose(start.partner) }), issue: field({ value: "2026-03-01" }),
   due: field({ value: start.due }), ref: field({ value: start.ref }),
-  language: field({ value: start.language || "sk" }), quick: [field({ dataset: { days: "7" } })],
+  language: field({ value: start.language || "sk" }), qr: field({ value: start.qr || "by_square" }),
+  quick: [field({ dataset: { days: "7" } })],
 };
 prefill.bind(form, dates);
 for (const [name, value] of steps) {
@@ -33,7 +35,7 @@ for (const [name, value] of steps) {
     form[name].dispatchEvent(new Event("input"));
   }
 }
-console.log(JSON.stringify([form.due.value, form.ref.value, form.language.value]));
+console.log(JSON.stringify([form.due.value, form.ref.value, form.language.value, form.qr.value]));
 """
 
 NEW = {"partner": "", "due": "2026-03-15", "ref": ""}
@@ -57,6 +59,17 @@ FOR_A = {"partner": "A", "due": "2026-03-31", "ref": "REF-A"}
 ])
 def test_partner_change(start, steps, expected):
     assert _run(start, steps)[:2] == expected
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
+@pytest.mark.parametrize("start,steps,expected", [
+    (NEW, [("partner", "A")], "epc"),
+    (NEW, [("partner", "A"), ("partner", "B")], "none"),
+    (NEW, [("partner", "A"), ("qr", "by_square"), ("partner", "B")], "by_square"),
+    (FOR_A, [("partner", "B")], "by_square"),  # an older invoice, its code differs from the suggested one
+])
+def test_partner_change_replaces_qr_code(start, steps, expected):
+    assert _run(start, steps)[3] == expected
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")

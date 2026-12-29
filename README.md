@@ -1,6 +1,6 @@
 # Fakturácia
 
-*A local, single-user invoicing app for Slovak businesses: accessible PDF/A-3 and PDF/UA-1 invoices with PAY by square QR codes and embedded UBL 2.1 / Peppol BIS Billing 3.0 XML. It runs on your own computer and keeps all data there. The interface and documentation are in Slovak. Source-available under its own license, written in Slovak: free for businesses with an annual turnover of up to EUR 200,000.*
+*A local, single-user invoicing app for Slovak businesses: accessible PDF/A-3 and PDF/UA-1 invoices with PAY by square or EPC (SEPA) QR codes and embedded UBL 2.1 / Peppol BIS Billing 3.0 XML. It runs on your own computer and keeps all data there. The interface and documentation are in Slovak. Source-available under its own license, written in Slovak: free for businesses with an annual turnover of up to EUR 200,000.*
 
 Lokálna aplikácia na vystavovanie a prijímanie faktúr. Beží na tvojom počítači a faktúry ukladá iba tam. Pre firmy s ročným obratom do 200 000 € je zadarmo, väčšie potrebujú [licenciu](#licencia).
 
@@ -45,7 +45,7 @@ Lokálna aplikácia na vystavovanie a prijímanie faktúr. Beží na tvojom poč
 - overenie IČ DPH v registri EÚ VIES
 - vystavenie, úprava a kopírovanie faktúr, číselný rad
 - faktúry bez DPH pre platiteľov v EÚ: služby s prenesením daňovej povinnosti (reverse charge) a dodanie tovaru
-- Prístupné PDF (PDF/A-3a a PDF/UA-1) s QR kódom **PAY by square**, logom a vloženým XML
+- Prístupné PDF (PDF/A-3a a PDF/UA-1) s QR kódom **PAY by square** alebo [európskym EPC QR](#qr-kód-na-faktúre), logom a vloženým XML
 - PDF [po slovensky, nemecky alebo anglicky](#jazyk-faktúry), podľa voľby pri každej faktúre
 - XML **UBL 2.1 / EN 16931 / Peppol BIS Billing 3.0** a jeho kontrola priamo v počítači
 - odoslanie e-mailom cez Gmail alebo vlastný SMTP
@@ -173,6 +173,18 @@ Výpis servera je v súbore `data/fakturacia.log`. Pozri sa doň, keď sa aplik�
 3. V časti **Partneri** pridaj odberateľa.
 4. Klikni na **+ Nová faktúra**, vyber odberateľa, vyplň položky a klikni na **Vystaviť faktúru**.
 5. Na detaile faktúry skontroluj náhľad a výsledok kontroly XML. Potom stiahni PDF alebo faktúru pošli e-mailom.
+
+### QR kód na faktúre
+
+Banky v rôznych krajinách čítajú rôzne QR kódy. Aplikácia dá na faktúru jeden, predvyplní ho podľa krajiny odberateľa a na faktúre ho môžeš zmeniť. Iný predvolený kód nastavíš na karte partnera, napríklad slovenskému odberateľovi, ktorý platí z rakúskeho účtu.
+
+- **PAY by square** čítajú slovenské banky. Predvyplní sa odberateľom zo Slovenska.
+- **Európsky EPC QR** používajú banky v eurozóne, v Rakúsku ako „Zahlen mit Code“ a v Nemecku ako GiroCode. Predvyplní sa všetkým zahraničným odberateľom. Funguje iba pre faktúry v eurách a neobsahuje dátum splatnosti. Variabilný symbol je v správe pre príjemcu, napríklad `VS20260001 Faktura 20260001`, a aplikácia ho pri načítaní platieb z banky rozpozná.
+- **Žiadny** kód na faktúru nedá.
+
+České banky používajú vlastnú QR Platbu, ktorú aplikácia nevytvára. Európsky kód nemusia prečítať, preto odberateľovi s českým účtom môžeš zvoliť **Žiadny**.
+
+Faktúry vystavené pred touto voľbou majú naďalej PAY by square, kým ich neupravíš.
 
 ### Jazyk faktúry
 
@@ -498,7 +510,7 @@ Nastavujú sa v súbore `.env`, vzor je v [.env.example](.env.example). Všetky 
 - **„Na http://127.0.0.1:8765 už niečo beží“**: aplikácia už beží v inom okne alebo port používa iný program. Pri spúšťaní ikonou sa v tom prípade otvorí cudzia stránka alebo chyba. [Zmeň port](#zmena-portu), pri spúšťaní z terminálu použi `uv run --no-dev python -m app --port 9000`.
 - **„… je z novšej verzie aplikácie“**: databázu už otvorila novšia verzia. Aktualizuj aplikáciu alebo obnov staršiu zálohu.
 - **„Pravidlá Peppol nie sú nainštalované“**: spusti `uv run python scripts/update_rules.py --peppol` a aplikáciu reštartuj.
-- **V PDF chýba QR kód**: v **Nastaveniach** doplň platný IBAN.
+- **V PDF chýba QR kód**: v **Nastaveniach** doplň platný IBAN a skontroluj, či faktúra nemá **QR kód na faktúre** nastavený na **Žiadny**.
 - **Aplikácia sa po aktualizácii neobnovila**: spusti ju znova. Podrobnosti sú v `data/fakturacia.log` alebo v termináli, záloha v `zalohy/`.
 - **„Nepovolená adresa aplikácie“**: otvor `http://127.0.0.1:8765` (alebo s portom, ktorý si zvolil) alebo adresu pridaj do `FAKTURACIA_ALLOWED_HOSTS`.
 

@@ -9,10 +9,11 @@
   <section class="card grid4">
     <label class="span2">Odberateľ
       <select name="partner_id" id="partner" required>
-        <option value="" data-due="{{ default_due_days if default_due_days is not none else '' }}" data-ref="" data-lang="sk">— vyber partnera —</option>
+        <option value="" data-due="{{ default_due_days if default_due_days is not none else '' }}" data-ref="" data-lang="sk" data-qr="by_square">— vyber partnera —</option>
         {% for p in partners %}
         <option value="{{ p.id }}" data-due="{{ due_days[p.id] if due_days.get(p.id) is not none else '' }}"
                 data-ref="{{ p.buyer_reference }}" data-regime="{{ regimes[p.id] }}" data-lang="{{ p.pdf_language }}"
+                data-qr="{{ qr_codes[p.id] }}"
                 {{ 'selected' if h.partner_id|string == p.id|string }}>{{ p.name }}{% if p.ico %} · IČO {{ p.ico }}{% endif %}{{ ' (archivovaný)' if p.archived }}{{ ' – neplatná splatnosť, oprav ju na karte partnera' if p.id not in due_days }}</option>
         {% endfor %}
       </select>
@@ -44,6 +45,13 @@
     <label class="span4" id="regime-details" hidden>Povinný text na faktúre
       <input name="vat_text" value="{{ h.vat_text or '' }}" placeholder="doplní sa podľa režimu">
       <small>Faktúra bude bez DPH, na položkách je sadzba 0 %. Dodávateľ aj odberateľ musia mať IČ DPH.</small></label>
+    <label class="span2">QR kód na faktúre
+      <select name="qr_code" id="qr-code">
+        {% for key, label in QR_FORMATS.items() if key != 'epc' or (h.currency or 'EUR') == 'EUR' %}
+        <option value="{{ key }}" {{ 'selected' if h.qr_code == key }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <small>Vyber podľa banky, z ktorej odberateľ platí.</small></label>
     <input type="hidden" name="currency" value="{{ h.currency or 'EUR' }}">
   </section>
 

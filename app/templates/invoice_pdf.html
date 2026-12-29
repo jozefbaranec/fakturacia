@@ -127,7 +127,7 @@
       </table>
     </div>
     {% if qr %}
-    <div class="qr">{{ qr|safe }}<div class="lbl">PAY by square</div></div>
+    <div class="qr">{{ qr|safe }}<div class="lbl">{{ 'EPC QR (SEPA)' if inv.qr_code == 'epc' else 'PAY by square' }}</div></div>
     {% endif %}
   </div>
 

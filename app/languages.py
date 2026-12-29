@@ -52,6 +52,7 @@ _DE = {
     "Na úhradu": "Zu zahlen",
     "Vystavil": "Ausgestellt von",
     "QR kód PAY by square s platobnými údajmi": "QR-Code PAY by square mit Zahlungsdaten",
+    "Európsky QR kód (EPC) s platobnými údajmi": "Europäischer QR-Code (EPC) mit Zahlungsdaten",
     "Faktúra vo formáte UBL 2.1 (EN 16931 / Peppol BIS Billing 3.0)":
         "Rechnung im Format UBL 2.1 (EN 16931 / Peppol BIS Billing 3.0)",
 }
@@ -95,6 +96,7 @@ _EN = {
     "Na úhradu": "Amount due",
     "Vystavil": "Issued by",
     "QR kód PAY by square s platobnými údajmi": "PAY by square QR code with payment details",
+    "Európsky QR kód (EPC) s platobnými údajmi": "European QR code (EPC) with payment details",
     "Faktúra vo formáte UBL 2.1 (EN 16931 / Peppol BIS Billing 3.0)":
         "Invoice in the UBL 2.1 format (EN 16931 / Peppol BIS Billing 3.0)",
 }

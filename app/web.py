@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
 
-from . import gmail, languages, version
+from . import gmail, languages, payment_qr, version
 from .calc import UNITS, VAT_RATES, dec, fmt_money, fmt_num, fmt_price, fmt_unit_price
 
 BASE = Path(__file__).resolve().parent
@@ -63,6 +63,7 @@ templates.globals["app_copy"] = version.CURRENT
 templates.globals["UNITS"] = list(UNITS)
 templates.globals["LANGUAGES"] = languages.LANGUAGES
 templates.globals["VAT_RATES"] = VAT_RATES
+templates.globals["QR_FORMATS"] = payment_qr.FORMATS
 templates.globals["APP_PASSWORDS_URL"] = gmail.APP_PASSWORDS_URL
 templates.globals["APP_PASSWORD_SETUP_ERROR"] = gmail.APP_PASSWORD_SETUP_ERROR
 
