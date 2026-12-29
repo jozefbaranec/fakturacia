@@ -46,6 +46,7 @@ Lokálna aplikácia na vystavovanie a prijímanie faktúr. Beží na tvojom poč
 - vystavenie, úprava a kopírovanie faktúr, číselný rad
 - faktúry bez DPH pre platiteľov v EÚ: služby s prenesením daňovej povinnosti (reverse charge) a dodanie tovaru
 - Prístupné PDF (PDF/A-3a a PDF/UA-1) s QR kódom **PAY by square**, logom a vloženým XML
+- PDF [po slovensky, nemecky alebo anglicky](#jazyk-faktúry), podľa voľby pri každej faktúre
 - XML **UBL 2.1 / EN 16931 / Peppol BIS Billing 3.0** a jeho kontrola priamo v počítači
 - odoslanie e-mailom cez Gmail alebo vlastný SMTP
 - odoslanie do siete Peppol cez digitálneho poštára, podľa voľby pri každej faktúre
@@ -61,6 +62,7 @@ Lokálna aplikácia na vystavovanie a prijímanie faktúr. Beží na tvojom poč
 
 - Trojstranný obchod, vývoz mimo EÚ a tuzemské prenesenie daňovej povinnosti. XML by malo nesprávnu kategóriu DPH.
 - Súhrnný výkaz k faktúram do EÚ.
+- Preklad popisov položiek, poznámky a pätičky. Na cudzojazyčnú faktúru ich napíš v jej jazyku.
 - Vystavenie dobropisu. Zatiaľ ho vybavíš v portáli [poštára](#digitálny-poštár-peppol).
 - Prijaté faktúry bez XML vo formáte UBL, napríklad papierové alebo iba v PDF. Nedajú sa naskenovať ani zadať ručne.
 - Spracovanie prijatej samofaktúry. Uloží sa iba jej XML.
@@ -171,6 +173,14 @@ Výpis servera je v súbore `data/fakturacia.log`. Pozri sa doň, keď sa aplik�
 3. V časti **Partneri** pridaj odberateľa.
 4. Klikni na **+ Nová faktúra**, vyber odberateľa, vyplň položky a klikni na **Vystaviť faktúru**.
 5. Na detaile faktúry skontroluj náhľad a výsledok kontroly XML. Potom stiahni PDF alebo faktúru pošli e-mailom.
+
+### Jazyk faktúry
+
+PDF môže byť po slovensky, nemecky alebo anglicky. Predvolený jazyk nastavíš na karte partnera a na novej faktúre sa predvyplní. Zmeniť ho môžeš vo formulári faktúry, na jej detaile aj pred odoslaním e-mailom. Uloží sa k faktúre, takže neskôr stiahnuté PDF aj PDF v zálohe budú v jazyku, v ktorom si faktúru poslal.
+
+- Prekladajú sa označenia údajov, merné jednotky zo zoznamu, formát súm a dátumov a povinný text pri faktúrach bez DPH do EÚ. Popisy položiek, poznámka a pätička zostanú tak, ako ich napíšeš.
+- E-mail má pre každý jazyk vlastný predmet a text, upravíš ich v **Nastaveniach** v časti **E-mail**.
+- XML od jazyka PDF nezávisí. Jazyk preto zmeníš aj po odoslaní cez Peppol, keď sa faktúra už upraviť nedá.
 
 ## Odosielanie e-mailov
 

@@ -79,6 +79,7 @@
     issue: document.getElementById("issue"),
     due: document.getElementById("due"),
     ref: document.getElementById("bref"),
+    language: document.getElementById("language"),
     quick: document.querySelectorAll(".quick a"),
   }, InvoiceDates);
 

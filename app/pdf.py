@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 import segno
 
-from . import logo, pango, paybysquare, ubl
+from . import languages, logo, pango, paybysquare, ubl
 from .invoices import InvoiceView
 from .received import ReceivedDocument
 from .ubl_reader import Document
@@ -52,6 +52,9 @@ def _declare_pdfua(_document, pdf) -> None:
     metadata.stream = [xmp + _PDFUA_XMP + end + rest]
 
 
+QR_TITLE = "QR kód PAY by square s platobnými údajmi"
+
+
 def qr_svg(inv: InvoiceView) -> str | None:
     iban = inv.supplier.get("iban")
     if not iban or inv.payable <= 0:
@@ -65,6 +68,7 @@ def qr_svg(inv: InvoiceView) -> str | None:
         variable_symbol=inv.variable_symbol,
         constant_symbol=inv.constant_symbol,
         note=f"Faktúra {inv.number}",
+        title=languages.LANGUAGES[inv.pdf_language].text(QR_TITLE),
     )
 
 
@@ -82,13 +86,13 @@ def received_qr_svg(doc: ReceivedDocument) -> str | None:
         variable_symbol=doc.variable_symbol, note=" ".join(filter(None, (f"Faktúra {doc.number}", reference))))
 
 
-def _pay_by_square(*, scalable: bool = False, **payment) -> str:
+def _pay_by_square(*, scalable: bool = False, title: str = QR_TITLE, **payment) -> str:
     """scalable: the size comes from the CSS of the page; a browser would crop a fixed one."""
     text = paybysquare.encode(paybysquare.payload(**payment))
     buf = io.BytesIO()
     segno.make(text, error="m", micro=False).save(buf, kind="svg", scale=4, border=0, xmldecl=False,
                                                     svgns=True, dark="#000", omitsize=scalable,
-                                                    title="QR kód PAY by square s platobnými údajmi")
+                                                    title=title)
     return buf.getvalue().decode()
 
 
@@ -120,7 +124,9 @@ def pdf_filename(inv: InvoiceView) -> str:
 
 def render_html(inv: InvoiceView) -> str:
     # the current logo of the company, also for older invoices (not part of the supplier snapshot)
-    return templates.get_template("invoice_pdf.html").render(inv=inv, qr=qr_svg(inv), logo=logo.data_uri())
+    language = languages.LANGUAGES[inv.pdf_language]
+    return templates.get_template("invoice_pdf.html").render(
+        inv=inv, qr=qr_svg(inv), logo=logo.data_uri(), lang=language, _=language.text)
 
 
 def build(inv: InvoiceView) -> bytes:
@@ -128,7 +134,8 @@ def build(inv: InvoiceView) -> bytes:
     att = Attachment(
         string=xml,
         name=_ascii(xml_filename(inv)),  # PDF readers disagree on the encoding of other names
-        description="Faktúra vo formáte UBL 2.1 (EN 16931 / Peppol BIS Billing 3.0)",
+        description=languages.LANGUAGES[inv.pdf_language].text(
+            "Faktúra vo formáte UBL 2.1 (EN 16931 / Peppol BIS Billing 3.0)"),
         relationship="Alternative",
     )
     return HTML(string=render_html(inv)).write_pdf(

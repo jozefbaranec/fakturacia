@@ -293,3 +293,6 @@ td .sub { display: block; color: var(--muted); font-size: 12px; overflow-wrap: a
   table.list.received .actions { white-space: normal; }
   table.list.received .actions .btn { margin: 2px 0; white-space: normal; text-align: left; line-height: 1.2; }
 }
+
+form.pdf-language { margin-bottom: 10px; }
+.card details .grid4 { margin-top: 8px; }

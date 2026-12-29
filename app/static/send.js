@@ -6,6 +6,12 @@
   const button = document.querySelector("#send-button");
   if (!email) return; // another attempt for refused addresses
 
+  InvoiceLanguage.bind({
+    language: document.querySelector("#send-language"),
+    subject: form.querySelector("[name=subject]"),
+    body: form.querySelector("[name=body]"),
+  });
+
   function show() {
     const byPeppol = Boolean(peppol && peppol.checked);
     const fields = document.querySelector("#email-fields");

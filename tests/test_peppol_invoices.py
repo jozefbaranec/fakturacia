@@ -232,13 +232,25 @@ def test_both_carry_the_same_xml(client, postman, emails):
     assert emails[0]["attachments"][1][1] == postman.sent[0][0]
 
 
+def test_language_of_a_locked_invoice_can_change_but_not_its_xml(client, postman, emails):
+    i = invoice()
+    client.post(f"/p/firma/faktury/{i}/odoslat",
+                data={"peppol": "1", "to": "a@b.sk", "subject": "s", "body": "", "attach_xml": "1", "pdf_language": "de"})
+    inv = invoices.load(i)
+    assert inv.locked and inv.pdf_language == "de" and emails[0]["attachments"][1][1] == postman.sent[0][0]
+    client.post(f"/p/firma/faktury/{i}/jazyk", data={"pdf_language": "en"})
+    inv = invoices.load(i)
+    assert inv.pdf_language == "en" and ubl.build(inv) == postman.sent[0][0]
+
+
 def test_failed_peppol_keeps_the_form_and_sends_no_email(client, postman, emails):
     postman.registered = False
     r = client.post(f"/p/firma/faktury/{invoice()}/odoslat",
-                    data={"peppol": "1", "to": "iny@b.sk", "subject": "Môj predmet", "body": ""})
+                    data={"peppol": "1", "to": "iny@b.sk", "subject": "Môj predmet", "body": "", "pdf_language": "en"})
     page = html.fromstring(r.text)
     assert "nie je v sieti Peppol" in r.text and not emails and not postman.sent
     assert page.xpath("//input[@name='to']/@value") == ["iny@b.sk"]
+    assert page.xpath("//select[@name='pdf_language']/option[@selected]/@value") == ["en"]
     assert page.xpath("//input[@name='unregistered']") and page.xpath("//input[@name='peppol']/@checked")
 
 
