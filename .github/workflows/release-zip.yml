@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release without the ZIP, for example v1.8.0
+        description: Release without the ZIP, for example v2.3.0
         required: true
 
 permissions:
@@ -29,7 +29,7 @@ jobs:
           persist-credentials: false
 
       - name: Create the ZIP
-        run: git archive --format=zip --prefix="fakturacia-${TAG#v}/" --output=fakturacia.zip HEAD
+        run: python3 scripts/make_zip.py "$TAG" fakturacia.zip
 
       # README links to this name. Without --clobber: replacing the file would reset its download count.
       - name: Attach it to the release

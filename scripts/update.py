@@ -3,6 +3,7 @@
     scripts/update.sh             # posledné vydanie (Windows: scripts\\update.cmd)
     scripts/update.sh v1.2.0      # zadané vydanie
 
+Kópia cez Git si vydanie stiahne z repozitára, kópia zo ZIP ako fakturacia.zip.
 Rovnaký postup spúšťa aj tlačidlo Aktualizovať v aplikácii (app/updates.py). Skript používa iba
 štandardnú knižnicu a beží mimo .venv, lebo knižnice v .venv počas aktualizácie vymieňa.
 """
@@ -10,6 +11,7 @@ Rovnaký postup spúšťa aj tlačidlo Aktualizovať v aplikácii (app/updates.p
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -20,14 +22,19 @@ import subprocess
 import sys
 import time
 import tomllib
+import zipfile
+import zlib
 from contextlib import contextmanager
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 REPO = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("FAKTURACIA_DATA") or REPO / "data").resolve()
 BACKUPS = REPO / "zalohy"
 SOURCE = "https://github.com/jozefbaranec/fakturacia.git"  # never the remote of this copy
+FILE_LIST = "SUBORY.sha256"  # added to the ZIP by scripts/make_zip.py
+DOWNLOADED = REPO / ".aktualizacia"  # next to the app, so that its files can be moved into place
+KEPT = {"data", ".env", "zalohy", ".venv", ".pango", ".git", DOWNLOADED.name}  # never part of a release
 TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 RULES = Path("app") / "rules" / "peppol"
 RULES_SCRIPT = "scripts/update_rules.py"
@@ -148,8 +155,8 @@ def _private_copy(source: Path, target: Path) -> None:
         shutil.copy2(source, target)
 
 
-def make_backup(version: str) -> Path:
-    """Copy of the data, .env and the Peppol rules, readable only by the user."""
+def make_backup(version: str, copy: GitCopy | ZipCopy) -> Path:
+    """Copy of the data, .env, the Peppol rules and an app without git, readable only by the user."""
     BACKUPS.mkdir(mode=0o700, exist_ok=True)
     folder = BACKUPS / f"{datetime.now():%Y-%m-%d-%H%M%S}-v{version}"
     folder.mkdir(mode=0o700)
@@ -157,6 +164,7 @@ def make_backup(version: str) -> Path:
         _private_copy(DATA, folder / "data")
         _private_copy(REPO / ".env", folder / ".env")
         _private_copy(REPO / RULES, folder / "peppol")
+        copy.back_up(folder)
     except (OSError, shutil.Error) as exc:
         shutil.rmtree(folder, ignore_errors=True)
         raise UpdateError(f"Zálohu sa nepodarilo uložiť. ({exc})") from exc
@@ -194,9 +202,189 @@ def _install_pango(uv: str) -> None:
              uv, "run", "--locked", "--no-dev", "python", "-m", "app.pango")
 
 
-def _update_rules(uv: str, original: str) -> str:
+class GitCopy:
+    def check_unmodified(self) -> None:
+        if _git("Stav priečinka sa nepodarilo zistiť.", "status", "--porcelain", "--untracked-files=no"):
+            raise UpdateError(MODIFIED)
+
+    def download(self, uv: str, tag: str) -> bool:
+        """False if this copy already is the release."""
+        # Without --force: a local tag with the same name and different content is an error.
+        _git(f"Vydanie {tag} sa nepodarilo stiahnuť.", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=30",
+             "fetch", "--no-tags", SOURCE, f"refs/tags/{tag}:refs/tags/{tag}")
+        self.tag = tag
+        self.original = _git("Verziu sa nepodarilo zistiť.", "rev-parse", "HEAD")
+        self.branch = _git("Verziu sa nepodarilo zistiť.", "branch", "--show-current")
+        return _git("Verziu sa nepodarilo zistiť.", "rev-parse", f"refs/tags/{tag}^{{commit}}") != self.original
+
+    def back_up(self, folder: Path) -> None:
+        pass  # git keeps the original version
+
+    def switch(self) -> None:
+        _git(f"Na vydanie {self.tag} sa nepodarilo prepnúť.", "checkout", "--detach", f"refs/tags/{self.tag}")
+
+    def restore(self) -> None:
+        _git("Pôvodnú verziu sa nepodarilo vrátiť.", "checkout", "--force", self.branch or self.original)
+
+    def rules_changed(self) -> bool:
+        return bool(_git("Zmeny sa nepodarilo zistiť.", "diff", "--name-only", self.original, "HEAD", "--",
+                         RULES_SCRIPT))
+
+
+class ZipCopy:
+    """A copy made from fakturacia.zip. The list inside tells the files of the app from those of the user."""
+
+    def __init__(self) -> None:
+        self.old = _file_list(REPO)
+
+    def check_unmodified(self) -> None:
+        for name, digest in self.old.items():
+            path = REPO / name
+            if not path.is_file() or _sha256(path) != digest:
+                raise UpdateError(f"{MODIFIED} ({name})")
+
+    def download(self, uv: str, tag: str) -> bool:
+        """False if this copy already is the release."""
+        if tag == f"v{current_version()}":
+            return False
+        _discard_download()
+        DOWNLOADED.mkdir(mode=0o700)
+        file = DOWNLOADED / "fakturacia.zip"
+        # Downloaded by the app, it has the certificates Windows may lack.
+        _run(f"Vydanie {tag} sa nepodarilo stiahnuť.",
+             uv, "run", "--locked", "--no-dev", "python", "-m", "app.updates", "--download", tag, str(file))
+        self.folder = DOWNLOADED / "app"
+        try:
+            _unpack(file, self.folder)
+            self.new = _file_list(self.folder)
+            names = {p.relative_to(self.folder).as_posix() for p in self.folder.rglob("*") if p.is_file()}
+            complete = names == {*self.new, FILE_LIST} and all(
+                _sha256(self.folder / name) == digest for name, digest in self.new.items())
+        except (OSError, ValueError, zipfile.BadZipFile, zlib.error) as exc:
+            raise UpdateError(f"Stiahnuté vydanie {tag} sa nedá použiť. ({exc})") from exc
+        if not complete or current_version(self.folder) != tag.removeprefix("v"):
+            raise UpdateError(f"Stiahnuté vydanie {tag} je neúplné alebo poškodené.")
+        # Compared without case: on macOS and Windows a renamed file may still be the old one.
+        ours = {name.casefold() for name in self.old}
+        for name in self.new:
+            if name.casefold() not in ours and os.path.lexists(REPO / name):
+                raise UpdateError(f"Vydanie {tag} by prepísalo tvoj súbor {name}. Najprv ho presuň inam.")
+        return True
+
+    def back_up(self, folder: Path) -> None:
+        self.saved = folder / "aplikacia"
+        for name in (*self.old, FILE_LIST):
+            target = self.saved / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO / name, target)
+
+    def switch(self) -> None:
+        self._replace(self.folder, self.old, self.new)
+
+    def restore(self) -> None:
+        self._replace(self.saved, self.new, self.old)
+
+    def rules_changed(self) -> bool:
+        return self.old.get(RULES_SCRIPT) != self.new.get(RULES_SCRIPT)
+
+    @staticmethod
+    def _replace(source: Path, old: dict[str, str], new: dict[str, str]) -> None:
+        try:
+            for name in old.keys() - new.keys():
+                path = REPO / name
+                _retry(path.unlink, missing_ok=True)
+                for folder in path.parents:
+                    if folder == REPO or not folder.is_dir():
+                        break
+                    shutil.rmtree(folder / "__pycache__", ignore_errors=True)
+                    if any(folder.iterdir()):
+                        break
+                    folder.rmdir()
+            # The list goes last: after a power cut it does not match the files and the next update is refused.
+            for name in (*new, FILE_LIST):
+                target = REPO / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                draft = target.with_name(target.name + ".nove")
+                try:
+                    shutil.copy2(source / name, draft)
+                    _retry(os.replace, draft, target)
+                finally:
+                    draft.unlink(missing_ok=True)
+        except (OSError, shutil.Error) as exc:
+            raise UpdateError(f"Súbory aplikácie sa nepodarilo vymeniť. ({exc})") from exc
+
+
+MODIFIED = "V priečinku aplikácie sú upravené súbory. Najprv ich ulož inam alebo vráť."
+
+
+def _retry(action, *args, **kwargs) -> None:
+    """On Windows an antivirus may hold a new file for a moment."""
+    for _ in range(20):
+        try:
+            return action(*args, **kwargs)
+        except PermissionError:
+            if sys.platform != "win32":
+                raise
+            time.sleep(0.25)
+    action(*args, **kwargs)
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def _file_list(folder: Path) -> dict[str, str]:
+    """Checksums of the files of a release by their names."""
+    files = {}
+    for line in (folder / FILE_LIST).read_text(encoding="utf-8").splitlines():
+        digest, _, name = line.partition("  ")
+        files[_checked(name)] = digest
+    if "pyproject.toml" not in files:
+        raise ValueError(f"neúplný {FILE_LIST}")
+    return files
+
+
+def _checked(name: str) -> str:
+    """The name of a file inside the app that is not a place for data of the user."""
+    path = PurePosixPath(name)
+    if (not path.parts or path.is_absolute() or ".." in path.parts or "\\" in name or ":" in name
+            or path.parts[0].casefold() in KEPT or name.casefold().startswith(f"{RULES.as_posix()}/")):
+        raise ValueError(f"nepovolený súbor {name}")
+    return path.as_posix()
+
+
+def _unpack(file: Path, folder: Path) -> None:
+    """Without the only top folder of the ZIP. Unlike ZipFile.extractall() it keeps executable files."""
+    with zipfile.ZipFile(file) as archive:
+        for entry in archive.infolist():
+            if entry.is_dir():
+                continue
+            target = folder / _checked(entry.filename.partition("/")[2])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(archive.read(entry))
+            if entry.external_attr >> 16 & 0o100:
+                target.chmod(0o755)
+
+
+def _discard_download() -> None:
+    shutil.rmtree(DOWNLOADED, ignore_errors=True)
+
+
+def _this_copy() -> GitCopy | ZipCopy:
+    if (REPO / ".git").exists():
+        return GitCopy()
+    if not (REPO / FILE_LIST).exists():
+        raise UpdateError("Táto kópia nemá zoznam súborov vydania, preto sa nedá aktualizovať. "
+                          "Stiahni nový fakturacia.zip podľa README.")
+    try:
+        return ZipCopy()
+    except (OSError, ValueError) as exc:
+        raise UpdateError(f"Zoznam súborov vydania sa nedá prečítať. ({exc})") from exc
+
+
+def _update_rules(uv: str, changed: bool) -> str:
     """Warning when the rules could not be downloaded; the app works without them too."""
-    changed = _git("Zmeny sa nepodarilo zistiť.", "diff", "--name-only", original, "HEAD", "--", RULES_SCRIPT)
     if (REPO / RULES).exists() and not changed:
         return ""
     _say("Sťahujem pravidlá Peppol")
@@ -208,14 +396,13 @@ def _update_rules(uv: str, original: str) -> str:
     return ""
 
 
-def _roll_back(uv: str, original: str, branch: str, backup: Path, data_touched: bool) -> None:
+def _roll_back(uv: str, copy: GitCopy | ZipCopy, backup: Path, data_touched: bool) -> None:
     for name in ("SIGINT", "SIGTERM", "SIGHUP"):  # nothing may interrupt the way back
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), signal.SIG_IGN)
     _say("Vraciam pôvodnú verziu")
     problems = []
-    steps = [lambda: _git("Pôvodnú verziu sa nepodarilo vrátiť.", "checkout", "--force", branch or original),
-             lambda: _sync(uv)]
+    steps = [copy.restore, lambda: _sync(uv)]
     if data_touched:
         steps.insert(0, lambda: restore_data(backup))
     for step in steps:  # a failed step must not stop the others
@@ -227,8 +414,8 @@ def _roll_back(uv: str, original: str, branch: str, backup: Path, data_touched: 
         raise UpdateError("Návrat k pôvodnej verzii nebol úplný: " + " ".join(problems))
 
 
-def current_version() -> str:
-    return tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+def current_version(folder: Path = REPO) -> str:
+    return tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 
 
 def _latest(uv: str) -> str:
@@ -246,43 +433,43 @@ def _numbers(version: str) -> tuple[int, ...]:
 
 def update(tag: str = "") -> dict:
     """Switch to the release. Raises UpdateError with everything back as it was."""
-    if not (REPO / ".git").exists():
-        raise UpdateError("Táto kópia nebola stiahnutá cez git, preto sa nedá aktualizovať.")
+    copy = _this_copy()
     uv = find_uv()
     if address := _wait_until_stopped(5):
         raise UpdateError(f"Aplikácia beží na {address}. Najprv ju ukonči.")
-    if _git("Stav priečinka sa nepodarilo zistiť.", "status", "--porcelain", "--untracked-files=no"):
-        raise UpdateError("V priečinku aplikácie sú upravené súbory. Najprv ich ulož inam alebo vráť.")
+    copy.check_unmodified()
     tag = tag or _latest(uv)
     if not TAG.fullmatch(tag):
         raise UpdateError(f"{tag} nie je číslo vydania, napríklad v1.2.0.")
 
+    try:
+        return _install(uv, copy, tag)
+    finally:
+        _discard_download()
+
+
+def _install(uv: str, copy: GitCopy | ZipCopy, tag: str) -> dict:
     _say(f"Sťahujem vydanie {tag}")
-    # Without --force: a local tag with the same name and different content is an error.
-    _git(f"Vydanie {tag} sa nepodarilo stiahnuť.", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=30",
-         "fetch", "--no-tags", SOURCE, f"refs/tags/{tag}:refs/tags/{tag}")
-    original = _git("Verziu sa nepodarilo zistiť.", "rev-parse", "HEAD")
-    if _git("Verziu sa nepodarilo zistiť.", "rev-parse", f"refs/tags/{tag}^{{commit}}") == original:
+    if not copy.download(uv, tag):
         return {"ok": True, "tag": tag, "changed": False}
-    branch = _git("Verziu sa nepodarilo zistiť.", "branch", "--show-current")
 
     _say("Ukladám zálohu")
-    backup = make_backup(current_version())
+    backup = make_backup(current_version(), copy)
     print(backup, flush=True)
     data_touched = False
     try:
         _say("Inštalujem novú verziu")
-        _git(f"Na vydanie {tag} sa nepodarilo prepnúť.", "checkout", "--detach", f"refs/tags/{tag}")
+        copy.switch()
         _sync(uv)
         _install_pango(uv)
         _say("Skúšam novú verziu")
         data_touched = True
         _run("Nová verzia sa nedá spustiť.", uv, "run", "--locked", "--no-dev", "python", "-c", CHECK)
-        warning = _update_rules(uv, original)
+        warning = _update_rules(uv, copy.rules_changed())
     except BaseException as exc:  # also Ctrl+C
         reason = str(exc) if isinstance(exc, UpdateError) else f"Aktualizácia bola prerušená. ({exc!r})"
         try:
-            _roll_back(uv, original, branch, backup, data_touched)
+            _roll_back(uv, copy, backup, data_touched)
             reason += " Pôvodná verzia aj dáta sú späť."
         except UpdateError as failed:
             reason += f" {failed}"

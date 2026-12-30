@@ -9,13 +9,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+FILE_LIST = "SUBORY.sha256"  # only in the ZIP of a release, see scripts/make_zip.py
 GIT_TIMEOUT = 3  # seconds per command, so a stuck git cannot block the start
 
 
 @dataclass(frozen=True)
 class Copy:
     version: str
-    released: bool | None  # None: git could not tell
+    released: bool | None  # None: cannot be told
     commit: str = ""
 
     @property
@@ -46,10 +47,11 @@ def _git(root: Path, *args: str) -> str:
 
 
 def detect(root: Path = ROOT) -> Copy:
-    """A release is a commit tagged v<version from pyproject.toml>; any other commit is a development copy."""
+    """A release is a commit tagged v<version from pyproject.toml>; any other commit is a development copy.
+    Without git it is a copy made from the ZIP of a release, which contains the list of its files."""
     version = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     if not (root / ".git").exists():  # a file in a worktree
-        return Copy(version, None)
+        return Copy(version, True if (root / FILE_LIST).exists() else None)
     try:
         commit = _git(root, "rev-parse", "--short", "HEAD").strip()
         tags = _git(root, "tag", "--points-at", "HEAD").split()
