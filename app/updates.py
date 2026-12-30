@@ -6,9 +6,11 @@ import json
 import logging
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -225,5 +227,22 @@ def install_and_restart(tag: str, argv: list[str]) -> None:
     os.execv(restart[0], restart)
 
 
-if __name__ == "__main__":
-    print(latest_release())  # used by scripts/update.py
+def download(tag: str, target: Path) -> None:
+    """Save the ZIP of the release; scripts/update.py checks its content."""
+    if _numbers(tag) is None:
+        raise ValueError(f"neznáme vydanie {tag}")
+    try:
+        with open_url(f"{PROJECT_URL}/releases/download/{tag}/fakturacia.zip", "GET") as response, \
+                target.open("wb") as file:
+            shutil.copyfileobj(response, file)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:  # attached a few minutes after the release
+            raise SystemExit("Súbor fakturacia.zip pri vydaní zatiaľ nie je. Skús to o chvíľu.") from exc
+        raise
+
+
+if __name__ == "__main__":  # used by scripts/update.py
+    if sys.argv[1:2] == ["--download"]:
+        download(sys.argv[2], Path(sys.argv[3]))
+    else:
+        print(latest_release())

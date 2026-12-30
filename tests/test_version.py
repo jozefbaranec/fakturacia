@@ -79,6 +79,12 @@ def test_copy_without_git_folder_inside_another_repository_is_unknown(repo):
     assert copy.label == "1.1.0 · neoverená kópia"
 
 
+def test_copy_from_the_zip_of_a_release_is_released(plain):
+    (plain / version.FILE_LIST).write_text("", encoding="utf-8")
+    copy = version.detect(plain)
+    assert (copy.released, copy.label) == (True, "1.1.0")
+
+
 def test_broken_git_folder_is_unknown(plain):
     (plain / ".git").mkdir()
     assert version.detect(plain).released is None

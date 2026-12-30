@@ -53,7 +53,7 @@ Aplikácia má [vlastnú licenciu](LICENSE) a väčším firmám sa licencuje os
 
 Verzia v `pyproject.toml` je číslo najbližšieho vydania a štítok v gite je `v` + to isté číslo, napríklad `v1.1.0`. Ak sa nezhodujú, aj vydaná kópia sa označí ako **DEV**. Aplikácia ponúka používateľom posledné vydanie z GitHubu, preto štítok nestačí, treba k nemu zverejniť aj vydanie s opisom zmien. Opis uvidia používatelia v aplikácii na stránke **Čo je nové**, preto ho píš pre nich. Zobrazia sa nadpisy, zoznamy, zvýraznený text, kód a odkazy `https`, obrázky a tabuľky nie. Predbežné vydania (pre-release) neponúka a štítok musí mať tvar `v1.2.3`.
 
-Po zverejnení vydania k nemu workflow **Release ZIP** do pár minút priloží `fakturacia.zip`, na ktorý odkazuje README. Skontroluj, že tam je, dovtedy odkaz na stiahnutie nefunguje. Ak chýba, spusti workflow ručne so štítkom vydania. Priložený súbor nemaž ani nenahrádzaj, vynulovalo by to počet stiahnutí. Zistíš ho takto:
+Po zverejnení vydania k nemu workflow **Release ZIP** do pár minút priloží `fakturacia.zip`, na ktorý odkazuje README. Skontroluj, že tam je, dovtedy odkaz na stiahnutie nefunguje. Ak chýba, spusti workflow ručne so štítkom vydania (od v2.3.0). ZIP vytvára `scripts/make_zip.py` a pridá doň `SUBORY.sha256`, zoznam súborov s kontrolnými súčtami. Bez neho sa kópia zo ZIP nedá aktualizovať, preto prikladaj iba súbor z tohto skriptu. Priložený súbor nemaž ani nenahrádzaj, vynulovalo by to počet stiahnutí. Zistíš ho takto:
 
 ```bash
 gh api repos/jozefbaranec/fakturacia/releases --jq '.[] | "\(.tag_name) \([.assets[].download_count] | add // 0)"'

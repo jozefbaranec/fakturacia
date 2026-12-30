@@ -3,7 +3,9 @@ import threading
 from contextlib import nullcontext
 from datetime import date
 from html import escape
+from io import BytesIO
 from types import SimpleNamespace
+from urllib.error import HTTPError
 
 import pytest
 from lxml import html
@@ -272,3 +274,22 @@ def test_missing_notes_do_not_stop_the_offer(github, broken):
 ])
 def test_notes_keep_only_safe_html(dirty, safe):
     assert notes.clean(dirty) == safe
+
+
+def test_download_saves_the_zip_of_the_release(monkeypatch, tmp_path):
+    asked = []
+
+    def urlopen(request, **kwargs):
+        asked.append(request.full_url)
+        if "v1.3.0" in request.full_url:
+            raise HTTPError(request.full_url, 404, "Not Found", {}, None)
+        return BytesIO(b"zip")
+
+    monkeypatch.setattr(updates.urllib.request, "urlopen", urlopen)
+    updates.download("v1.2.0", tmp_path / "x.zip")
+    assert (tmp_path / "x.zip").read_bytes() == b"zip"
+    assert asked == [f"{updates.PROJECT_URL}/releases/download/v1.2.0/fakturacia.zip"]
+    with pytest.raises(SystemExit, match="zatiaľ nie je"):
+        updates.download("v1.3.0", tmp_path / "y.zip")
+    with pytest.raises(ValueError):
+        updates.download("../zle", tmp_path / "y.zip")

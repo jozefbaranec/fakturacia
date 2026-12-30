@@ -50,7 +50,6 @@ def _message(slug: str, company: str, day: str, archived: bool, invs: list[invoi
     download = (f"Na obnovu potrebuješ aplikáciu Fakturácia vo verzii {current} alebo novšej. "
                 "Je zadarmo pre macOS, Windows a Linux.")
     links = [
-        # The guide clones the repository; updates do not work in a copy made from the ZIP of a release.
         ("Stiahnuť a nainštalovať", f"{updates.PROJECT_URL}#{quote('inštalácia')}"),
         ("Najnovšie vydanie", updates.LATEST_URL),
         ("Návod na obnovu", f"{updates.PROJECT_URL}#obnova"),

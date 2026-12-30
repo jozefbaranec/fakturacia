@@ -26,8 +26,6 @@ Lokálna aplikácia na vystavovanie a prijímanie faktúr. Beží na tvojom poč
 - [Firmy a dáta](#firmy-a-dáta)
 - [Zálohovanie a obnova](#zálohovanie-a-obnova)
 - [Aktualizácia](#aktualizácia)
-  - [Kópia stiahnutá ako ZIP](#kópia-stiahnutá-ako-zip)
-  - [Kópia stiahnutá cez Git](#kópia-stiahnutá-cez-git)
   - [Verzia a databáza](#verzia-a-databáza)
 - [Chyby a návrhy](#chyby-a-návrhy)
 - [Bezpečnosť](#bezpečnosť)
@@ -401,32 +399,21 @@ Príloha ZIP obsahuje databázu `<skratka>.sqlite`, PDF a UBL XML faktúr vygene
 
 Aplikácia raz za deň zistí na GitHube, či vyšlo nové vydanie, a zobrazí oznam s odkazom **Čo je nové**. Poznámky k vydaniam si uloží, preto ich otvoríš aj bez internetu, kedykoľvek klikom na číslo verzie v pätičke. Bez tvojho potvrdenia nič neinštaluje. Hneď ju spustíš tlačidlom **Skontrolovať aktualizácie** na stránke **Firmy** (aj keď ešte žiadnu nemáš) alebo v **Nastaveniach**. Vypneš ju v **Nastaveniach** v časti **Aktualizácie**, platí to pre všetky firmy.
 
-Ďalší postup závisí od toho, ako si aplikáciu stiahol. Tlačidlo **Aktualizovať** je iba v kópii stiahnutej cez Git, pri ZIP sa zobrazí len oznam.
-
-### Kópia stiahnutá ako ZIP
-
-1. Ukonči aplikáciu.
-2. Stiahni [fakturacia.zip](https://github.com/jozefbaranec/fakturacia/releases/latest/download/fakturacia.zip) posledného vydania a rozbaľ ho do **nového** priečinka. Starý neprepisuj.
-3. Zo starého priečinka skopíruj do nového celý priečinok `data` a súbor `.env`, ak ho máš. Vo Finderi ho zobrazíš klávesmi **⌘⇧.** (bodka).
-4. V novom priečinku spusti [inštaláciu](#inštalácia). Ikona bude odteraz otvárať novú verziu.
-5. Skontroluj, že vidíš svoje firmy a faktúry. Starý priečinok si nechaj ako zálohu, kým si nie si istý, že je všetko v poriadku. Sú v ňom faktúry a prístupy.
-
-Ak chceš prejsť na aktualizáciu tlačidlom, urob to isté, len namiesto ZIP stiahni [vydanú verziu cez Git](#vydaná-verzia-cez-git).
-
-### Kópia stiahnutá cez Git
-
-Klikni na **Aktualizovať** a stránku nechaj otvorenú. Aplikácia:
+Klikni na **Aktualizovať** a stránku nechaj otvorenú. Funguje to v kópii stiahnutej ako ZIP aj cez Git. Aplikácia:
 
 1. ukončí server,
-2. uloží zálohu `data/` a `.env` do priečinka `zalohy/`,
-3. nainštaluje nové vydanie z oficiálneho repozitára, vyskúša ho a doplní pravidlá Peppol,
-4. spustí sa znova.
+2. stiahne nové vydanie z GitHubu, kópia zo ZIP ako `fakturacia.zip`,
+3. uloží zálohu `data/` a `.env` do priečinka `zalohy/`, pri kópii zo ZIP aj pôvodné súbory aplikácie,
+4. nainštaluje nové vydanie, vyskúša ho a doplní pravidlá Peppol,
+5. spustí sa znova.
+
+Tvoje faktúry a nastavenia ostanú na mieste. Priečinok aplikácie sa nepremenuje, aj keď má v názve číslo staršej verzie. Nepremenúvaj ho ani ručne, ikona by ho nenašla.
 
 Ak niečo zlyhá, vráti pôvodnú verziu aj dáta a zobrazí dôvod. Kým máš rozpísanú faktúru alebo e-mail, aktualizácia sa nespustí.
 
 Postup pre Windows zatiaľ nebol vyskúšaný v bežnej inštalácii.
 
-#### Z terminálu
+### Z terminálu
 
 Aplikáciu najprv ukonči. Na macOS a Linuxe:
 
@@ -440,9 +427,21 @@ Na Windows:
 scripts\update.cmd
 ```
 
-Skript urobí to isté ako tlačidlo, len aplikáciu nespustí. Ak chceš konkrétne vydanie, pridaj jeho číslo, napríklad `scripts/update.sh v1.2.0`. Skript nič nezmení, ak aplikácia beží alebo sú v jej priečinku upravené súbory.
+Skript urobí to isté ako tlačidlo, len aplikáciu nespustí. Ak chceš konkrétne vydanie, pridaj jeho číslo, napríklad `scripts/update.sh v2.3.0`. Kópia zo ZIP sa vie prepnúť iba na v2.3.0 a novšie. Skript nič nezmení, ak aplikácia beží alebo sú v jej priečinku upravené súbory.
 
-Vydanie v1.0.0 tento skript ešte nemá. Zastav aplikáciu, urob [ručnú zálohu](#ručná-záloha) a prepni sa na nové vydanie takto:
+### Zo ZIP verzie 2.2.0 a staršej
+
+Kópia zo ZIP sa vie sama aktualizovať až od verzie 2.3.0. Staršiu treba ešte raz vymeniť ručne:
+
+1. Ukonči aplikáciu.
+2. Stiahni [fakturacia.zip](https://github.com/jozefbaranec/fakturacia/releases/latest/download/fakturacia.zip) posledného vydania a rozbaľ ho do **nového** priečinka. Starý neprepisuj.
+3. Zo starého priečinka skopíruj do nového celý priečinok `data` a súbor `.env`, ak ho máš. Vo Finderi ho zobrazíš klávesmi **⌘⇧.** (bodka).
+4. V novom priečinku spusti [inštaláciu](#inštalácia). Ikona bude odteraz otvárať novú verziu.
+5. Skontroluj, že vidíš svoje firmy a faktúry. Starý priečinok si nechaj ako zálohu, kým si nie si istý, že je všetko v poriadku. Sú v ňom faktúry a prístupy.
+
+### Z verzie 1.0.0 cez Git
+
+Vydanie v1.0.0 aktualizačný skript ešte nemá. Zastav aplikáciu, urob [ručnú zálohu](#ručná-záloha) a prepni sa na nové vydanie takto:
 
 ```bash
 git fetch --tags origin
@@ -460,11 +459,11 @@ Každá aktualizácia tlačidlom alebo skriptom vytvorí priečinok `zalohy/<dá
 
 ### Verzia a databáza
 
-Číslo verzie je v pätičke každej stránky. Štítok **DEV** v hlavičke a oranžová ikona v karte prehliadača znamenajú, že kópia nestojí na vydanej verzii, a skutočné faktúry v nej nevystavuj. Ak je pri verzii „neoverená kópia“, aplikácia to nevedela zistiť. Pri kópii stiahnutej ako ZIP je to v poriadku.
+Číslo verzie je v pätičke každej stránky. Štítok **DEV** v hlavičke a oranžová ikona v karte prehliadača znamenajú, že kópia nestojí na vydanej verzii, a skutočné faktúry v nej nevystavuj. Ak je pri verzii „neoverená kópia“, aplikácia to nevedela zistiť. Pri kópii zo ZIP verzie 2.2.0 a staršej je to v poriadku.
 
 Ak nová verzia mení databázu, zmena sa urobí pri prvom otvorení firmy. Pôvodný súbor sa predtým uloží vedľa neho ako `<súbor>.bak-<dátum-čas>`.
 
-**Návrat k staršej verzii:** zastav aplikáciu, vráť sa na staršie vydanie (napríklad `git checkout v1.0.0`) a priečinok `data/` nahraď priečinkom `data/` zo zálohy v `zalohy/`. Pri kópii zo ZIP sa vráť k starému priečinku a spusti v ňom inštaláciu, aby naň smerovala ikona. Staršia verzia novšiu databázu neotvorí, preto na to nestačí `scripts/update.sh` so starším číslom. Faktúry vystavené po aktualizácii v zálohe nebudú.
+**Návrat k staršej verzii:** zastav aplikáciu, vráť sa na staršie vydanie (napríklad `git checkout v1.0.0`) a priečinok `data/` nahraď priečinkom `data/` zo zálohy v `zalohy/`. Pri kópii zo ZIP rozbaľ staršie vydanie do nového priečinka, daj doň `data/` a `.env` zo zálohy a spusti v ňom inštaláciu, aby naň smerovala ikona. Staršia verzia novšiu databázu neotvorí, preto na to nestačí `scripts/update.sh` so starším číslom. Faktúry vystavené po aktualizácii v zálohe nebudú.
 
 ## Chyby a návrhy
 
@@ -486,7 +485,7 @@ Aplikácia **nemá prihlasovanie**. Kto sa dostane na jej adresu, vidí a môže
 
 Aplikácia prijíma adresy `localhost`, `127.0.0.1` a `[::1]`. Príkaz `python -m app --host …` pridá aj zadanú adresu. Pri spustení cez uvicorn alebo pri počúvaní na všetkých rozhraniach pridaj ďalšie adresy do `FAKTURACIA_ALLOWED_HOSTS`. Formuláre sú chránené tokenom a kontrolou pôvodu požiadavky, ani to však nenahrádza prihlasovanie.
 
-**Kam aplikácia posiela údaje:** pri vyhľadávaní firmy do Registra právnických osôb, VIES alebo Autoformu odošle hľadaný text. Faktúry a zálohy odchádzajú iba cez e-mailovú službu, ktorú nastavíš. Ak pripojíš banku, aplikácia sa jej pri načítaní pýta na účty a pohyby, údaje o faktúrach jej neposiela. Ak pripojíš digitálneho poštára, pri pripojení a overení stavu mu pošle prístupové údaje a DIČ firmy. Faktúru a DIČ odberateľa dostane iba vtedy, keď pri nej zvolíš odoslanie cez Peppol. Na nové prijaté doklady sa ho pýta po otvorení aplikácie a každú hodinu, pri zapnutej kontrole na pozadí aj po zavretí každé 4 hodiny, a prevzaté mu potvrdí. Pri dennej kontrole nových vydaní si aplikácia z GitHubu zistí číslo posledného vydania a stiahne poznámky k vydaniam. Neposiela pritom žiadne údaje o tebe, firme ani faktúrach, GitHub však ako každý server vidí tvoju IP adresu. Kontrolu môžeš vypnúť v **Nastaveniach**. Kontrola XML prebieha v počítači.
+**Kam aplikácia posiela údaje:** pri vyhľadávaní firmy do Registra právnických osôb, VIES alebo Autoformu odošle hľadaný text. Faktúry a zálohy odchádzajú iba cez e-mailovú službu, ktorú nastavíš. Ak pripojíš banku, aplikácia sa jej pri načítaní pýta na účty a pohyby, údaje o faktúrach jej neposiela. Ak pripojíš digitálneho poštára, pri pripojení a overení stavu mu pošle prístupové údaje a DIČ firmy. Faktúru a DIČ odberateľa dostane iba vtedy, keď pri nej zvolíš odoslanie cez Peppol. Na nové prijaté doklady sa ho pýta po otvorení aplikácie a každú hodinu, pri zapnutej kontrole na pozadí aj po zavretí každé 4 hodiny, a prevzaté mu potvrdí. Pri dennej kontrole nových vydaní si aplikácia z GitHubu zistí číslo posledného vydania a stiahne poznámky k vydaniam. Neposiela pritom žiadne údaje o tebe, firme ani faktúrach, GitHub však ako každý server vidí tvoju IP adresu. Kontrolu môžeš vypnúť v **Nastaveniach**. Pri aktualizácii si z GitHubu stiahne nové vydanie. Kontrola XML prebieha v počítači.
 
 Zraniteľnosť nahlás podľa [SECURITY.md](SECURITY.md).
 
@@ -588,7 +587,7 @@ Ikonu z vývojovej kópie nevytváraj, prepísala by ikonu bežnej inštalácie.
 
 ### Vydaná verzia cez Git
 
-Aj aplikáciu na skutočné faktúry môžeš mať cez Git. Nové vydania potom nainštaluješ tlačidlom **Aktualizovať**. V samostatnom priečinku ju naklonuj ako vyššie a prepni sa na posledné vydanie:
+Aj aplikáciu na skutočné faktúry môžeš mať cez Git. Nové vydania nainštaluješ tlačidlom **Aktualizovať** rovnako ako pri ZIP. V samostatnom priečinku ju naklonuj ako vyššie a prepni sa na posledné vydanie:
 
 ```bash
 git checkout $(git describe --tags --abbrev=0 origin/main)
