@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Pracovné cesty{% endblock %}
+{% block content %}
+<div class="head-row">
+  <h1>Pracovné cesty</h1>
+  <div class="btns">
+    <a class="btn" href="{{ P }}/cesty/blocky">Bločky{% if receipts_waiting %} ({{ receipts_waiting }}){% endif %}</a>
+    <a class="btn" href="{{ P }}/cesty/kniha-jazd">Kniha jázd</a>
+    <a class="btn" href="{{ P }}/cesty/udaje">Ľudia, vozidlá a sadzby</a>
+    <a class="btn" href="{{ P }}/cesty/pravidelne">Pravidelné cesty</a>
+    <a class="btn primary" href="{{ P }}/cesty/nova">+ Nová cesta</a>
+  </div>
+</div>
+{% if not has_people and not count %}
+<p class="empty">Začni tým, že <a href="{{ P }}/cesty/udaje">pridáš ľudí</a>, ktorí chodia na pracovné cesty.</p>
+{% else %}
+<dl class="stats">
+  <div class="stat"><dt>Náhrady za rok {{ year }}{% if person %}, {{ person.name }}{% endif %}</dt><dd><strong class="value">{{ total|money }}</strong> <span class="sub">{{ count }} {{ count|cesta }}</span></dd></div>
+  <div class="stat"><dt>Súkromné vozidlá</dt><dd><strong class="value">{{ km }} km</strong></dd></div>
+  <div class="stat{{ ' bad' if to_check }}"><dt>Na kontrolu</dt><dd><span class="sub"><strong class="value">{{ to_check }}</strong> {{ to_check|cesta }}</span></dd></div>
+</dl>
+<div class="toolbar invoice-toolbar">
+  <button type="button" class="btn small" data-toggle-months>Rozbaliť všetky</button>
+  <form class="search invoice-filters" action="{{ P }}/cesty" method="get" autocomplete="off">
+    <select name="year" aria-label="Rok" onchange="this.form.submit()">
+      {% for option in years %}<option value="{{ option }}" {{ 'selected' if year == option }}>{{ option }}</option>{% endfor %}
+    </select>
+    <select name="osoba" aria-label="Osoba" onchange="this.form.submit()"><option value="">Všetky osoby</option>
+      {% for p in travellers %}<option value="{{ p.id }}" {{ 'selected' if person and person.id == p.id }}>{{ p.name }}</option>{% endfor %}
+    </select>
+    <noscript><button class="btn small">Zobraziť</button></noscript>
+  </form>
+</div>
+{% for m in months %}
+<details class="month{{ ' empty-month' if not m.trips }}" id="m-{{ m.month }}" {{ 'open' if m.month == opened }} {{ 'data-requested' if requested and m.month == opened }}>
+  <summary>
+    <b class="month-name">{{ m.name }}</b>
+    {% if m.trips %}
+    <span>{{ m.trips|length }} {{ m.trips|length|cesta }}{% if m.km %} · {{ m.km }} km{% endif %}</span>
+    <span class="month-crew muted">{{ m.crew|join(', ') }}</span>
+    {% if m.to_check %}<span class="badge partial">Skontroluj: {{ m.to_check }}</span>{% endif %}
+    {% else %}<span class="month-crew muted">bez ciest</span>{% endif %}
+    {% if m.closed %}<span class="badge ok">Uzavretý</span>{% endif %}
+    {% if m.trips %}<b class="month-total">{{ m.total|money }}</b>{% endif %}
+  </summary>
+  <div class="month-body">
+  {% if m.trips %}
+  <table class="list">
+  <thead><tr><th>Termín</th><th>Cesta</th><th>Doprava</th><th>Posádka</th><th class="r">Náhrady</th><th></th></tr></thead>
+  <tbody>
+  {% for t in m.trips %}
+  <tr>
+    <td>{{ t.starts_at|dt }}<br>{{ t.ends_at|dt }}</td>
+    <td><a href="{{ P }}/cesty/{{ t.id }}"><b>{{ t.destination }}</b></a>{% if t.country %} <span class="muted">{{ t.country }}</span>{% endif %}<br><span class="muted">{{ t.purpose }}</span></td>
+    <td>{{ t.transport_label }}{% if t.vehicle %}<br><span class="muted">{{ t.vehicle.plate }}, {{ t.km }} km</span>{% endif %}</td>
+    <td>{{ t.crew|map(attribute='name')|join(', ') }}</td>
+    <td class="r">{{ m.amount(t)|money }}</td>
+    <td>{% if t.warnings %}<span class="badge partial" title="{{ t.warnings|join(' ') }}">Skontroluj: {{ t.warnings|length }}</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<h3>Výkazy na úhradu</h3>
+<table class="list">
+  <thead><tr><th>Meno</th><th class="r">Stravné</th><th class="r">Vreckové</th><th class="r">Náhrada za km</th><th class="r">Palivo</th><th class="r">Výdavky</th><th class="r">Spolu</th><th></th></tr></thead>
+  <tbody>
+  {% for s in m.statements %}
+  <tr>
+    <td><b>{{ s.person.name }}</b></td><td class="r">{{ s.meals|money }}</td><td class="r">{{ s.pocket|money }}</td><td class="r">{{ s.basic|money }}</td>
+    <td class="r">{{ s.fuel|money }}</td><td class="r">{{ s.expenses|money }}</td><td class="r"><b>{{ s.total|money }}</b></td>
+    <td class="r actions"><a class="btn small" href="{{ P }}/cesty/vykaz/{{ m.month }}/{{ s.person.id }}" target="_blank">PDF</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+  {% else %}<p class="muted">V tomto mesiaci nie sú žiadne cesty.</p>{% endif %}
+  <div class="month-actions">
+    {% if m.trips %}<a class="btn small" href="{{ P }}/cesty/suhrn/{{ m.month }}" target="_blank" title="Koľko dostane každá osoba, pre účtovníka">Súhrn všetkých osôb (PDF)</a>
+    <a class="btn small" href="{{ P }}/cesty/suhrn/{{ m.month }}/priloha">Príloha s detailmi (Excel)</a>{% endif %}
+    {% if m.closed %}
+    <form method="post" action="{{ P }}/cesty/mesiac/{{ m.month }}/otvorit" class="inline">{% include "_csrf.html" %}<button class="btn small">Otvoriť na úpravy</button></form>
+    {% else %}
+    <a class="btn small" href="{{ P }}/cesty/nova?mesiac={{ m.month }}">+ Cesta v tomto mesiaci</a>
+    {% if m.trips %}<form method="post" action="{{ P }}/cesty/mesiac/{{ m.month }}/uzavriet" class="inline">{% include "_csrf.html" %}
+      <button class="btn small" title="Cesty v mesiaci sa potom nedajú meniť, kým ho znova neotvoríš">Uzavrieť mesiac</button></form>{% endif %}
+    {% endif %}
+  </div>
+  </div>
+</details>
+{% endfor %}
+<p class="muted">Cesta patrí do mesiaca, v ktorom sa skončila.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ static('travel-months.js') }}"></script>{% endblock %}

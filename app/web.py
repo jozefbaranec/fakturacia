@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
 
-from . import gmail, languages, payment_qr, version
+from . import gmail, languages, payment_qr, travel, travel_rules, version
 from .calc import UNITS, VAT_RATES, dec, fmt_money, fmt_num, fmt_price, fmt_unit_price
 
 BASE = Path(__file__).resolve().parent
@@ -51,6 +51,15 @@ def _doklad(n) -> str:
 templates.filters["doklad"] = _doklad
 
 
+def _cesta(n) -> str:
+    """Slovak plural: 1 cesta, 2–4 cesty, 0/5+ ciest."""
+    n = int(n or 0)
+    return "cesta" if n == 1 else "cesty" if 2 <= n <= 4 else "ciest"
+
+
+templates.filters["cesta"] = _cesta
+
+
 def _static(name: str) -> str:
     """URL of a static file with its mtime appended, so browsers drop stale copies after updates."""
     path = BASE / "static" / name
@@ -58,6 +67,9 @@ def _static(name: str) -> str:
     return f"/static/{name}?v={v}"
 
 
+templates.filters["dt"] = lambda s: datetime.fromisoformat(s).strftime("%d.%m.%Y %H:%M")
+templates.globals["travel"] = travel
+templates.globals["travel_rules"] = travel_rules
 templates.globals["static"] = _static
 templates.globals["app_copy"] = version.CURRENT
 templates.globals["UNITS"] = list(UNITS)

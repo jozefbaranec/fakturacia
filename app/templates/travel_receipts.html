@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Bločky{% endblock %}
+{% block content %}
+<div class="head-row"><h1>Bločky</h1><div class="btns"><a class="btn" href="{{ P }}/cesty">Späť na cesty</a></div></div>
+{% if not people %}<p class="empty">Začni tým, že <a href="{{ P }}/cesty/udaje">pridáš ľudí</a>, ktorí chodia na pracovné cesty.</p>
+{% else %}
+<section class="card travel-card">
+  <form method="post" action="{{ P }}/cesty/blocky" enctype="multipart/form-data" class="grid4" data-upload data-ai="{{ '1' if ai }}">{% include "_csrf.html" %}
+    <label class="span2">Fotky, skeny alebo PDF <input type="file" name="files" multiple required accept=".pdf,.jpg,.jpeg,.png,.webp"></label>
+    <label class="span2">Bločky zaplatil <select name="payer" required><option value="">Vyber</option><option value="company">Firma (nepreplatí sa)</option>
+      {% for p in people %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+    <div class="actions-bar"><button class="btn primary">{{ 'Nahrať a prečítať' if ai else 'Nahrať' }}</button>
+      <button type="button" class="btn" data-camera-open hidden>Odfotiť kamerou</button>
+      {% if scanner %}<button type="button" class="btn" data-scan-open>Skenovať</button>{% endif %}</div>
+  </form>
+  {% if ai %}<p class="muted">Na jednej strane môže byť aj viac bločkov. Súbory sa pošlú službe {{ ai.provider.label }} ({{ ai.provider.company }}) cez tvoj účet. <a href="{{ P }}/cesty/udaje?ai=1#ai">Zmeniť</a></p>
+  {% else %}<p class="muted">Bez AI údaje vyplníš ručne. <a href="{{ P }}/cesty/udaje?ai=1#ai">Pripojiť vlastnú AI</a>, ktorá bločky prečíta.</p>{% endif %}
+  <p data-progress role="status" hidden></p>
+</section>
+<dialog class="camera" data-camera aria-labelledby="camera-title">
+  <div class="head-row"><h2 id="camera-title">Odfotiť bločky</h2><button type="button" class="btn small" data-camera-close>Hotovo</button></div>
+  <div class="camera-view"><video playsinline muted></video><div class="camera-frame"></div></div>
+  <p class="camera-status" role="status" data-camera-status></p>
+  <div class="camera-controls">
+    <button type="button" class="btn primary" data-camera-shoot>Odfotiť</button>
+    <label class="check"><input type="checkbox" data-camera-auto checked> Fotiť automaticky</label>
+    <label>Kamera <select data-camera-device></select></label>
+  </div>
+  <ul class="camera-shots" data-camera-shots></ul>
+</dialog>
+{% if scanner %}<dialog class="camera scan" data-scan data-url="{{ P }}/cesty/skener" aria-labelledby="scan-title">
+  <h2 id="scan-title">Skenovať bločky</h2>
+  <p class="muted">Bločky polož na sklo vedľa seba alebo ich vlož do podávača. Ak je v podávači papier, použije sa podávač.</p>
+  <label>Skener <select data-scan-device disabled></select></label>
+  <p class="camera-status" role="status" data-scan-status></p>
+  <div class="camera-controls"><button type="button" class="btn primary" data-scan-start disabled>Skenovať</button>
+    <button type="button" class="btn" data-scan-search>Hľadať znova</button>
+    <button type="button" class="btn ghost" data-scan-close>Zavrieť</button></div>
+</dialog>{% endif %}
+<dialog class="camera" data-cropper aria-labelledby="crop-title">
+  <h2 id="crop-title">Orezať fotku</h2>
+  <p class="muted">Ťahaním vyznač bloček. Po potvrdení sa uloží iba vyznačená časť, zvyšok fotky sa zahodí.</p>
+  <div class="crop-view" data-crop-view><img alt="Celá fotka" draggable="false"><div class="crop-area" hidden></div></div>
+  <p class="camera-status" role="status" data-crop-status></p>
+  <div class="camera-controls"><button type="button" class="btn primary" data-crop-save>Uložiť orezanie</button>
+    <button type="button" class="btn" data-crop-whole>Nechať celú fotku</button>
+    <button type="button" class="btn ghost" data-crop-cancel>Zrušiť</button></div>
+</dialog>
+{% if not opened %}<div class="toolbar">
+  <div class="tabs"><a href="{{ P }}/cesty/blocky" class="{{ 'on' if not rok }}">Čakajú ({{ waiting_count }})</a>
+    <a href="{{ P }}/cesty/blocky?rok={{ rok or (years|first) or '' }}" class="{{ 'on' if rok }}">Priradené ({{ years.values()|sum }})</a></div>
+  {% if rok and years|length > 1 %}<form class="search" action="{{ P }}/cesty/blocky" method="get"><select name="rok" aria-label="Rok" onchange="this.form.submit()">
+    {% for y, n in years.items() %}<option value="{{ y }}" {{ 'selected' if y == rok }}>{{ y }} ({{ n }})</option>{% endfor %}</select>
+    <noscript><button class="btn small">Zobraziť</button></noscript></form>{% endif %}
+  {% set ready = receipts|selectattr('ready')|list %}
+  {% if ready %}<button type="button" class="btn" data-ready-open>Potvrdiť, čo sedí ({{ ready|length }})</button>{% endif %}
+</div>
+{% if ready %}<dialog class="camera" data-ready aria-labelledby="ready-title">
+  <h2 id="ready-title">Potvrdiť, čo sedí</h2>
+  <p class="muted">Pri týchto bločkoch sedí dátum aj miesto, pri tankovaní dátum a vozidlo. Zruš výber tých, ktoré k ceste nepatria.</p>
+  <form method="post" action="{{ P }}/cesty/blocky/potvrdit">{% include "_csrf.html" %}
+    <div class="ready-list">{% for r in ready %}<label class="ready-row"><input type="checkbox" name="proposal" value="{{ r.proposal }}" checked>
+      <span>{{ r.form.issued_on|d }}</span>
+      <span class="receipt-name"><b>{{ r.found.merchant or r.row.filename }}</b> <span class="muted">{{ travel.DOCUMENT_KINDS[r.form.kind].label }}</span></span>
+      <span class="receipt-trip">→ {{ r.target }} <span class="muted">({{ r.ready }})</span></span>
+      <span class="receipt-sum">{{ r.found.total|money if r.found.total }}</span></label>{% endfor %}</div>
+    <div class="camera-controls"><button class="btn primary" data-ready-confirm>Potvrdiť vybrané ({{ ready|length }})</button>
+      <button type="button" class="btn ghost" data-ready-close>Zavrieť</button></div>
+  </form>
+</dialog>{% endif %}{% endif %}
+{% if suggestions %}<section class="card travel-card" id="navrhy"><h2>Navrhnuté cesty <span class="muted">{{ suggestions|length }}</span></h2>
+  <p class="muted">K týmto bločkom nesedí žiadna uložená cesta. Návrh otvor, oprav časy, doplň účel a cestu ulož.</p>
+  {% for s in suggestions %}{% set v = s['values'] %}<div class="suggestion"><div>
+    <b>{{ v.origin or '?' }} – {{ v.destination }}</b> {{ v.starts_at[:10]|d }}{% if v.ends_at[:10] != v.starts_at[:10] %} – {{ v.ends_at[:10]|d }}{% endif %}
+    <span class="muted">{{ travel.TRANSPORT[v.transport] if v.transport else 'doprava nie je známa' }}{% if s.crew %}, {{ s.crew|join(', ') }}{% endif %}</span><br>
+    <span class="muted">{% for r in s.receipts %}{{ r.found.merchant or travel.DOCUMENT_KINDS[r.form.kind].label }}{% if r.found.total %} {{ r.found.total|replace('.', ',') }} {{ '€' if r.found.currency == 'EUR' else r.found.currency }}{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</span></div>
+    <a class="btn" href="{{ P }}/cesty/nova?blocky={{ s.ids }}">Skontrolovať a vytvoriť</a></div>{% endfor %}
+</section>{% endif %}
+<div data-receipts>
+{% if not rok %}{% for month, receipts in groups %}
+  <h2 class="receipt-month">{{ month }} <span class="muted">{{ receipts|length }}</span></h2>
+  {% include "_travel_receipts.html" %}
+{% endfor %}{% endif %}
+</div>
+{% if not rok %}<div class="pick-bar" data-pick-bar data-url="{{ P }}/cesty/nova" hidden><b role="status"></b>
+  <a class="btn primary">Nová cesta z vybraných</a> <button type="button" class="btn ghost">Zrušiť výber</button></div>{% endif %}
+{% if opened %}<p><a href="{{ P }}/cesty/blocky">Späť na všetky bločky</a></p>
+{% elif rok %}
+{% if assigned %}<table class="list">
+  <thead><tr><th>Dátum</th><th>Bloček</th><th>Cesta</th><th class="r">Suma</th></tr></thead>
+  {% for month, documents in assigned %}<tbody><tr class="receipt-group"><th colspan="4">{{ month }} <span class="muted">{{ documents|length }}</span></th></tr>
+  {% for d in documents %}<tr>
+    <td>{{ d.day|d }}</td>
+    <td>{% if d.size %}<a href="{{ P }}/cesty/{{ d.url }}/{{ d.id }}" target="_blank">{{ d.note or d.filename }}</a>{% else %}{{ d.note or d.label }} <span class="muted">bez súboru</span>{% endif %}
+      {% if d.note or d.size %}<span class="muted">{{ d.label }}</span>{% endif %}</td>
+    <td>{% for t in d.trips %}<a href="{{ P }}/cesty/{{ t.id }}">{{ t.destination }}</a>{{ ', ' if not loop.last }}{% else %}<span class="muted">{{ d.car or 'zatiaľ žiadna' }}</span>{% endfor %}</td>
+    <td class="r">{{ d.amount|money }}</td></tr>{% endfor %}</tbody>{% endfor %}
+</table>
+{% else %}<p class="empty">V tomto roku nie sú pri cestách žiadne bločky.</p>{% endif %}
+{% endif %}
+<p class="empty" data-empty {{ 'hidden' if waiting_count or rok or opened }}>Žiadne bločky nečakajú na priradenie.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ static('travel-receipts.js') }}"></script><script src="{{ static('travel-scan.js') }}"></script><script src="{{ static('travel-crop.js') }}"></script><script src="{{ static('travel-camera.js') }}"></script>{% endblock %}

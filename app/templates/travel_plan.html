@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Pravidelné cesty{% endblock %}
+{% block content %}
+<div class="head-row"><h1>Pravidelné cesty</h1><div class="btns"><a class="btn" href="{{ P }}/cesty">Späť na cesty</a></div></div>
+{% if saved %}<section class="travel-card card"><h2>Naposledy použité</h2>
+  {% for s in saved %}<div class="plan-row"><span><b>{{ s.settings.origin }} – {{ s.settings.destination }}</b> <span class="muted">{{ s.days }}; {{ travel.TRANSPORT[s.settings.transport] }}; {{ s.crew }}</span></span>
+    <a class="btn small" href="{{ P }}/cesty/pravidelne?pouzit={{ s.id }}">Použiť znova</a>
+    <form method="post" action="{{ P }}/cesty/pravidelne/{{ s.id }}/zmazat" class="inline" onsubmit="return confirm('Zabudnúť toto nastavenie? Vytvorené cesty zostanú.')">{% include "_csrf.html" %}<button class="btn small ghost danger">Zabudnúť</button></form></div>{% endfor %}
+</section>{% endif %}
+<form method="post" action="{{ P }}/cesty/pravidelne" data-plan>
+  {% include "_csrf.html" %}
+  <section class="travel-card card grid4">
+    <h2 class="span4">Kedy</h2>
+    <fieldset class="span4 crew"><legend>Dni v týždni</legend>
+      {% for day in plans.WEEKDAYS %}<label class="check"><input type="checkbox" name="weekdays" value="{{ loop.index0 }}" {{ 'checked' if loop.index0|string in lists.weekdays }}> {{ day }}</label>{% endfor %}</fieldset>
+    <fieldset class="span4 crew"><legend>Vynechať dni pracovného pokoja</legend>
+      {% for key, label in holidays.COUNTRIES.items() %}<label class="check"><input type="checkbox" name="holidays" value="{{ key }}" {{ 'checked' if key in lists.holidays }}> {{ label }}</label>{% endfor %}</fieldset>
+    <label class="span2">Od <input type="date" name="first" value="{{ t.first }}" required></label>
+    <label class="span2">Do <input type="date" name="last" value="{{ t.last }}" required></label>
+    <label>Odchod <input type="time" name="leaves_at" value="{{ t.leaves_at }}" required></label>
+    <label>Návrat <input type="time" name="returns_at" value="{{ t.returns_at }}" required></label>
+    <label class="span2">Počet nocí <input type="number" name="nights" min="0" max="{{ plans.MAX_NIGHTS }}" value="{{ t.nights or '0' }}"></label>
+  </section>
+  <section class="travel-card card grid4">
+    <h2 class="span4">Cesta</h2>
+    {% include "_travel_route_select.html" %}
+    <label class="span2">Odkiaľ <input name="origin" value="{{ t.origin }}" required></label>
+    <label class="span2">Kam <input name="destination" value="{{ t.destination }}" required></label>
+    <label class="span2">Účel cesty <input name="purpose" value="{{ t.purpose }}" required placeholder="napr. rokovanie s klientom"></label>
+    <label class="span2">Doprava <select name="transport" required>{% if not t.transport %}<option value="">Vyber</option>{% endif %}
+      {% for key, label in travel.TRANSPORT.items() %}<option value="{{ key }}" {{ 'selected' if t.transport == key }}>{{ label }}</option>{% endfor %}</select></label>
+    <p class="span4 muted" data-company-car>Tachometer doplníš po cestách naraz v <a href="{{ P }}/cesty/kniha-jazd">knihe jázd</a>, dovtedy budú označené na kontrolu.</p>
+    <fieldset class="span4 crew"><legend>Posádka</legend>
+      {% for p in people %}<label class="check"><input type="checkbox" name="crew" value="{{ p.id }}" {{ 'checked' if p.id|string in lists.crew }}> {{ p.name }}</label>{% endfor %}</fieldset>
+    <label class="span4">Poznámka <input name="note" value="{{ t.note }}"></label>
+  </section>
+  <section class="travel-card card" data-private-car><h2>Súkromné vozidlo</h2>
+    {% if vehicles %}<div class="grid4">
+      <label class="span2">Vozidlo <select name="vehicle_id"><option value="">Vyber vozidlo</option>
+        {% for v in vehicles %}<option value="{{ v.id }}" data-special="{{ travel_rules.NORMS[v.norm].special }}" {{ 'selected' if t.vehicle_id == v.id|string }}>{{ v.name }}, {{ v.plate }} ({{ v.person }})</option>{% endfor %}</select></label>
+      <label>Kilometre jednej cesty tam a späť <input name="km" value="{{ t.km }}" inputmode="decimal"></label>
+      <label data-special-km><span>Z toho v meste</span> <input name="special_km" value="{{ t.special_km }}" inputmode="decimal"></label>
+      <label class="check span4"><input type="checkbox" name="trailer" value="1" {{ 'checked' if t.trailer == '1' }}> S prívesom (náhrada za km +15 %)</label>
+      <p class="span4 muted">Cena paliva sa ku každej ceste doplní zo <a href="{{ prices_page }}" target="_blank" rel="noopener noreferrer">Štatistického úradu</a>, preto netreba bloček z tankovania.</p>
+    </div>{% else %}<p>Zatiaľ nemáš žiadne vozidlo. <a href="{{ P }}/cesty/udaje#vozidla">Pridať vozidlo</a></p>{% endif %}
+  </section>
+  <section class="travel-card card">
+    <label class="check"><input type="checkbox" name="foreign" value="1" {{ 'checked' if t.foreign == '1' }}> Zahraničná cesta</label>
+    <div class="grid4 abroad" data-abroad>
+      <label class="span2">Krajina <input name="country" value="{{ t.country }}"></label>
+      <label>Stravné na deň v eurách <input name="abroad_rate" value="{{ t.abroad_rate }}" inputmode="decimal"></label>
+      <label>Vreckové v % (najviac 40) <input name="pocket_percent" value="{{ t.pocket_percent or '0' }}" inputmode="decimal"></label>
+      <label class="span2">Odchod zo SR <input type="time" name="border_out" value="{{ t.border_out }}"></label>
+      <label class="span2">Návrat do SR <input type="time" name="border_back" value="{{ t.border_back }}"></label>
+      <p class="span4 muted">Čas prechodu hranice, pri lietadle odlet zo SR a prílet do SR. Základnú sadzbu krajiny nájdeš v opatrení Ministerstva financií č. 401/2012 Z. z. v aktuálnom znení.</p>
+    </div>
+  </section>
+  <div class="actions-bar"><button class="btn{{ ' primary' if not days }}" name="akcia" value="dni" formaction="{{ P }}/cesty/pravidelne#dni">Ukázať dni</button></div>
+  {% if days %}
+  <section class="travel-card card" id="dni" data-days>
+    <input type="hidden" name="shown" value="{{ shown }}">
+    <h2>Dni</h2>
+    <p>Nechaj označené iba dni, keď sa cesta naozaj uskutočnila alebo je naplánovaná.</p>
+    <table class="list plan-days"><tbody>
+    {% for d in days %}<tr><td><label class="check"><input type="checkbox" name="days" value="{{ d.id }}" {{ 'disabled' if d.skipped else ('checked' if d.id in chosen) }}> {{ d.day|d }} <span class="muted">{{ d.weekday }}</span></label></td>
+      <td>{% if d.skipped %}<span class="muted">{{ d.skipped }}</span>{% elif t.transport == travel.PRIVATE_CAR %}<label class="plan-price">Cena paliva <input name="price_{{ d.id }}" value="{{ prices[d.id] or d.price }}" inputmode="decimal" placeholder="1,549"></label>{% if d.note %}<span class="muted">{{ d.note }}</span>{% endif %}{% endif %}</td></tr>{% endfor %}
+    </tbody></table>
+    <div class="actions-bar"><button class="btn primary" name="akcia" value="vytvorit">Vytvoriť cesty (<span data-count>{{ chosen|length }}</span>)</button></div>
+  </section>{% endif %}
+</form>
+{% endblock %}
+{% block scripts %}<script src="{{ static('travel-route.js') }}"></script><script src="{{ static('travel-plan.js') }}"></script>{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Doplniť tachometer{% endblock %}
+{% macro cell(t, key, label, type='text') %}<label><span>{{ label }}</span> <input type="{{ type }}" name="{{ key }}_{{ t.id }}" data-{{ key }} value="{{ values[key ~ '_' ~ t.id] }}" {{ 'inputmode=numeric' if type == 'text' }}></label>{% endmacro %}
+{% block content %}
+<div class="head-row"><h1>Doplniť tachometer</h1><div class="btns"><a class="btn" href="{{ P }}/cesty/kniha-jazd?auto={{ car.id }}&amp;mesiac={{ month }}">Späť na knihu jázd</a></div></div>
+{% if closed %}<p class="empty">Mesiac {{ travel.month_label(month) }} je uzavretý.</p>
+{% elif not trips %}<p class="empty">V mesiaci {{ travel.month_label(month) }} nechýba tachometer pri žiadnej skončenej ceste.</p>
+{% else %}
+<form method="post" action="{{ P }}/cesty/kniha-jazd/doplnit" data-fill>
+  {% include "_csrf.html" %}<input type="hidden" name="mesiac" value="{{ month }}">
+  <section class="travel-card card">
+    <h2>{{ travel.month_label(month)|capitalize }}</h2>
+    <label>Vozidlo <select name="auto">{% for c in cars if not c.archived or c.id == car.id %}<option value="{{ c.id }}" {{ 'selected' if c.id == car.id }}>{{ c.name }}, {{ c.plate }} ({{ c.km }} km)</option>{% endfor %}</select></label>
+    <p class="muted">Vyplň skutočné stavy tachometra. Riadky, ktoré necháš prázdne, zostanú na neskôr, napríklad cesty iným vozidlom.
+      Ak cesta nemala priamu jazdu späť, vyplň iba cestu tam a ostatné jazdy pridaj v knihe jázd.</p>
+    <button type="button" class="btn small" data-copy-times hidden>Použiť časy z prvej cesty aj pri ostatných</button>
+    {% for t in trips %}<div class="fill-row"><p><b>{{ t.origin }} – {{ t.destination }}</b> <span class="muted">{{ t.starts_at|dt }} – {{ t.ends_at|dt }}, {{ t.purpose }}</span> <b data-km></b></p>
+      {{ cell(t, 'km_start', 'Tachometer pri odchode') }}{{ cell(t, 'arrived', 'Príchod do cieľa', 'time') }}{{ cell(t, 'km_there', 'Tachometer v cieli') }}
+      {{ cell(t, 'left', 'Odchod späť', 'time') }}{{ cell(t, 'km_end', 'Tachometer po návrate') }}
+      <label><span>Vodič</span> <select name="driver_id_{{ t.id }}">{% for p in t.crew %}<option value="{{ p.id }}" {{ 'selected' if values['driver_id_' ~ t.id] == p.id|string }}>{{ p.name }}</option>{% endfor %}</select></label></div>{% endfor %}
+    <div class="actions-bar"><button class="btn primary">Zapísať do knihy jázd</button></div>
+  </section>
+</form>{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ static('logbook-fill.js') }}"></script>{% endblock %}

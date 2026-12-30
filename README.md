@@ -23,6 +23,8 @@ Lokálna aplikácia na vystavovanie a prijímanie faktúr. Beží na tvojom poč
 - [Digitálny poštár (Peppol)](#digitálny-poštár-peppol)
 - [Prijaté faktúry](#prijaté-faktúry)
   - [Kontrola prijatých faktúr na pozadí](#kontrola-prijatých-faktúr-na-pozadí)
+- [Pracovné cesty](#pracovné-cesty)
+  - [Bločky](#bločky)
 - [Firmy a dáta](#firmy-a-dáta)
 - [Zálohovanie a obnova](#zálohovanie-a-obnova)
 - [Aktualizácia](#aktualizácia)
@@ -52,6 +54,7 @@ Lokálna aplikácia na vystavovanie a prijímanie faktúr. Beží na tvojom poč
 - [kontrola prijatých faktúr na pozadí](#kontrola-prijatých-faktúr-na-pozadí) aj pri zavretej aplikácii, s oznámením o nových dokladoch
 - ručné zadávanie úhrad vrátane čiastočných, odpočet zálohy, prehľad neuhradených a po splatnosti
 - načítanie prijatých platieb z Tatra banky, Fio banky alebo zo súboru s výpisom (XML camt.053) a ich priradenie k faktúram po potvrdení
+- [pracovné cesty](#pracovné-cesty): posádka, doklady, stravné, náhrada za súkromné auto a mesačný výkaz na úhradu v PDF
 - denné zálohy e-mailom
 - oznam o novom vydaní, pri kópii stiahnutej cez Git aj [aktualizácia so zálohou](#aktualizácia) priamo z aplikácie
 - nahlásenie chyby alebo návrhu a prehľad už evidovaných
@@ -65,6 +68,7 @@ Lokálna aplikácia na vystavovanie a prijímanie faktúr. Beží na tvojom poč
 - Prijaté faktúry bez XML vo formáte UBL, napríklad papierové alebo iba v PDF. Nedajú sa naskenovať ani zadať ručne.
 - Spracovanie prijatej samofaktúry. Uloží sa iba jej XML.
 - Priradenie odchádzajúcich platieb z banky k prijatým faktúram. Úhrady zapisuješ ručne.
+- Knihu jázd služobného auta, načítanie cien palív, čítanie bločkov a návrh ciest podľa nich.
 - Hromadný export prijatých faktúr pre účtovníka.
 - Prihlasovanie a viac používateľov. Pozri [Bezpečnosť](#bezpečnosť).
 
@@ -337,6 +341,67 @@ V **Nastaveniach** v časti **Prijaté faktúry na pozadí** zapneš kontrolu, k
 
 Pri vypnutom počítači sa nestiahne nič, preto maj v portáli poštára zapnutý aj archív.
 
+## Pracovné cesty
+
+Na stránke **Cesty** eviduješ pracovné cesty zamestnancov a konateľov. Každý rok je prehľad mesiacov so súčtami, po rozbalení mesiaca vidíš jeho cesty a výkazy na úhradu. Náhrady sa počítajú podľa zákona č. 283/2002 Z. z.
+
+1. V **Ľudia, vozidlá a sadzby** pridaj ľudí a ich súkromné vozidlá so spotrebou z dokladu vozidla.
+2. Pridaj cestu: termín, odkiaľ a kam, účel, dopravu a posádku. Pri súkromnom vozidle aj kilometre a tankovanie alebo cenu paliva, pri zahraničnej ceste krajinu, dennú sadzbu a časy prechodu hranice.
+   - **Cena paliva** sa pri voľbe Štatistický úrad načíta sama podľa dňa, keď cesta začala. Úrad zverejňuje týždenné priemery s oneskorením, preto pri čerstvej ceste cena ešte môže chýbať. Pri elektrine si vyberieš druh nabíjania. Cenu môžeš zadať aj ručne.
+   - **Časté trasy** pridáš v **Ľudia, vozidlá a sadzby** alebo priamo z uloženej cesty. Pri novej ceste potom trasu vyberieš a vyplní sa odkiaľ a kam, účel, vozidlo a kilometre. Navrchu sú trasy s vyššou prioritou. Pri ceste z bločkov sa použije sama, ak sedí cieľ.
+   - **Pravidelné cesty** vytvoríš naraz, napríklad zo Stupavy do Nitry každý utorok a štvrtok. Vyberieš dni v týždni, obdobie, trasu, dopravu a posádku. Aplikácia ukáže zoznam dní, vynechá dni pracovného pokoja na Slovensku alebo v Rakúsku a dni, keď už niekto z posádky alebo vozidlo cestuje. Vytvoria sa iba cesty, ktoré potvrdíš. Nastavenie zostane uložené na ďalší mesiac. Pri súkromnom vozidle sa cena paliva doplní zo Štatistického úradu, pri služobnom doplníš tachometer po cestách naraz v knihe jázd.
+3. V detaile cesty zaškrtni jedlá, ktoré boli zadarmo, a prilož doklady (PDF, JPG, PNG alebo WEBP). Pri doklade urči, kto ho zaplatil. Čo zaplatila firma, sa nepreplatí.
+4. Po skončení mesiaca skontroluj upozornenia, mesiac uzavri a stiahni podklady:
+   - **Súhrn všetkých osôb** v PDF pre účtovníka: koľko sa vyplatí každej osobe, rozdelené na stravné, vreckové, náhradu za km, palivo a výdavky. Kým mesiac neuzavrieš, je označený ako predbežný.
+   - **Príloha** v Exceli s detailmi k súhrnu: cesty, stravné po dňoch a doklady.
+   - **Výkaz** v PDF pre jednu osobu na podpis.
+
+   Uzavretý mesiac sa nedá meniť, kým ho znova neotvoríš.
+
+Hore vyberieš rok a osobu. Pri vybranej osobe vidíš iba jej cesty a sumy, ktoré dostane ona.
+
+Aplikácia upozorní, keď je človek alebo vozidlo v rovnakom čase na dvoch cestách, ten istý súbor je priložený viackrát, doklad nie je z času cesty alebo k výdavku chýba súbor. Uložiť cestu sa dá aj s upozornením.
+
+- **Súkromné vozidlo:** náhradu dostane jeho majiteľ, ktorý musí byť v posádke. Skladá sa zo základnej náhrady za kilometer, ktorá pokrýva aj opotrebovanie, a z náhrady za palivo. Doklad o tankovaní preto slúži iba na preukázanie ceny a nepreplatí sa. Patrí k vozidlu, takže jedno tankovanie vyberieš pri viacerých cestách. Zákon žiada písomnú dohodu o používaní vozidla.
+- **Sadzby:** aplikácia pozná sumy platné od 1. 12. 2025. Keď ministerstvo vyhlási nové, pridaj ich ručne alebo aktualizuj aplikáciu.
+- **Mesiac:** cesta patrí do mesiaca, v ktorom sa skončila.
+- **Doklady** sú v databáze firmy. Fotky sa zmenšia na 2000 px, preto si originály nechaj. V zálohe e-mailom je najviac 12 MB najnovších súborov, úplnú kópiu urobíš cez **Firmy → Exportovať**.
+
+Čo výpočet nepokrýva:
+
+- viac krajín na jednej ceste, sadzby v inej mene ako euro a preddavky,
+- sčítanie krátkych ciest a osobitné dohody pri povolaniach s častou zmenou pracoviska (§ 5 ods. 4 a 5),
+- plug-in hybridy a vozidlá na dve palivá, pri ktorých sa náhrada dohaduje osobitne (§ 7 ods. 7 a 8),
+- presný čas v deň zmeny letného času, ráta sa ako 24 hodín.
+
+### Kniha jázd
+
+Služobné vozidlo pridáš v **Ľudia, vozidlá a sadzby** spolu s dátumom, od ktorého knihu vedieš, a stavom tachometra v ten deň. V **Cesty → Kniha jázd** má každé vozidlo svoje mesiace.
+
+- **Jazdy:** každá jazda z miesta A do miesta B má vlastný riadok s vodičom, časmi, účelom a tachometrom pred jazdou a po nej. Pri ceste služobným vozidlom zapíšeš v jej detaile jazdu tam aj späť naraz. Ak tachometer chýba pri viacerých cestách, kniha ponúkne **Doplniť naraz**: tabuľku skončených ciest v mesiaci. Riadky, ktoré necháš prázdne, počkajú. Jazdu bez pracovnej cesty, napríklad po meste, pridáš priamo v knihe.
+- **Súkromné jazdy** sa neevidujú. Kniha iba ukáže, koľko kilometrov medzi služobnými jazdami pribudlo. Upozorní, keď tachometer klesne, jazdy sa prekrývajú alebo jazda nesedí s cestou.
+- **Tankovania a náklady:** čo zaplatila firma, pridáš v knihe alebo z bločkov. Čo zaplatil zamestnanec na ceste, patrí k ceste a v knihe sa zobrazí tiež, ak pri doklade vyberieš vozidlo.
+- **Excel** obsahuje vozidlo so stavmi tachometra po mesiacoch, jazdy a nákupy za celý rok.
+
+Kniha má údaje, ktoré pri odpočte celej DPH z vozidla žiada § 85n zákona o DPH. Taký odpočet však platí iba pre vozidlo používané výlučne na podnikanie. Či sa ťa týka, over s účtovníkom.
+
+### Bločky
+
+V **Cesty → Bločky** nahráš naraz fotky, skeny aj PDF. Na jednej strane môže byť aj viac bločkov, každý sa priradí zvlášť. Aplikácia ku každému navrhne cestu podľa dátumu, času a miesta, tankovanie navrhne k súkromnému vozidlu a jeho cestám. K ceste sa bloček dostane, až keď návrh potvrdíš.
+
+**Čakajú** sú bločky, ktoré treba potvrdiť, **Priradené** sú tie pri cestách a tankovaniach. Oba zoznamy sú po mesiacoch od najstaršieho. Kliknutím na riadok bloček rozbalíš. **Potvrdiť, čo sedí** ukáže bločky, pri ktorých súhlasí dátum aj miesto cesty (pri tankovaní dátum a vozidlo), a potvrdí vybrané naraz. Neisté údaje a možné duplikáty v ňom nie sú.
+
+Ak k bločkom nesedí žiadna uložená cesta, stránka ich zoskupí do **Navrhnutých ciest**. K sebe patria bločky z rovnakého dňa a miesta alebo od rovnakej osoby. Viac dní spojí doklad za ubytovanie a cestovný lístok tam a späť, inak je každý deň samostatná cesta. Bločky iba z vlastného mesta, možné duplikáty a uzavreté mesiace sa nenavrhujú. Návrh vždy skontroluješ a uložíš.
+
+Bločky môžeš vybrať aj ručne: označ tie, ktoré k ceste patria, a klikni na **Nová cesta z vybraných**. Aplikácia predvyplní dni, cieľ, posádku a pri tankovaní aj vozidlo. Časy sú iba odhad, preto ich oprav podľa skutočnosti a doplň účel a kilometre. Bločky sa priradia, až keď cestu uložíš.
+
+- **AI:** údaje z bločkov prečíta tvoj vlastný účet Claude alebo ChatGPT. Pripojíš ho API kľúčom v **Ľudia, vozidlá a sadzby**. Platí sa podľa spotreby, bežné predplatné nestačí. Bez AI údaje vyplníš ručne. AI sa môže pomýliť, preto sumu a dátum pred potvrdením skontroluj.
+- **Kamera:** po kliknutí na **Odfotiť kamerou** nechaj vyznačený rám chvíľu prázdny a potom doň prikladaj bločky. Fotka vznikne sama, keď je obraz pokojný a ostrý, alebo tlačidlom. Ukladá sa a AI dostane iba časť v ráme. Kamera funguje na adrese `127.0.0.1` alebo `localhost`.
+- **Skener:** na Macu tlačidlo **Skenovať** použije skener pripojený káblom alebo cez sieť. Bločky polož na sklo vedľa seba alebo vlož do podávača. Na Windows a Linuxe sken nahraj ako súbor.
+- **Orezanie:** AI na fotke nájde okraje bločku a k ceste sa uloží iba bloček, bez pozadia. Orezanie pred potvrdením skontroluj, dá sa upraviť. Celá fotka sa po potvrdení zahodí. Službe AI sa však posiela ešte neorezaná a PDF sa neorezáva.
+- **QR kód:** na fotkách slúži na odhalenie bločku nahratého dvakrát, kamera taký bloček odmietne. Bežne je v ňom iba identifikátor, nie suma ani položky. Z PDF sa nečíta.
+- **Iná mena:** sumu prepočítaj na eurá.
+
 ## Firmy a dáta
 
 Každá firma (fakturačný profil) má vlastnú databázu `data/profiles/<skratka>.sqlite` s údajmi firmy,
@@ -361,10 +426,11 @@ Všetko podstatné je v priečinku `data/` a v súbore `.env`:
 
 | Čo | Obsah |
 |---|---|
-| `data/profiles/` | databázy firiem vrátane archivovaných, s vystavenými aj prijatými faktúrami |
+| `data/profiles/` | databázy firiem vrátane archivovaných, s vystavenými aj prijatými faktúrami a pracovnými cestami |
 | `data/gmail/` | prístupy ku Gmailu |
 | `data/bank/` | prístupy k bankám |
 | `data/peppol/` | prístupy k digitálnemu poštárovi |
+| `data/ai/` | API kľúče k AI na čítanie bločkov, uložené nešifrovane |
 | `.env` | heslá a kľúče |
 
 ### Ručná záloha
@@ -485,7 +551,7 @@ Aplikácia **nemá prihlasovanie**. Kto sa dostane na jej adresu, vidí a môže
 
 Aplikácia prijíma adresy `localhost`, `127.0.0.1` a `[::1]`. Príkaz `python -m app --host …` pridá aj zadanú adresu. Pri spustení cez uvicorn alebo pri počúvaní na všetkých rozhraniach pridaj ďalšie adresy do `FAKTURACIA_ALLOWED_HOSTS`. Formuláre sú chránené tokenom a kontrolou pôvodu požiadavky, ani to však nenahrádza prihlasovanie.
 
-**Kam aplikácia posiela údaje:** pri vyhľadávaní firmy do Registra právnických osôb, VIES alebo Autoformu odošle hľadaný text. Faktúry a zálohy odchádzajú iba cez e-mailovú službu, ktorú nastavíš. Ak pripojíš banku, aplikácia sa jej pri načítaní pýta na účty a pohyby, údaje o faktúrach jej neposiela. Ak pripojíš digitálneho poštára, pri pripojení a overení stavu mu pošle prístupové údaje a DIČ firmy. Faktúru a DIČ odberateľa dostane iba vtedy, keď pri nej zvolíš odoslanie cez Peppol. Na nové prijaté doklady sa ho pýta po otvorení aplikácie a každú hodinu, pri zapnutej kontrole na pozadí aj po zavretí každé 4 hodiny, a prevzaté mu potvrdí. Pri dennej kontrole nových vydaní si aplikácia z GitHubu zistí číslo posledného vydania a stiahne poznámky k vydaniam. Neposiela pritom žiadne údaje o tebe, firme ani faktúrach, GitHub však ako každý server vidí tvoju IP adresu. Kontrolu môžeš vypnúť v **Nastaveniach**. Pri aktualizácii si z GitHubu stiahne nové vydanie. Kontrola XML prebieha v počítači.
+**Kam aplikácia posiela údaje:** pri vyhľadávaní firmy do Registra právnických osôb, VIES alebo Autoformu odošle hľadaný text. Faktúry a zálohy odchádzajú iba cez e-mailovú službu, ktorú nastavíš. Ak pripojíš banku, aplikácia sa jej pri načítaní pýta na účty a pohyby, údaje o faktúrach jej neposiela. Ak pripojíš digitálneho poštára, pri pripojení a overení stavu mu pošle prístupové údaje a DIČ firmy. Faktúru a DIČ odberateľa dostane iba vtedy, keď pri nej zvolíš odoslanie cez Peppol. Na nové prijaté doklady sa ho pýta po otvorení aplikácie a každú hodinu, pri zapnutej kontrole na pozadí aj po zavretí každé 4 hodiny, a prevzaté mu potvrdí. Pri dennej kontrole nových vydaní si aplikácia z GitHubu zistí číslo posledného vydania a stiahne poznámky k vydaniam. Neposiela pritom žiadne údaje o tebe, firme ani faktúrach, GitHub však ako každý server vidí tvoju IP adresu. Kontrolu môžeš vypnúť v **Nastaveniach**. Pri aktualizácii si z GitHubu stiahne nové vydanie. Ak pripojíš AI, dostane bločky, ktoré nahráš na prečítanie alebo odfotíš kamerou, iné údaje sa jej neposielajú. Môže si ich uchovať približne 30 dní. Pri ceste súkromným vozidlom si aplikácia zo Štatistického úradu stiahne ceny palív za daný rok, údaje o ceste ani vozidle mu neposiela. Kontrola XML prebieha v počítači.
 
 Zraniteľnosť nahlás podľa [SECURITY.md](SECURITY.md).
 

@@ -13,10 +13,13 @@ from threading import Event
 from urllib.parse import quote
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from . import db, invoices, mailer, pdf, profiles, ubl, updates, version
+from . import db, invoices, mailer, pdf, profiles, travel, ubl, updates, version
 from .web import templates
 
 log = logging.getLogger(__name__)
+
+# Gmail refuses messages above 25 MB, which is 18 MB before the encoding. The rest is left for invoices.
+MAX_TRAVEL_FILES = 12_000_000
 
 
 def _digest(snapshot: Path) -> str:
@@ -29,7 +32,8 @@ def _digest(snapshot: Path) -> str:
     return digest.hexdigest()
 
 
-def _message(slug: str, company: str, day: str, archived: bool, invs: list[invoices.InvoiceView]) -> tuple[str, str]:
+def _message(slug: str, company: str, day: str, archived: bool, invs: list[invoices.InvoiceView],
+             missing_files: int = 0) -> tuple[str, str]:
     """Plain text (also OBNOVA.txt in the archive) and HTML of the backup e-mail."""
     facts = [("Skratka firmy", slug), ("Počet faktúr", str(len(invs)))]
     if invs:
@@ -38,11 +42,14 @@ def _message(slug: str, company: str, day: str, archived: bool, invs: list[invoi
             ("Neuhradené", str(sum(not inv.is_paid for inv in invs))),
             ("Po splatnosti", str(sum(inv.is_overdue for inv in invs))),
         ]
+    if missing_files:
+        facts.append(("Doklady k cestám bez súboru", f"{missing_files}, najstaršie sa do e-mailu nezmestili. "
+                      "Úplnú zálohu urobíš cez Firmy → Exportovať."))
     current = version.CURRENT.version
     facts.append(("Verzia aplikácie", version.CURRENT.label))
     contents = [
         (f"{slug}.sqlite", "údaje firmy, nastavenia, partneri, faktúry a úhrady, aj prijaté faktúry s pôvodným XML "
-                            "a prílohami. Z tohto súboru sa firma obnovuje."),
+                            "a prílohami, pracovné cesty a doklady k nim. Z tohto súboru sa firma obnovuje."),
         ("faktury/", "vystavené faktúry, PDF a UBL XML vygenerované z dát v zálohe, pomenované podľa čísla faktúry. "
                      "Môžeš ich otvoriť aj bez aplikácie."),
         ("OBNOVA.txt", "tento návod."),
@@ -66,7 +73,7 @@ def _message(slug: str, company: str, day: str, archived: bool, invs: list[invoi
         "Pri pripojení cez Google OAuth najprv doplň FAKTURACIA_GOOGLE_CLIENT_ID "
         "a FAKTURACIA_GOOGLE_CLIENT_SECRET do .env.",
         "Ak bola firma pripojená na banku alebo digitálneho poštára, pripoj ich znova v jej nastaveniach. Novšie prijaté "
-        "faktúry, než je záloha, potom načítaš cez Prijaté → Načítať aj prevzaté.",
+        "faktúry, než je záloha, potom načítaš cez Prijaté → Načítať aj prevzaté. Znova pripoj aj AI na čítanie bločkov.",
     ]
     warning = ("Príloha nie je šifrovaná a obsahuje faktúry aj údaje partnerov. "
                "Nepreposielaj ju a chráň prístup k tejto schránke.")
@@ -103,7 +110,8 @@ def _send_if_changed(path: Path, day: str, previous: str | None, *, force: bool 
 
             company = " ".join(settings["company_name"].split()) or path.stem
             invs = invoices.list_all()
-            body, html = _message(path.stem, company, day, path.parent == profiles.archive_dir(), invs)
+            missing = travel.trim_files(MAX_TRAVEL_FILES)  # the snapshot is a temporary copy
+            body, html = _message(path.stem, company, day, path.parent == profiles.archive_dir(), invs, missing)
             out = io.BytesIO()
             with ZipFile(out, "w", compression=ZIP_DEFLATED) as archive:
                 archive.write(snapshot, snapshot.name)
