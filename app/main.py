@@ -7,7 +7,8 @@ import os
 import re
 import secrets
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, timedelta
+from itertools import groupby
 from threading import Event, Thread
 from urllib.parse import quote, urlencode
 
@@ -18,10 +19,10 @@ from starlette.concurrency import run_in_threadpool
 from starlette._utils import get_route_path
 from starlette.websockets import WebSocket
 
-from . import (backups, bank_payments, banks, db, feedback, gmail, invoices, languages, licensing, logo, mailer,
+from . import (ai, backups, bank_payments, banks, db, feedback, fuel_prices, gmail, holidays, invoices, languages, licensing, logbook, logo, mailer,
                payment_qr, pdf,
-               peppol, peppol_invoices, profiles, received, registry, schedule, statement, ubl, ubl_diff, updates, validate, vat,
-               version, vies)
+               peppol, peppol_invoices, profiles, receipts, received, registry, scanner, schedule, statement, travel, travel_export, travel_plans, ubl, ubl_diff,
+               updates, validate, vat, version, vies, xlsx)
 from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
 from .invoices import PARTNER_FIELDS
 from .autoexit import SOCKET_PATH
@@ -1097,6 +1098,619 @@ def partner_delete(partner_id: int):
                             err="Partner má faktúry – namiesto zmazania ho archivuj")
         c.execute("DELETE FROM partners WHERE id = ?", (partner_id,))
     return redirect("/partneri", msg="Partner bol zmazaný")
+
+
+# ---------------- business trips ----------------
+
+def _travel_month(value: str) -> str:
+    try:
+        return travel.check_month(value)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+def _trip(trip_id: int) -> travel.Trip:
+    found = travel.load(trip_id)
+    if not found:
+        raise HTTPException(404, "Cesta neexistuje")
+    return found
+
+
+def _travel_action(back: str, msg: str, action, *args, failed: str | None = None) -> RedirectResponse:
+    """failed: where to go after an error, when it is another page"""
+    try:
+        action(*args)
+    except ValueError as e:
+        return redirect(failed or back, err=str(e))
+    return redirect(back, msg=msg)
+
+
+@app.get("/cesty", response_class=HTMLResponse)
+def travel_list(request: Request, year: str = "", mesiac: str = "", osoba: str = ""):
+    """mesiac: the month to open, also decides the year. osoba: only the trips and money of this person"""
+    this_month = date.today().isoformat()[:7]
+    opened = _travel_month(mesiac) if mesiac else this_month
+    years = travel.years() | {this_month[:4], opened[:4]}
+    if mesiac or year not in years:
+        year = opened[:4]
+    travellers = travel.travellers(year)
+    person = next((p for p in travellers if str(p["id"]) == osoba), None)  # may have no trip in another year
+    months = travel.in_year(year, person["id"] if person else None)
+    return render(request, "travel.html", months=months, travellers=travellers, person=person, year=year, years=sorted(years, reverse=True), opened=opened,
+                  requested=bool(mesiac), total=sum((m.total for m in months), dec(0)), count=sum(len(m.trips) for m in months),
+                  km=sum(m.km for m in months), to_check=sum(m.to_check for m in months),
+                  receipts_waiting=receipts.count(), has_people=any(not p["archived"] for p in travel.people()))
+
+
+@app.post("/cesty/mesiac/{month}/uzavriet")
+def travel_month_close(month: str):
+    return _travel_action(f"/cesty?mesiac={_travel_month(month)}", "Mesiac je uzavretý", travel.close, month)
+
+
+@app.post("/cesty/mesiac/{month}/otvorit")
+def travel_month_reopen(month: str):
+    return _travel_action(f"/cesty?mesiac={_travel_month(month)}", "Mesiac je znova otvorený", travel.reopen, month)
+
+
+@app.get("/cesty/vykaz/{month}/{person_id}")
+def travel_statement(month: str, person_id: int, download: int = 0):
+    found = next((s for s in travel.statements(_travel_month(month)) if s.person["id"] == person_id), None)
+    if not found:
+        raise HTTPException(404, "Osoba v tomto mesiaci nemá cesty")
+    return _file_response(pdf.build_travel(found, db.supplier_snapshot(db.get_settings())), "application/pdf",
+                          pdf.travel_filename(found), inline=not download)
+
+
+def _month_with_trips(month: str) -> travel.Month:
+    found = travel.whole_month(_travel_month(month))
+    if not found.trips:
+        raise HTTPException(404, "V tomto mesiaci nie sú žiadne cesty")
+    return found
+
+
+@app.get("/cesty/suhrn/{month}")
+def travel_summary(month: str, download: int = 0):
+    """What everybody gets, for the accountant."""
+    found = _month_with_trips(month)
+    return _file_response(pdf.build_travel_summary(found, db.supplier_snapshot(db.get_settings())), "application/pdf",
+                          pdf.travel_summary_filename(month), inline=not download)
+
+
+@app.get("/cesty/suhrn/{month}/priloha")
+def travel_summary_details(month: str):
+    _month_with_trips(month)
+    return _file_response(travel_export.export(month), xlsx.MIME, pdf.travel_summary_filename(month, "xlsx"))
+
+
+@app.get("/cesty/udaje", response_class=HTMLResponse)
+def travel_setup(request: Request):
+    """People, vehicles and rates."""
+    return render(request, "travel_setup.html", ai_providers=ai.PROVIDERS.values(), ai_connection=_ai(), people=travel.people(), vehicles=travel.vehicles(), rates=travel.rates(),
+                  refuels=travel.refuels(), routes=travel.routes(), cars=logbook.cars())
+
+
+@app.post("/cesty/ludia")
+@app.post("/cesty/ludia/{row_id}")
+async def travel_person_save(request: Request, row_id: int | None = None):
+    return _travel_action("/cesty/udaje", "Osoba bola uložená", travel.save_person, row_id, await request.form())
+
+
+@app.post("/cesty/ludia/{row_id}/zmazat")
+def travel_person_delete(row_id: int):
+    return _travel_action("/cesty/udaje", "Osoba bola zmazaná", travel.delete_person, row_id)
+
+
+@app.post("/cesty/vozidla")
+@app.post("/cesty/vozidla/{row_id}")
+async def travel_vehicle_save(request: Request, row_id: int | None = None):
+    return _travel_action("/cesty/udaje", "Vozidlo bolo uložené. Už zapísané cesty sa nezmenili.",
+                          travel.save_vehicle, row_id, await request.form())
+
+
+@app.post("/cesty/vozidla/{row_id}/zmazat")
+def travel_vehicle_delete(row_id: int):
+    return _travel_action("/cesty/udaje", "Vozidlo bolo zmazané", travel.delete_vehicle, row_id)
+
+
+@app.post("/cesty/trasy")
+@app.post("/cesty/trasy/{row_id}")
+async def travel_route_save(request: Request, row_id: int | None = None):
+    return _travel_action("/cesty/udaje", "Trasa bola uložená", travel.save_route, row_id, await request.form())
+
+
+@app.post("/cesty/trasy/{row_id}/zmazat")
+def travel_route_delete(row_id: int):
+    return _travel_action("/cesty/udaje", "Trasa bola zmazaná", travel.delete_route, row_id)
+
+
+@app.post("/cesty/{trip_id}/trasa")
+def trip_route_add(trip_id: int):
+    return _travel_action(f"/cesty/{trip_id}", "Trasa je medzi častými. Prioritu jej nastavíš v Ľudia, vozidlá a sadzby.",
+                          travel.add_route, _trip(trip_id))
+
+
+# logbook of company cars
+
+@app.post("/cesty/sluzobne")
+@app.post("/cesty/sluzobne/{row_id}")
+async def logbook_car_save(request: Request, row_id: int | None = None):
+    return _travel_action("/cesty/udaje", "Služobné vozidlo bolo uložené", logbook.save_car, row_id, await request.form())
+
+
+@app.post("/cesty/sluzobne/{row_id}/zmazat")
+def logbook_car_delete(row_id: int):
+    return _travel_action("/cesty/udaje", "Služobné vozidlo bolo zmazané", logbook.delete_car, row_id)
+
+
+def _car(car_id) -> dict:
+    try:
+        return logbook.car(car_id)
+    except ValueError as e:
+        raise HTTPException(404, "Vozidlo neexistuje") from e
+
+
+def _logbook_url(car_id: int | str, day: str) -> str:
+    return f"/cesty/kniha-jazd?auto={car_id}&mesiac={day[:7]}"
+
+
+def _logbook_page(request: Request, car: dict | None, month: str, **ctx) -> HTMLResponse:
+    first = date.fromisoformat(f"{month}-01")
+    return render(request, "logbook.html", car=car, cars=logbook.cars(), month=month, people=travel.people(), logbook=logbook,
+                  previous=(first - timedelta(days=1)).isoformat()[:7], next=(first + timedelta(days=31)).isoformat()[:7],
+                  closed=travel.is_closed(month), missing=len(logbook.trips_without_rides(month)), book=logbook.month(car["id"], month) if car else None, **ctx)
+
+
+@app.get("/cesty/kniha-jazd", response_class=HTMLResponse)
+def logbook_page(request: Request, auto: int | None = None, mesiac: str = ""):
+    cars = [c for c in logbook.cars() if not c["archived"]]
+    return _logbook_page(request, _car(auto) if auto is not None else next(iter(cars), None),
+                         _travel_month(mesiac or date.today().isoformat()[:7]))
+
+
+def _odometer_page(request: Request, car: dict, month: str, values: dict, **ctx) -> HTMLResponse:
+    return render(request, "logbook_fill.html", car=car, cars=logbook.cars(), month=month, values=values, closed=travel.is_closed(month),
+                  trips=logbook.trips_without_rides(month), **ctx)
+
+
+@app.get("/cesty/kniha-jazd/doplnit", response_class=HTMLResponse)
+def logbook_fill(request: Request, auto: int, mesiac: str):
+    """The odometer of many trips at once."""
+    return _odometer_page(request, _car(auto), _travel_month(mesiac), {})
+
+
+@app.post("/cesty/kniha-jazd/doplnit")
+async def logbook_fill_save(request: Request):
+    form = await request.form()
+    car, month = _car(form.get("auto")), _travel_month(form.get("mesiac") or "")
+    try:
+        count = logbook.add_many(car["id"], month, form)
+    except ValueError as e:
+        return _odometer_page(request, car, month, dict(form), err=str(e))
+    return redirect(_logbook_url(car["id"], month), msg=f"Cesty zapísané do knihy jázd: {count}")
+
+
+@app.get("/cesty/kniha-jazd/export")
+def logbook_export(auto: int, rok: str):
+    car = _car(auto)
+    if not re.fullmatch(r"20\d\d", rok):
+        raise HTTPException(404, "Neplatný rok")
+    plate = re.sub(r"[^\w]+", "-", car["plate"]).strip("-")
+    return _file_response(logbook.export(auto, rok, db.get_settings()), xlsx.MIME, f"kniha-jazd-{plate}-{rok}.xlsx")
+
+
+@app.post("/cesty/kniha-jazd/jazdy")
+@app.post("/cesty/kniha-jazd/jazdy/{ride_id}")
+async def logbook_ride_save(request: Request, ride_id: int | None = None):
+    form = await request.form()
+    car = _car(form.get("car_id"))
+    try:
+        saved = logbook.save_ride(ride_id, form)
+    except ValueError as e:
+        day = (logbook.ride(ride_id) or {}).get("starts_at", "") if ride_id is not None else str(form.get("starts_at") or "")
+        month = day[:7] if re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", day[:7]) else date.today().isoformat()[:7]
+        return _logbook_page(request, car, month, values=dict(form) | {"id": ride_id}, err=str(e))
+    return redirect(_logbook_url(car["id"], saved["starts_at"]), msg="Jazda bola uložená")
+
+
+@app.post("/cesty/kniha-jazd/jazdy/{ride_id}/zmazat")
+def logbook_ride_delete(ride_id: int):
+    ride = logbook.ride(ride_id)
+    if not ride:
+        raise HTTPException(404, "Jazda neexistuje")
+    return _travel_action(_logbook_url(ride["car_id"], ride["starts_at"]), "Jazda bola zmazaná", logbook.delete_ride, ride_id)
+
+
+@app.post("/cesty/kniha-jazd/doklady")
+async def logbook_cost_add(request: Request):
+    form = await request.form()
+    car, day = _car(form.get("car_id")), str(form.get("issued_on") or "")
+    month = day if re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])-\d\d", day) else date.today().isoformat()
+    return await run_in_threadpool(_travel_action, _logbook_url(car["id"], month), "Náklad bol pridaný", logbook.add_cost, form,
+                                   await _uploaded(form, "file"))
+
+
+@app.get("/cesty/kniha-jazd/doklady/{cost_id}")
+def logbook_cost_file(cost_id: int):
+    return _stored_file(logbook.cost_file(cost_id))
+
+
+@app.post("/cesty/kniha-jazd/doklady/{cost_id}/zmazat")
+def logbook_cost_delete(cost_id: int):
+    cost = next(iter(travel.rows("SELECT car_id, bought_on FROM travel_car_costs WHERE id = ?", (cost_id,))), None)
+    if not cost:
+        raise HTTPException(404, "Doklad neexistuje")
+    return _travel_action(_logbook_url(cost["car_id"], cost["bought_on"]), "Doklad bol zmazaný", logbook.delete_cost, cost_id)
+
+
+@app.post("/cesty/{trip_id}/jazdy")
+async def trip_rides_add(request: Request, trip_id: int):
+    trip, form = _trip(trip_id), await request.form()
+    try:
+        logbook.add_trip_rides(trip, form)
+    except ValueError as e:
+        return _trip_page(request, trip, ride=dict(form), err=str(e))
+    return redirect(f"/cesty/{trip_id}", msg="Jazdy sú v knihe jázd")
+
+
+# regular trips
+
+def _plan_page(request: Request, values: dict, days: list[travel_plans.Day] = (), chosen: set[str] = frozenset(), **ctx) -> HTMLResponse:
+    """values: settings with the period, chosen: the days to mark"""
+    ctx = {"prices": {}, "shown": ""} | ctx
+    return render(request, "travel_plan.html", t=values, lists={k: values.get(k) or [] for k in ("crew", "weekdays", "holidays")},
+                  days=days, chosen=chosen, saved=travel_plans.plans(), plans=travel_plans, holidays=holidays, routes=travel.routes(),
+                  people=[p for p in travel.people() if not p["archived"]], vehicles=[v for v in travel.vehicles() if not v["archived"]],
+                  prices_page=fuel_prices.PAGE, **ctx)
+
+
+@app.get("/cesty/pravidelne", response_class=HTMLResponse)
+def plan_page(request: Request, pouzit: int | None = None):
+    people = [p for p in travel.people() if not p["archived"]]
+    if not people:
+        return redirect("/cesty/udaje", err="Najprv pridaj aspoň jednu osobu, ktorá chodí na cesty.")
+    first = date.today().replace(day=1)
+    period = {"first": first.isoformat(), "last": ((first + timedelta(days=31)).replace(day=1) - timedelta(days=1)).isoformat()}
+    if pouzit is not None:
+        plan = next((p for p in travel_plans.plans() if p["id"] == pouzit), None)
+        if not plan:
+            raise HTTPException(404, "Nastavenie neexistuje")
+        return _plan_page(request, plan["settings"] | period)
+    return _plan_page(request, period | {"leaves_at": "08:00", "returns_at": "16:00", "origin": db.get_settings()["company_city"],
+                                         "holidays": ["sk"], "crew": [str(people[0]["id"])] if len(people) == 1 else []})
+
+
+@app.post("/cesty/pravidelne")
+async def plan_submit(request: Request):
+    form = await request.form()
+    values = travel_plans.settings(form) | {k: form.get(k) or "" for k in ("first", "last")}
+    shown, err, wanted = travel_plans.fingerprint(form), "", set(form.getlist("days"))
+    same = form.get("shown") == shown
+    if form.get("akcia") == "vytvorit":
+        if same:
+            try:
+                count = await run_in_threadpool(travel_plans.create, form)
+                return redirect(f"/cesty?mesiac={max(wanted)[:7]}", msg=f"Vytvorené cesty: {count}")
+            except ValueError as e:
+                err = str(e)
+        else:
+            err = "Nastavenie sa zmenilo. Skontroluj dni a potvrď ich znova."
+    try:
+        days = await run_in_threadpool(travel_plans.propose, form)
+    except ValueError as e:
+        return _plan_page(request, values, err=err or str(e))
+    if not days:
+        return _plan_page(request, values, err="V tomto období taký deň nie je.")
+    free = {d.id for d in days if not d.skipped}
+    prices = {d.id: form.get(f"price_{d.id}") or "" for d in days} if same else {}
+    ready = {d.id for d in days if d.id in free and (d.price or values["transport"] != travel.PRIVATE_CAR)}
+    return _plan_page(request, values, days, free & wanted if same else ready, shown=shown, prices=prices, err=err)
+
+
+@app.post("/cesty/pravidelne/{plan_id}/zmazat")
+def plan_delete(plan_id: int):
+    return _travel_action("/cesty/pravidelne", "Nastavenie je zabudnuté", travel_plans.delete, plan_id)
+
+
+@app.get("/cesty/cena-paliva")
+def travel_fuel_price(vozidlo: int, den: date):
+    """Price from the Statistical Office for the trip form."""
+    vehicle = next((v for v in travel.vehicles() if v["id"] == vozidlo), None)
+    if not vehicle:
+        raise HTTPException(404, "Vozidlo neexistuje")
+    try:
+        return fuel_prices.on_day(vehicle["fuel"], den)
+    except fuel_prices.PriceError as e:
+        return {"error": str(e), "options": [], "chosen": ""}
+
+
+async def _uploaded(form, name: str) -> tuple[str, bytes]:
+    """Name and data of a receipt, both empty when none was chosen."""
+    file = form.get(name)
+    return (file.filename or "", await file.read(travel.MAX_PHOTO + 1)) if file and not isinstance(file, str) else ("", b"")
+
+
+@app.post("/cesty/tankovania")
+async def travel_refuel_add(request: Request):
+    form = await request.form()
+    return await run_in_threadpool(_travel_action, "/cesty/udaje", "Tankovanie bolo pridané", travel.add_refuel, form,
+                                   await _uploaded(form, "refuel_file"))
+
+
+@app.post("/cesty/tankovania/{row_id}/zmazat")
+def travel_refuel_delete(row_id: int):
+    return _travel_action("/cesty/udaje", "Tankovanie bolo zmazané", travel.delete_refuel, row_id)
+
+
+@app.get("/cesty/tankovania/{row_id}")
+def travel_refuel_file(row_id: int):
+    return _stored_file(travel.refuel_file(row_id))
+
+
+def _stored_file(found: dict | None) -> Response:
+    if not found:
+        raise HTTPException(404, "Súbor dokladu nie je uložený")
+    return _file_response(found["data"], found["mime"], found["filename"], inline=True)
+
+
+@app.post("/cesty/sadzby")
+async def travel_rates_add(request: Request):
+    return _travel_action("/cesty/udaje", "Sadzby boli pridané", travel.add_rates, await request.form())
+
+
+@app.post("/cesty/sadzby/{row_id}/zmazat")
+def travel_rates_delete(row_id: int):
+    return _travel_action("/cesty/udaje", "Sadzby boli zmazané", travel.delete_rates, row_id)
+
+
+def _trip_form(request: Request, trip_id: int | None, t, crew: set[int], chosen: set[int] = frozenset(), **ctx) -> HTMLResponse:
+    """chosen: ids of the refuellings"""
+    return render(request, "travel_form.html", trip_id=trip_id, t=t, crew=crew, chosen=chosen, refuels=travel.refuels(),
+                  routes=travel.routes() if trip_id is None else [], prices_page=fuel_prices.PAGE,
+                  people=[p for p in travel.people() if not p["archived"] or p["id"] in crew],
+                  vehicles=[v for v in travel.vehicles() if not v["archived"] or str(v["id"]) == str(t.get("vehicle_id"))], **ctx)
+
+
+async def _trip_save(request: Request, trip_id: int | None) -> Response:
+    form = await request.form()
+    file, problem = await _uploaded(form, "refuel_file"), ""
+    try:
+        if trip_id is None and form.getlist("receipts"):
+            saved, problem = await run_in_threadpool(receipts.create_trip, form, file)
+        else:
+            saved = await run_in_threadpool(travel.save, trip_id, form, file)
+    except ValueError as e:
+        crew, chosen = ({int(i) for i in form.getlist(k) if i.isdigit()} for k in ("crew", "refuels"))
+        offered = [int(i) for i in form.getlist("offered") if i.isdigit()]
+        return _trip_form(request, trip_id, dict(form), crew, chosen, err=str(e), taken=set(form.getlist("receipts")),
+                          receipts=receipts.waiting(offered) if offered else [])
+    if trip_id is None and form.getlist("receipts") and not problem:
+        left = await run_in_threadpool(lambda: len(receipts.suggestions(receipts.waiting(), db.get_settings()["company_city"])))
+        if left:  # straight to the next one
+            return redirect("/cesty/blocky", msg=f"Cesta {form['destination']} bola uložená. Zostávajúce návrhy: {left}")
+    return redirect(f"/cesty/{saved}", msg="Cesta bola uložená", err=problem)
+
+
+# receipts waiting to be assigned
+
+def _ai() -> ai.Connection | None:
+    return ai.connection(db.current_path().stem)
+
+
+def _receipts_page(request: Request, found: list[receipts.Receipt], template: str = "travel_receipts.html", **ctx) -> HTMLResponse:
+    def month(day: str) -> str:
+        return travel.month_label(day[:7]) if re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])-\d\d", day) else "Bez dátumu"
+    ctx = {"rok": "", "opened": False} | ctx
+    ctx["assigned"] = [(name, list(rows)) for name, rows in groupby(ctx.get("assigned", ()), lambda r: month(r["day"]))]
+    return render(request, template, receipts=found, groups=[(name, list(rows)) for name, rows in groupby(found, lambda r: month(r.form["issued_on"]))],
+                  ai=_ai(), scanner=scanner.AVAILABLE, waiting_count=receipts.count(), years=receipts.assigned_years(),
+                  people=[p for p in travel.people() if not p["archived"]],
+                  vehicles=[v for v in travel.vehicles() if not v["archived"]], cars=[c for c in logbook.cars() if not c["archived"]], **ctx)
+
+
+@app.get("/cesty/blocky", response_class=HTMLResponse)
+def receipt_list(request: Request, rok: str = ""):
+    """rok: those already at a trip, by the year"""
+    if re.fullmatch(r"20\d\d", rok):
+        return _receipts_page(request, [], rok=rok, assigned=receipts.assigned(rok))
+    found = receipts.waiting()
+    return _receipts_page(request, found, suggestions=receipts.suggestions(found, db.get_settings()["company_city"]))
+
+
+@app.post("/cesty/blocky")
+async def receipt_upload(request: Request, kamera: int = 0):
+    """kamera: answer with the ids, for the script with the camera"""
+    form = await request.form()
+    files = [(f.filename or "", await f.read(travel.MAX_PHOTO + 1)) for f in form.getlist("files") if not isinstance(f, str)]
+    try:
+        added, problems = await run_in_threadpool(receipts.upload, files, str(form.get("payer") or ""), bool(kamera))
+    except ValueError as e:
+        if kamera:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        return redirect("/cesty/blocky", err=str(e))
+    if kamera:
+        return JSONResponse({"ids": added, "error": " ".join(problems)})
+    # the page reads the new ones right after an upload, never on its own later
+    return redirect("/cesty/blocky" + ("?citat=1" if added and _ai() else ""), msg=f"Nahraté súbory: {len(added)}" if added else "",
+                    err=" ".join(problems))
+
+
+@app.get("/cesty/skener")
+def scanner_list():
+    try:
+        return JSONResponse({"scanners": scanner.scanners()})
+    except scanner.ScannerError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.post("/cesty/skener")
+async def scanner_scan(request: Request):
+    form = await request.form()
+    payer = str(form.get("payer") or "")
+    try:
+        receipts.check_payer(payer)  # before the scanner starts
+        pages = await run_in_threadpool(scanner.scan, str(form.get("scanner") or ""))
+        added, problems = await run_in_threadpool(receipts.upload, pages, payer, True)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return JSONResponse({"ids": added, "error": " ".join(problems)})
+
+
+@app.get("/cesty/blocky/{receipt_id}")
+def receipt_file(receipt_id: int, cele: int = 0):
+    """cele: also what is cropped"""
+    return _stored_file(receipts.file(receipt_id, bool(cele)))
+
+
+@app.post("/cesty/blocky/{receipt_id}/orezat")
+async def receipt_crop(request: Request, receipt_id: int):
+    form = await request.form()
+    try:
+        await run_in_threadpool(receipts.set_crop, receipt_id, str(form.get("crop") or ""))
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+    return JSONResponse({})
+
+
+@app.post("/cesty/blocky/potvrdit")
+async def receipts_assign_ready(request: Request):
+    form = await request.form()
+    done, problems = await run_in_threadpool(receipts.assign_ready, [str(p) for p in form.getlist("proposal")])
+    return redirect("/cesty/blocky", msg=f"Potvrdené bločky: {done}" if done else "",
+                    err=" ".join(problems) or ("" if done else "Vyber aspoň jeden bloček."))
+
+
+@app.post("/cesty/blocky/{receipt_id}/precitat")
+def receipt_read(request: Request, receipt_id: int, karta: int = 0):
+    """karta: return only what came from the file, for the script on the page"""
+    try:
+        ids = receipts.read(_ai(), receipt_id)
+    except ValueError as e:
+        if karta:
+            raise HTTPException(409, str(e)) from e
+        return redirect("/cesty/blocky", err=str(e))
+    if karta:
+        return _receipts_page(request, receipts.waiting(ids), "_travel_receipts.html")
+    return redirect("/cesty/blocky")
+
+
+@app.post("/cesty/blocky/{receipt_id}/priradit")
+async def receipt_assign(request: Request, receipt_id: int):
+    form = await request.form()
+    try:
+        done = await run_in_threadpool(receipts.assign, receipt_id, form)
+    except ValueError as e:
+        return _receipts_page(request, receipts.with_submitted(receipt_id, receipts.submitted_values(form)), opened=True, err=str(e))
+    return redirect("/cesty/blocky", msg=done)
+
+
+@app.post("/cesty/blocky/{receipt_id}/zmazat")
+def receipt_delete(receipt_id: int):
+    return _travel_action("/cesty/blocky", "Bloček bol zmazaný", receipts.delete, receipt_id)
+
+
+@app.post("/cesty/ai/pripojit")
+async def ai_connect(request: Request):
+    form = await request.form()
+    try:
+        _local_origin(request, ai.AIError, "AI")
+        await run_in_threadpool(ai.connect, db.current_path().stem, str(form.get("service") or ""), str(form.get("key") or ""))
+    except ai.AIError as e:
+        return redirect("/cesty/udaje?ai=1&" + urlencode({"err": str(e)}) + "#ai")
+    return redirect("/cesty/blocky", msg="AI je pripojená, môžeš nahrať bločky")
+
+
+@app.post("/cesty/ai/odpojit")
+def ai_disconnect(request: Request):
+    try:
+        _local_origin(request, ai.AIError, "AI")
+        ai.disconnect(db.current_path().stem)
+    except (ai.AIError, OSError) as e:
+        return redirect("/cesty/udaje", err=str(e) if isinstance(e, ai.AIError) else "AI sa nepodarilo odpojiť.")
+    return redirect("/cesty/udaje", msg="Kľúč bol z aplikácie odstránený")
+
+
+@app.get("/cesty/nova", response_class=HTMLResponse)
+def trip_new(request: Request, mesiac: str = "", kopia: int | None = None, blocky: str = ""):
+    """blocky: ids of waiting receipts, the trip is proposed from them"""
+    people = [p for p in travel.people() if not p["archived"]]
+    if not people:
+        return redirect("/cesty/udaje", err="Najprv pridaj aspoň jednu osobu, ktorá chodí na cesty.")
+    if kopia is not None:
+        source = _trip(kopia)
+        return _trip_form(request, None, source.row | {"starts_at": "", "ends_at": "", "country": "", "abroad_from": "",
+                          "abroad_to": "", "fuel_prices": ""}, {p["id"] for p in source.crew}, {r["id"] for r in source.refuels})
+    home = db.get_settings()["company_city"]
+    if chosen := [r for r in receipts.waiting([int(i) for i in blocky.split(",") if i.isdigit()]) if r.form["issued_on"]] if blocky else []:
+        values, crew = receipts.trip_proposal(chosen, home)
+        return _trip_form(request, None, values, crew or ({people[0]["id"]} if len(people) == 1 else set()), receipts=chosen,
+                          taken={str(r.row["id"]) for r in chosen})
+    if blocky:
+        return redirect("/cesty/blocky", err="Vybrané bločky už nečakajú alebo nemajú dátum.")
+    today = date.today().isoformat()
+    day = f"{_travel_month(mesiac)}-01" if mesiac and mesiac != today[:7] else today
+    return _trip_form(request, None, {"starts_at": f"{day}T08:00", "ends_at": f"{day}T16:00",
+                                      "origin": home},
+                      {people[0]["id"]} if len(people) == 1 else set())
+
+
+@app.post("/cesty/nova")
+async def trip_create(request: Request):
+    return await _trip_save(request, None)
+
+
+def _trip_page(request: Request, trip: travel.Trip, **ctx) -> HTMLResponse:
+    return render(request, "travel_detail.html", t=trip, closed=travel.is_closed(trip.month), new_route=travel.route_of(trip),
+                  cars=[c for c in logbook.cars() if not c["archived"]] if trip.transport == logbook.COMPANY_CAR else [],
+                  rides=logbook.trip_rides(trip.id), **ctx)
+
+
+@app.get("/cesty/{trip_id}", response_class=HTMLResponse)
+def trip_detail(request: Request, trip_id: int):
+    return _trip_page(request, _trip(trip_id))
+
+
+@app.get("/cesty/{trip_id}/upravit", response_class=HTMLResponse)
+def trip_edit(request: Request, trip_id: int):
+    trip = _trip(trip_id)
+    return _trip_form(request, trip_id, trip.row | {"foreign": "1" if trip.country else ""}, {p["id"] for p in trip.crew},
+                      {r["id"] for r in trip.refuels})
+
+
+@app.post("/cesty/{trip_id}/upravit")
+async def trip_update(request: Request, trip_id: int):
+    _trip(trip_id)
+    return await _trip_save(request, trip_id)
+
+
+@app.post("/cesty/{trip_id}/zmazat")
+def trip_delete(trip_id: int):
+    trip = _trip(trip_id)
+    return _travel_action(f"/cesty?mesiac={trip.month}", "Cesta bola zmazaná", travel.delete, trip, failed=f"/cesty/{trip_id}")
+
+
+@app.post("/cesty/{trip_id}/strava")
+async def trip_meals(request: Request, trip_id: int):
+    return _travel_action(f"/cesty/{trip_id}", "Stravné je prepočítané", travel.save_free_meals, _trip(trip_id), await request.form())
+
+
+@app.post("/cesty/{trip_id}/doklady")
+async def trip_document_add(request: Request, trip_id: int):
+    trip, form = _trip(trip_id), await request.form()
+    try:
+        await run_in_threadpool(travel.add_document, trip, form, *await _uploaded(form, "file"))
+    except ValueError as e:
+        return redirect(f"/cesty/{trip_id}", err=str(e))
+    return redirect(f"/cesty/{trip_id}", msg="Doklad bol pridaný")
+
+
+@app.get("/cesty/{trip_id}/doklady/{document_id}")
+def trip_document(trip_id: int, document_id: int):
+    return _stored_file(travel.document_file(trip_id, document_id))
+
+
+@app.post("/cesty/{trip_id}/doklady/{document_id}/zmazat")
+def trip_document_delete(trip_id: int, document_id: int):
+    return _travel_action(f"/cesty/{trip_id}", "Doklad bol zmazaný", travel.delete_document, _trip(trip_id), document_id)
 
 
 # ---------------- VAT number check (EU VIES) ----------------

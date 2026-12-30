@@ -14,6 +14,7 @@ import segno
 from . import languages, logo, pango, paybysquare, payment_qr, ubl
 from .invoices import InvoiceView
 from .received import ReceivedDocument
+from .travel import Month, Statement
 from .ubl_reader import Document
 from .web import templates
 
@@ -165,4 +166,24 @@ def _no_fetch(url: str, *args, **kwargs):
 def build_received(document: Document) -> bytes:
     """Readable form of a received XML. It is not the original."""
     html = templates.get_template("received_pdf.html").render(x=document)
+    return HTML(string=html, url_fetcher=_no_fetch).write_pdf(pdf_variant="pdf/ua-1")
+
+
+def travel_filename(statement: Statement) -> str:
+    name = re.sub(r"[^\w]+", "-", statement.person["name"]).strip("-")
+    return f"cesty-{statement.month}-{name}.pdf"
+
+
+def build_travel(statement: Statement, supplier: dict[str, str]) -> bytes:
+    html = templates.get_template("travel_pdf.html").render(s=statement, company=supplier)
+    return HTML(string=html, url_fetcher=_no_fetch).write_pdf(pdf_variant="pdf/ua-1")
+
+
+def travel_summary_filename(month: str, extension: str = "pdf") -> str:
+    return f"cesty-{'suhrn' if extension == 'pdf' else 'priloha'}-{month}.{extension}"
+
+
+def build_travel_summary(month: Month, supplier: dict[str, str]) -> bytes:
+    html = templates.get_template("travel_summary_pdf.html").render(m=month, company=supplier,
+                                                                    attachment=travel_summary_filename(month.month, "xlsx"))
     return HTML(string=html, url_fetcher=_no_fetch).write_pdf(pdf_variant="pdf/ua-1")

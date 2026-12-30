@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}{{ t.destination }}{% endblock %}
+{% block content %}
+<div class="head-row">
+  <div><h1>{{ t.origin }} – {{ t.destination }}</h1>
+    <p class="muted">{{ t.starts_at|dt }} – {{ t.ends_at|dt }} · {{ t.transport_label }} · {{ t.purpose }}</p></div>
+  <div class="btns">
+    <a class="btn" href="{{ P }}/cesty?mesiac={{ t.month }}">{{ travel.month_label(t.month) }}</a>
+    <a class="btn" href="{{ P }}/cesty/nova?kopia={{ t.id }}">Kopírovať</a>
+    {% if new_route %}<form method="post" action="{{ P }}/cesty/{{ t.id }}/trasa" class="inline">{% include "_csrf.html" %}<button class="btn">Uložiť ako častú trasu</button></form>{% endif %}
+    {% if not closed %}<a class="btn primary" href="{{ P }}/cesty/{{ t.id }}/upravit">Upraviť</a>{% endif %}
+  </div>
+</div>
+{% if closed %}<div class="flash ok">Mesiac je uzavretý, cesta sa nedá meniť.</div>{% endif %}
+{% if t.warnings %}<div class="flash warn" role="status"><b>Skontroluj:</b><ul class="warnings">{% for w in t.warnings %}<li>{{ w }}</li>{% endfor %}</ul></div>{% endif %}
+{% if t.note %}<p>{{ t.note }}</p>{% endif %}
+
+<form method="post" action="{{ P }}/cesty/{{ t.id }}/strava" class="travel-card card">
+  {% include "_csrf.html" %}
+  <h2>Stravné</h2>
+  <p class="muted">Zaškrtni jedlá, ktoré boli zadarmo, aj raňajky v cene ubytovania. Stravné sa o ne zníži. Ak sa jedlo nedalo využiť bez vlastnej viny, nezaškrtávaj ho.</p>
+  <table class="list">
+    <thead><tr><th>Meno</th><th>Deň</th><th class="r">Hodín v SR</th>{% if t.country %}<th class="r">Hodín v zahraničí</th>{% endif %}<th>Jedlo zadarmo</th><th class="r">Stravné</th>{% if t.country %}<th class="r">Vreckové</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for person, share in t.shares %}{% for d in share.days %}
+    <tr><td>{% if loop.first %}<b>{{ person.name }}</b>{% endif %}</td><td>{{ d.day|d }}</td>
+      <td class="r">{{ d.hours.quantize(travel_rules.CENT)|num }}</td>{% if t.country %}<td class="r">{{ d.hours_abroad.quantize(travel_rules.CENT)|num }}</td>{% endif %}
+      <td class="free-meals">{% for key, label in travel_rules.MEALS.items() %}<label class="check"><input type="checkbox" name="meal_{{ person.id }}_{{ d.day }}_{{ key }}" value="1"
+        {{ 'checked' if key in t.free_meals.get(person.id, {}).get(d.day, ()) }} {{ 'disabled' if closed }}> {{ label }}</label>{% endfor %}</td>
+      <td class="r">{{ (d.meals + d.meals_abroad)|money }}</td>{% if t.country %}<td class="r">{{ d.pocket|money }}</td>{% endif %}</tr>
+    {% endfor %}{% endfor %}
+    </tbody>
+  </table>
+  {% if not closed %}<div class="actions-bar"><button class="btn">Prepočítať stravné</button></div>{% endif %}
+</form>
+
+{% if t.drive %}
+<section class="travel-card card">
+  <h2>Súkromné vozidlo</h2>
+  <p>{{ t.vehicle.name }}, {{ t.vehicle.plate }}. Náhradu dostane {{ t.vehicle.person }}.</p>
+  <table class="list"><tbody>
+    <tr><td>Základná náhrada</td><td>{{ t.drive.km }} km × {{ t.drive.rate|num }} €/km{{ ' (s prívesom)' if t.trailer }}</td><td class="r">{{ t.drive.basic|money }}</td></tr>
+    <tr><td>Palivo</td><td>{{ t.drive.formula }}
+      {% if t.refuels %}{% for r in t.refuels %}<br><span class="muted">Tankovanie {{ r.fueled_on|d }}, {{ r.quantity|num }} {{ travel_rules.FUELS[r.fuel][1] }} po {{ r.price|unit_price }}{% if r.size %}, <a href="{{ P }}/cesty/tankovania/{{ r.id }}" target="_blank">{{ r.filename }}</a>{% endif %}</span>{% endfor %}
+      {% else %}<br><span class="muted">{{ travel.FUEL_SOURCES[t.fuel_source] }}</span>{% endif %}</td><td class="r">{{ t.drive.fuel|money }}</td></tr>
+  </tbody></table>
+</section>
+{% endif %}
+
+{% if t.transport == 'company_car' %}
+<section class="travel-card card">
+  <h2>Kniha jázd</h2>
+  {% if rides %}<table class="list"><thead><tr><th>Jazda</th><th>Vozidlo</th><th>Vodič</th><th class="r">Tachometer</th><th class="r">Kilometre</th></tr></thead><tbody>
+  {% for r in rides %}<tr><td><a href="{{ P }}/cesty/kniha-jazd?auto={{ r.car_id }}&amp;mesiac={{ r.starts_at[:7] }}#jazda-{{ r.id }}">{{ r.origin }} – {{ r.destination }}</a><br><span class="muted">{{ r.starts_at|dt }} – {{ r.ends_at|dt }}</span></td><td>{{ r.car }}, {{ r.plate }}</td><td>{{ r.driver }}</td><td class="r">{{ r.km_start }} → {{ r.km_end }}</td><td class="r">{{ r.km }} km</td></tr>{% endfor %}
+  </tbody></table>
+  {% elif not cars %}<p>Zatiaľ nemáš žiadne služobné vozidlo. <a href="{{ P }}/cesty/udaje#sluzobne">Pridať vozidlo</a></p>
+  {% elif not closed %}{% set x = ride or {'km_start': cars[0].km if cars|length == 1} %}
+  <p class="muted">Zapíš jazdu tam aj späť. Pri ceste s viacerými zastávkami vyplň iba cestu tam a ostatné jazdy pridaj v <a href="{{ P }}/cesty/kniha-jazd?auto={{ cars[0].id }}&amp;mesiac={{ t.starts_at[:7] }}">knihe jázd</a>.</p>
+  <form method="post" action="{{ P }}/cesty/{{ t.id }}/jazdy" class="grid4">{% include "_csrf.html" %}
+    <label class="span2">Vozidlo <select name="car_id">{% for c in cars %}<option value="{{ c.id }}" {{ 'selected' if x.car_id == c.id|string }}>{{ c.name }}, {{ c.plate }} ({{ c.km }} km)</option>{% endfor %}</select></label>
+    <label class="span2">Vodič <select name="driver_id">{% for p in t.crew %}<option value="{{ p.id }}" {{ 'selected' if x.driver_id == p.id|string }}>{{ p.name }}</option>{% endfor %}</select></label>
+    <label>Tachometer pri odchode <input name="km_start" value="{{ x.km_start }}" inputmode="numeric" required></label>
+    <label>Tachometer v cieli <input name="km_there" value="{{ x.km_there }}" inputmode="numeric" required></label>
+    <label class="span2">Príchod do cieľa <input type="datetime-local" name="arrived_at" value="{{ x.arrived_at }}" required></label>
+    <label class="span2">Odchod späť <input type="datetime-local" name="left_at" value="{{ x.left_at }}"></label>
+    <label class="span2">Tachometer po návrate <input name="km_end" value="{{ x.km_end }}" inputmode="numeric"></label>
+    <div class="actions-bar"><button class="btn">Zapísať do knihy jázd</button></div></form>{% endif %}
+</section>
+{% endif %}
+
+<section class="travel-card card">
+  <h2>Doklady</h2>
+  {% if t.documents %}
+  <table class="list">
+    <thead><tr><th>Dátum</th><th>Druh</th><th>Zaplatil</th><th class="r">Suma</th><th>Súbor</th><th></th></tr></thead>
+    <tbody>
+    {% for d in t.documents %}
+    <tr><td>{{ d.issued_on|d }}</td><td>{{ travel.DOCUMENT_KINDS[d.kind].label }}{% if d.note %}<br><span class="muted">{{ d.note }}</span>{% endif %}</td>
+      <td>{{ d.person or 'Firma' }}</td><td class="r">{{ d.amount|money }}{% if d.person and not t.is_refunded(d) %}<br><span class="muted">nepreplatí sa</span>{% endif %}</td>
+      <td>{% if d.size %}<a href="{{ P }}/cesty/{{ t.id }}/doklady/{{ d.id }}" target="_blank">{{ d.filename }}</a>{% elif d.filename %}{{ d.filename }} <span class="badge bad">Súbor v zálohe chýbal</span>{% endif %}</td>
+      <td class="r">{% if not closed %}<form method="post" action="{{ P }}/cesty/{{ t.id }}/doklady/{{ d.id }}/zmazat" class="inline" onsubmit="return confirm('Zmazať doklad?')">{% include "_csrf.html" %}<button class="btn small danger">Zmazať</button></form>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if not closed %}
+  <form method="post" action="{{ P }}/cesty/{{ t.id }}/doklady" enctype="multipart/form-data" class="grid4 document-form">
+    {% include "_csrf.html" %}
+    <label class="span2">Druh <select name="kind">{% for key, k in travel.document_kinds(t).items() %}<option value="{{ key }}">{{ k.label }}</option>{% endfor %}</select></label>
+    <label>Dátum <input type="date" name="issued_on" value="{{ t.starts_at[:10] }}" required></label>
+    <label>Suma v eurách <input name="amount" inputmode="decimal" required></label>
+    <label class="span2">Zaplatil <select name="person_id"><option value="">Firma (nepreplatí sa)</option>{% for p in t.crew %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+    <label class="span2">Súbor <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp"></label>
+    {% if cars %}<label class="span2">Doklad k vozidlu v knihe jázd <select name="car_id"><option value="">Nepatrí k vozidlu</option>{% for c in cars %}<option value="{{ c.id }}">{{ c.name }}, {{ c.plate }}</option>{% endfor %}</select></label>
+    <label>Suma bez DPH <input name="net" inputmode="decimal"></label><label>Množstvo paliva <input name="quantity" inputmode="decimal"></label>{% endif %}
+    <label class="span3">Poznámka <input name="note"></label>
+    <div class="actions-bar"><button class="btn">Pridať doklad</button></div>
+  </form>
+  <p class="muted">Fotky sa zmenšia, aby sa zmestili do záloh, originál si nechaj.{% if t.transport == 'private_car' %} Doklad o tankovaní sem nepatrí, pridáš ho cez <a href="{{ P }}/cesty/{{ t.id }}/upravit">Upraviť</a> pri vozidle.{% endif %}</p>
+  {% endif %}
+</section>
+<div class="totals">{% for person, share in t.shares %}<div><span>{{ person.name }}</span><span>{{ share.total|money }}</span></div>{% endfor %}
+  <div class="grand"><span>Náhrady spolu</span><span>{{ t.total|money }}</span></div></div>
+{% if not closed %}
+<form method="post" action="{{ P }}/cesty/{{ t.id }}/zmazat" class="danger-zone" onsubmit="return confirm('Zmazať cestu aj s dokladmi?')">
+  {% include "_csrf.html" %}<button class="btn ghost danger">Zmazať cestu</button></form>
+{% endif %}
+{% endblock %}

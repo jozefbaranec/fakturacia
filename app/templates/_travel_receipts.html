@@ -1,0 +1,50 @@
+{# Cards of receipts, also returned alone after AI reads a file (receipt_read). #}
+{% for r in receipts %}
+{% set f, id = r.form, r.row.id %}
+<details class="receipt-row" id="blocek-{{ id }}" data-receipt="{{ id }}" data-state="{{ r.row.state }}" {{ 'open' if opened }}>
+  <summary>
+    <input type="checkbox" data-pick value="{{ id }}" aria-label="Vybrať {{ r.found.merchant or r.row.filename }}" {{ 'disabled title="Bez dátumu sa z bločku cesta navrhnúť nedá"'|safe if not f.issued_on }}>
+    <span class="receipt-day">{{ f.issued_on|d if f.issued_on else 'bez dátumu' }}</span>
+    <span class="receipt-name"><b>{{ r.found.merchant or r.row.filename }}</b> <span class="muted">{{ travel.DOCUMENT_KINDS[f.kind].label if r.found and f.kind in travel.DOCUMENT_KINDS }}</span></span>
+    <span class="receipt-trip">{% if r.row.state == 'failed' %}<span class="badge bad">Neprečítaný</span>
+      {%- elif r.row.state == 'new' %}<span class="badge partial">Treba vyplniť</span>
+      {%- else %}{% if r.notes %}<span class="badge partial" title="{{ r.notes|join(' ') }}">Skontroluj</span> {% endif %}
+      {%- if r.new_trip %}→ {{ r.new_trip }} <span class="muted">(návrh)</span>{% elif r.target %}→ {{ r.target }}{% else %}<span class="muted">vyber cestu</span>{% endif %}{% endif %}</span>
+    <span class="receipt-sum">{% if r.found.total %}{{ r.found.total|replace('.', ',') }} {{ '€' if r.found.currency == 'EUR' else r.found.currency }}{% endif %}</span>
+  </summary>
+  <div class="receipt">
+  <div><a class="receipt-file" href="{{ P }}/cesty/blocky/{{ id }}" target="_blank" title="{{ r.row.filename }}">
+    {% if r.row.mime == 'application/pdf' %}<span>PDF</span>{% elif r.row.size %}<img src="{{ P }}/cesty/blocky/{{ id }}?v={{ r.row.crop }}" alt="{{ r.row.filename }}" loading="lazy">{% else %}<span>Súbor v zálohe chýbal</span>{% endif %}</a>
+    {% if r.row.size and r.row.mime != 'application/pdf' %}<button type="button" class="btn small" data-crop="{{ r.row.crop }}">{{ 'Upraviť orezanie' if r.row.crop else 'Orezať' }}</button>{% endif %}</div>
+  <div>
+    {% if r.row.error %}<div class="flash warn">{{ r.row.error }}</div>{% endif %}
+    {% for note in r.notes %}<div class="flash warn">{{ note }}</div>{% endfor %}
+    <form method="post" action="{{ P }}/cesty/blocky/{{ id }}/priradit" class="grid4">{% include "_csrf.html" %}
+      <label class="span2">Druh <select name="kind">{% for key, k in travel.DOCUMENT_KINDS.items() %}<option value="{{ key }}" {{ 'selected' if f.kind == key }}>{{ k.label }}</option>{% endfor %}</select></label>
+      <label>Dátum <input type="date" name="issued_on" value="{{ f.issued_on }}" required></label>
+      <label data-expense>Suma v eurách <input name="amount" value="{{ f.amount|replace('.', ',') }}" inputmode="decimal"></label>
+      <label class="span2" data-fuel>Vozidlo <select name="vehicle_id"><option value="">Iné</option>
+        {% for v in vehicles %}<option value="{{ v.id }}" {{ 'selected' if f.vehicle_id == v.id|string }}>{{ v.name }}, {{ v.plate }}</option>{% endfor %}
+        {% for c in cars %}<option value="car:{{ c.id }}" {{ 'selected' if f.vehicle_id == 'car:' ~ c.id }}>{{ c.name }}, {{ c.plate }} (služobné)</option>{% endfor %}</select></label>
+      <label data-quantity>Množstvo <input name="refuel_quantity" value="{{ f.refuel_quantity|replace('.', ',') }}" inputmode="decimal"></label>
+      <label data-refuel>Cena za l, kg alebo kWh <input name="refuel_price" value="{{ f.refuel_price|replace('.', ',') }}" inputmode="decimal"></label>
+      <fieldset class="span4 refuels" data-refuel><legend>Cesty s cenou z tohto tankovania. Môžeš ich vybrať aj neskôr pri ceste.</legend>
+        {% for t in r.refuel_trips %}<label class="check" data-vehicle="{{ t.vehicle_id }}"><input type="checkbox" name="refuel_trips" value="{{ t.id }}" {{ 'checked' if t.id|string in f.refuel_trips }}>
+          <span>{{ t.destination }}, {{ t.starts_at|dt }} <span class="muted">{{ t.km }} km, doteraz {{ t.drive.price|unit_price }}</span></span></label>{% endfor %}
+        <p class="muted" data-no-trips>Do mesiaca od tankovania nemá vozidlo žiadnu otvorenú cestu.</p>
+      </fieldset>
+      <label class="span2" data-expense>Zaplatil <select name="person_id"><option value="">Firma (nepreplatí sa)</option>
+        {% for p in people %}<option value="{{ p.id }}" {{ 'selected' if f.person_id == p.id|string }}>{{ p.name }}</option>{% endfor %}</select></label>
+      <label class="span2" data-expense>Poznámka <input name="note" value="{{ f.note }}"></label>
+      <label class="span4" data-expense>Cesta <select name="trip_id"><option value="">{{ 'Vyber cestu' if r.fits else 'Okolo tohto dátumu nie je žiadna otvorená cesta' }}</option>
+        {% for x in r.fits %}<option value="{{ x.trip.id }}" {{ 'selected' if f.trip_id == x.trip.id|string }}>{{ x.trip.destination }}, {{ x.trip.starts_at|dt }} – {{ x.trip.ends_at|dt }}{% if x.reasons %} (sedí {{ x.reasons|join(', ') }}){% endif %}</option>{% endfor %}</select></label>
+      <p class="span4 muted" data-company>Tankovanie, ktoré zaplatila firma, môžeš uložiť aj bez cesty. Bude v knihe jázd.</p>
+      <div class="actions-bar"><button class="btn primary">Potvrdiť</button>
+        {% if f.issued_on %}<a class="btn" data-expense href="{{ P }}/cesty/nova?blocky={{ id }}">+ Nová cesta z bločku</a>{% endif %}
+        {% if ai and r.row.size and r.row.parts == 1 %}<button class="btn ghost" formaction="{{ P }}/cesty/blocky/{{ id }}/precitat" formnovalidate>{{ 'Prečítať' if r.row.state == 'new' else 'Prečítať znova' }}</button>{% endif %}
+        <button class="btn ghost danger" formaction="{{ P }}/cesty/blocky/{{ id }}/zmazat" formnovalidate data-confirm="Naozaj zmazať bloček?">Zmazať</button></div>
+    </form>
+  </div>
+  </div>
+</details>
+{% endfor %}

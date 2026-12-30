@@ -390,9 +390,204 @@ def _m12_qr_code(c: sqlite3.Connection) -> None:
     c.execute("ALTER TABLE invoices ADD COLUMN qr_code TEXT NOT NULL DEFAULT 'by_square'")
 
 
+def _m13_travel(c: sqlite3.Connection) -> None:
+    """Business trips and what the travellers get for them (see app/travel.py)."""
+    c.execute("""
+        CREATE TABLE travel_people (
+            id       INTEGER PRIMARY KEY,
+            name     TEXT NOT NULL,
+            role     TEXT NOT NULL,             -- see travel.ROLES
+            address  TEXT NOT NULL DEFAULT '',
+            iban     TEXT NOT NULL DEFAULT '',
+            archived INTEGER NOT NULL DEFAULT 0
+        )""")
+    c.execute("""
+        CREATE TABLE travel_vehicles (
+            id                  INTEGER PRIMARY KEY,
+            person_id           INTEGER NOT NULL REFERENCES travel_people(id),  -- gets the compensation
+            name                TEXT NOT NULL,
+            plate               TEXT NOT NULL,
+            kind                TEXT NOT NULL,             -- see travel_rules.VEHICLE_KINDS
+            fuel                TEXT NOT NULL,
+            norm                TEXT NOT NULL,             -- see travel_rules.NORMS
+            consumption         TEXT NOT NULL,             -- per 100 km as in the vehicle document
+            consumption_special TEXT NOT NULL DEFAULT '',
+            agreed_on           TEXT NOT NULL DEFAULT '',  -- written agreement with the employer
+            archived            INTEGER NOT NULL DEFAULT 0
+        )""")
+    c.execute("""
+        CREATE TABLE travel_trips (
+            id             INTEGER PRIMARY KEY,
+            starts_at      TEXT NOT NULL,             -- local time, 2026-12-30T08:15
+            ends_at        TEXT NOT NULL,
+            origin         TEXT NOT NULL,
+            destination    TEXT NOT NULL,
+            purpose        TEXT NOT NULL,
+            transport      TEXT NOT NULL,             -- see travel.TRANSPORT
+            vehicle_id     INTEGER REFERENCES travel_vehicles(id),
+            vehicle_json   TEXT NOT NULL DEFAULT '{}', -- snapshot of the vehicle when the trip was saved
+            km             INTEGER NOT NULL DEFAULT 0,
+            special_km     INTEGER NOT NULL DEFAULT 0, -- in town or on motorways, by the norm
+            trailer        INTEGER NOT NULL DEFAULT 0,
+            fuel_prices    TEXT NOT NULL DEFAULT '',   -- separated by a semicolon, the average is used; those of
+                                                       -- the linked refuels when fuel_source is "receipt"
+            fuel_source    TEXT NOT NULL DEFAULT '',
+            country        TEXT NOT NULL DEFAULT '',   -- empty: only in Slovakia
+            abroad_from    TEXT NOT NULL DEFAULT '',
+            abroad_to      TEXT NOT NULL DEFAULT '',
+            abroad_rate    TEXT NOT NULL DEFAULT '',   -- EUR a day
+            pocket_percent TEXT NOT NULL DEFAULT '0',
+            note           TEXT NOT NULL DEFAULT ''
+        )""")
+    c.execute("""
+        CREATE TABLE travel_crew (
+            trip_id   INTEGER NOT NULL REFERENCES travel_trips(id) ON DELETE CASCADE,
+            person_id INTEGER NOT NULL REFERENCES travel_people(id),
+            PRIMARY KEY (trip_id, person_id)
+        )""")
+    # One receipt often covers several trips, so it belongs to the vehicle. Never changed, only added or deleted.
+    c.execute("""
+        CREATE TABLE travel_refuels (
+            id         INTEGER PRIMARY KEY,
+            vehicle_id INTEGER NOT NULL REFERENCES travel_vehicles(id),
+            fueled_on  TEXT NOT NULL,
+            price      TEXT NOT NULL,             -- EUR for a litre, kg or kWh
+            quantity   TEXT NOT NULL,
+            filename   TEXT NOT NULL DEFAULT '',
+            mime       TEXT NOT NULL DEFAULT '',
+            sha256     TEXT NOT NULL DEFAULT '',
+            data       BLOB NOT NULL DEFAULT x'', -- as in travel_documents
+            qr         TEXT NOT NULL DEFAULT ''
+        )""")
+    c.execute("""
+        CREATE TABLE travel_trip_refuels (
+            trip_id   INTEGER NOT NULL REFERENCES travel_trips(id) ON DELETE CASCADE,
+            refuel_id INTEGER NOT NULL REFERENCES travel_refuels(id),
+            PRIMARY KEY (trip_id, refuel_id)
+        )""")
+    c.execute("""
+        CREATE TABLE travel_free_meals (
+            trip_id   INTEGER NOT NULL,
+            person_id INTEGER NOT NULL,
+            day       TEXT NOT NULL,
+            meal      TEXT NOT NULL,             -- see travel_rules.MEALS
+            PRIMARY KEY (trip_id, person_id, day, meal),
+            FOREIGN KEY (trip_id, person_id) REFERENCES travel_crew(trip_id, person_id) ON DELETE CASCADE
+        )""")
+    c.execute("""
+        CREATE TABLE travel_cars (               -- of the company, for the logbook (see app/logbook.py)
+            id         INTEGER PRIMARY KEY,
+            name       TEXT NOT NULL,
+            plate      TEXT NOT NULL,
+            vin        TEXT NOT NULL DEFAULT '',
+            started_on TEXT NOT NULL,            -- since when the logbook is kept, and the odometer then
+            started_km INTEGER NOT NULL,
+            archived   INTEGER NOT NULL DEFAULT 0
+        )""")
+    c.execute("""
+        CREATE TABLE travel_rides (              -- from A to B, a trip has at least two
+            id          INTEGER PRIMARY KEY,
+            car_id      INTEGER NOT NULL REFERENCES travel_cars(id),
+            trip_id     INTEGER REFERENCES travel_trips(id) ON DELETE SET NULL,
+            driver_id   INTEGER NOT NULL REFERENCES travel_people(id),
+            starts_at   TEXT NOT NULL,
+            ends_at     TEXT NOT NULL,
+            origin      TEXT NOT NULL,
+            destination TEXT NOT NULL,
+            purpose     TEXT NOT NULL,
+            km_start    INTEGER NOT NULL,        -- odometer
+            km_end      INTEGER NOT NULL
+        )""")
+    c.execute("CREATE INDEX travel_rides_car ON travel_rides (car_id, starts_at)")
+    c.execute("""
+        CREATE TABLE travel_car_costs (          -- paid by the company and not on a trip, others are in travel_documents
+            id        INTEGER PRIMARY KEY,
+            car_id    INTEGER NOT NULL REFERENCES travel_cars(id),
+            kind      TEXT NOT NULL,             -- see logbook.KINDS
+            bought_on TEXT NOT NULL,
+            amount    TEXT NOT NULL,             -- EUR with VAT
+            net       TEXT NOT NULL DEFAULT '',  -- without VAT
+            quantity  TEXT NOT NULL DEFAULT '',  -- of the fuel
+            note      TEXT NOT NULL DEFAULT '',
+            filename  TEXT NOT NULL DEFAULT '',
+            mime      TEXT NOT NULL DEFAULT '',
+            sha256    TEXT NOT NULL DEFAULT '',
+            data      BLOB NOT NULL DEFAULT x'', -- as in travel_documents
+            qr        TEXT NOT NULL DEFAULT ''
+        )""")
+    c.execute("""
+        CREATE TABLE travel_documents (
+            id        INTEGER PRIMARY KEY,
+            trip_id   INTEGER NOT NULL REFERENCES travel_trips(id) ON DELETE CASCADE,
+            kind      TEXT NOT NULL,             -- see travel.DOCUMENT_KINDS
+            issued_on TEXT NOT NULL,
+            amount    TEXT NOT NULL,             -- EUR
+            person_id INTEGER REFERENCES travel_people(id), -- who paid it, NULL: the company
+            car_id    INTEGER REFERENCES travel_cars(id),   -- also in the logbook of this company car, then with
+            net       TEXT NOT NULL DEFAULT '',             -- the amount without VAT and
+            quantity  TEXT NOT NULL DEFAULT '',             -- how much fuel
+            note      TEXT NOT NULL DEFAULT '',
+            filename  TEXT NOT NULL DEFAULT '',
+            mime      TEXT NOT NULL DEFAULT '',
+            sha256    TEXT NOT NULL DEFAULT '',
+            data      BLOB NOT NULL DEFAULT x'', -- empty without a file, or when a backup had to leave it out
+            qr        TEXT NOT NULL DEFAULT ''   -- eKasa code of the receipt, the same for every photo of it
+        )""")
+    c.execute("CREATE INDEX travel_documents_trip ON travel_documents (trip_id)")
+    # Waiting to be assigned (see app/receipts.py). Then the file moves to travel_documents or travel_refuels.
+    c.execute("""
+        CREATE TABLE travel_receipts (
+            id          INTEGER PRIMARY KEY,
+            uploaded_at TEXT NOT NULL DEFAULT (datetime('now')),
+            person_id   INTEGER REFERENCES travel_people(id), -- who paid it, NULL: the company
+            state       TEXT NOT NULL DEFAULT 'new',  -- new, read, failed
+            error       TEXT NOT NULL DEFAULT '',
+            found_json  TEXT NOT NULL DEFAULT '{}',   -- what AI read
+            codes_json  TEXT NOT NULL DEFAULT '[]',   -- eKasa codes found on the file
+            crop        TEXT NOT NULL DEFAULT '',     -- left,top,right,bottom in pixels of the photo, only that part is kept
+            parts       INTEGER NOT NULL DEFAULT 1,   -- how many receipts the file showed, each has its own row
+            filename    TEXT NOT NULL,
+            mime        TEXT NOT NULL,
+            sha256      TEXT NOT NULL UNIQUE,         -- with #2, #3… for the further receipts of one file
+            data        BLOB NOT NULL                 -- as in travel_documents
+        )""")
+    c.execute("""
+        CREATE TABLE travel_rates (
+            id         INTEGER PRIMARY KEY,
+            valid_from TEXT NOT NULL UNIQUE,
+            meals_5    TEXT NOT NULL,
+            meals_12   TEXT NOT NULL,
+            meals_18   TEXT NOT NULL,
+            car        TEXT NOT NULL,
+            motorcycle TEXT NOT NULL,
+            source     TEXT NOT NULL DEFAULT ''
+        )""")
+    c.execute("""
+        CREATE TABLE travel_plans (              -- regular trips, kept for the next month (see app/travel_plans.py)
+            id            INTEGER PRIMARY KEY,
+            settings_json TEXT NOT NULL
+        )""")
+    c.execute("""
+        CREATE TABLE travel_routes (             -- frequent ones, they only prefill a new trip
+            id          INTEGER PRIMARY KEY,
+            priority    INTEGER NOT NULL,        -- see travel.PRIORITIES
+            origin      TEXT NOT NULL,
+            destination TEXT NOT NULL,
+            purpose     TEXT NOT NULL DEFAULT '',
+            vehicle_id  INTEGER REFERENCES travel_vehicles(id) ON DELETE SET NULL,
+            km          INTEGER NOT NULL DEFAULT 0, -- there and back
+            special_km  INTEGER NOT NULL DEFAULT 0
+        )""")
+    c.execute("""
+        CREATE TABLE travel_closed_months (
+            month     TEXT PRIMARY KEY,          -- 2026-12
+            closed_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )""")
+
+
 MIGRATIONS = [_m1_base_schema, _m2_profiles, _m3_one_profile_per_file, _m4_invoice_payments, _m5_assets,
               _m6_deleted_numbers, _m7_vat_regime, _m8_bank_transactions, _m9_peppol_documents, _m10_received_documents,
-              _m11_pdf_language, _m12_qr_code]
+              _m11_pdf_language, _m12_qr_code, _m13_travel]
 
 
 def _backup(path: Path) -> Path:

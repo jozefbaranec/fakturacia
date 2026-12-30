@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Kniha jázd{% endblock %}
+{% macro ride_form(r) %}
+<form method="post" action="{{ P }}/cesty/kniha-jazd/jazdy{{ '/' ~ r.id if r.id }}" class="grid4">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="car_id" value="{{ car.id }}">
+  <label class="span2">Začiatok jazdy <input type="datetime-local" name="starts_at" value="{{ r.starts_at }}" required></label>
+  <label class="span2">Koniec jazdy <input type="datetime-local" name="ends_at" value="{{ r.ends_at }}" required></label>
+  <label class="span2">Odkiaľ <input name="origin" value="{{ r.origin }}" required></label>
+  <label class="span2">Kam <input name="destination" value="{{ r.destination }}" required></label>
+  <label class="span2">Účel jazdy <input name="purpose" value="{{ r.purpose }}" required placeholder="napr. servis u klienta"></label>
+  <label class="span2">Vodič <select name="driver_id" required><option value="">Vyber</option>{% for p in people if not p.archived or p.id|string == r.driver_id|string %}<option value="{{ p.id }}" {{ 'selected' if p.id|string == r.driver_id|string }}>{{ p.name }}</option>{% endfor %}</select></label>
+  <label class="span2">Tachometer pred jazdou <input name="km_start" value="{{ r.km_start }}" inputmode="numeric" required></label>
+  <label class="span2">Tachometer po jazde <input name="km_end" value="{{ r.km_end }}" inputmode="numeric" required></label>
+  <div class="actions-bar"><button class="btn">{{ 'Uložiť' if r.id else 'Pridať jazdu' }}</button></div>
+</form>{% endmacro %}
+{% block content %}
+<div class="head-row"><h1>Kniha jázd</h1><div class="btns">
+  <a class="btn" href="{{ P }}/cesty">Späť na cesty</a>
+  <a class="btn" href="{{ P }}/cesty/udaje#sluzobne">Služobné vozidlá</a>
+  {% if car %}<a class="btn" href="{{ P }}/cesty/kniha-jazd/export?auto={{ car.id }}&amp;rok={{ month[:4] }}">Excel za rok {{ month[:4] }}</a>{% endif %}</div></div>
+{% if not car %}<p class="empty">Najprv <a href="{{ P }}/cesty/udaje#sluzobne">pridaj služobné vozidlo</a>.</p>{% else %}
+<form method="get" class="toolbar logbook-filter">
+  <select name="auto" aria-label="Vozidlo" onchange="this.form.submit()">{% for c in cars if not c.archived or c.id == car.id %}<option value="{{ c.id }}" {{ 'selected' if c.id == car.id }}>{{ c.name }}, {{ c.plate }}</option>{% endfor %}</select>
+  <span><a class="btn small" href="?auto={{ car.id }}&amp;mesiac={{ previous }}" aria-label="Predchádzajúci mesiac">‹</a>
+  <b>{{ travel.month_label(month) }}</b>
+  <a class="btn small" href="?auto={{ car.id }}&amp;mesiac={{ next }}" aria-label="Ďalší mesiac">›</a></span>
+  <noscript><button class="btn small">Zobraziť</button></noscript>
+</form>
+<dl class="stats">
+  <div class="stat"><dt>Služobné jazdy</dt><dd><strong class="value">{{ book.km }} km</strong> <span class="sub">počet jázd: {{ book.rides|length }}</span></dd></div>
+  <div class="stat"><dt>Tachometer po poslednej jazde</dt><dd><strong class="value">{{ book.odometer }} km</strong></dd></div>
+  <div class="stat{{ ' bad' if book.to_check }}"><dt>Na kontrolu</dt><dd><strong class="value">{{ book.to_check }}</strong></dd></div>
+</dl>
+{% if book.outside %}<p class="muted">Medzi jazdami v tomto mesiaci pribudlo {{ book.outside }} km, ktoré v knihe nie sú. Ak sú súkromné, je to v poriadku.
+  Pri odpočte celej DPH z vozidla však musí byť služobný každý kilometer.</p>{% endif %}
+{% if missing and not closed %}<div class="flash warn">Cesty služobným vozidlom bez tachometra v tomto mesiaci: {{ missing }}. <a href="{{ P }}/cesty/kniha-jazd/doplnit?auto={{ car.id }}&amp;mesiac={{ month }}">Doplniť naraz</a></div>{% endif %}
+<section class="travel-card card"><h2>Jazdy</h2>
+  {% for r in book.rides %}
+  {% if r.outside %}<p class="ride-gap muted">{{ r.outside }} km mimo knihy jázd</p>{% endif %}
+  <details class="travel-row ride" id="jazda-{{ r.id }}" {{ 'open' if values and values.id|string == r.id|string }}><summary>
+    <span class="muted">{{ r.number }}.</span> {{ r.starts_at|dt }} <b>{{ r.origin }} – {{ r.destination }}</b>
+    <span class="muted">{{ r.purpose }}, {{ r.driver }}, {{ r.km_start }} → {{ r.km_end }}</span> <b>{{ r.km }} km</b>
+    {% if r.warnings %}<span class="badge partial" title="{{ r.warnings|join(' ') }}">Skontroluj</span>{% endif %}</summary>
+    {% for w in r.warnings %}<div class="flash warn">{{ w }}</div>{% endfor %}
+    {% if r.trip_id %}<p><a href="{{ P }}/cesty/{{ r.trip_id }}">Cesta {{ r.trip }}</a></p>{% endif %}
+    {% if closed %}<p class="muted">Mesiac je uzavretý, jazda sa nedá meniť.</p>{% else %}
+    {{ ride_form(values if values and values.id|string == r.id|string else r) }}
+    <form method="post" action="{{ P }}/cesty/kniha-jazd/jazdy/{{ r.id }}/zmazat" onsubmit="return confirm('Naozaj zmazať jazdu?')">{% include "_csrf.html" %}<button class="btn small ghost danger">Zmazať</button></form>{% endif %}
+  </details>{% else %}<p class="muted">V tomto mesiaci nie sú žiadne jazdy.</p>{% endfor %}
+  {% if closed %}<p class="muted">Mesiac je uzavretý.</p>{% else %}
+  <details class="travel-row" {{ 'open' if values and not values.id }}><summary>Pridať jazdu</summary>
+    {{ ride_form(values if values and not values.id else {'km_start': car.km, 'starts_at': '', 'ends_at': ''}) }}</details>{% endif %}
+</section>
+<section class="travel-card card"><h2>Tankovania a náklady vozidla</h2>
+  {% if book.costs %}<table class="list"><thead><tr><th>Dátum</th><th>Druh</th><th class="r">Množstvo</th><th class="r">Bez DPH</th><th class="r">Suma</th><th>Doklad</th><th></th></tr></thead><tbody>
+  {% for c in book.costs %}<tr><td>{{ c.bought_on|d }}</td><td>{{ logbook.cost_label(c) }}{% if c.note %}<br><span class="muted">{{ c.note }}</span>{% endif %}</td>
+    <td class="r">{{ c.quantity|num if c.quantity }}</td><td class="r">{{ c.net|money if c.net }}</td><td class="r">{{ c.amount|money }}</td>
+    <td>{% if c.size %}<a href="{{ P }}/cesty/{{ c.trip_id ~ '/doklady' if c.trip_id else 'kniha-jazd/doklady' }}/{{ c.id }}" target="_blank">{{ c.filename }}</a>{% elif c.filename %}{{ c.filename }} <span class="badge bad">Súbor v zálohe chýbal</span>{% else %}<span class="badge partial">chýba</span>{% endif %}</td>
+    <td class="r">{% if c.trip_id %}<a href="{{ P }}/cesty/{{ c.trip_id }}">Cesta</a>{% elif not closed %}<form method="post" action="{{ P }}/cesty/kniha-jazd/doklady/{{ c.id }}/zmazat" class="inline" onsubmit="return confirm('Naozaj zmazať doklad?')">{% include "_csrf.html" %}<button class="btn small ghost danger">Zmazať</button></form>{% endif %}</td></tr>{% endfor %}
+  </tbody></table>{% if book.quantity %}<p class="muted">Natankované spolu: {{ book.quantity|num }}</p>{% endif %}{% endif %}
+  {% if not closed %}<details class="travel-row"><summary>Pridať náklad</summary>
+    <p class="muted">Sem patrí to, čo zaplatila firma. Čo zaplatil zamestnanec na ceste, pridaj k ceste, aby sa mu to preplatilo.</p>
+    <form method="post" action="{{ P }}/cesty/kniha-jazd/doklady" enctype="multipart/form-data" class="grid4">{% include "_csrf.html" %}<input type="hidden" name="car_id" value="{{ car.id }}">
+      <label class="span2">Druh <select name="kind">{% for key, label in logbook.KINDS.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
+      <label>Dátum <input type="date" name="issued_on" required></label>
+      <label>Suma s DPH v eurách <input name="amount" inputmode="decimal" required></label>
+      <label>Suma bez DPH <input name="net" inputmode="decimal"></label>
+      <label>Množstvo paliva <input name="quantity" inputmode="decimal"></label>
+      <label class="span2">Doklad <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp"></label>
+      <label class="span4">Popis <input name="note"></label>
+      <div class="actions-bar"><button class="btn">Pridať náklad</button></div></form></details>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

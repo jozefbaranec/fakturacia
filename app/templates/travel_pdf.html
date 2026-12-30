@@ -1,0 +1,59 @@
+{#- Monthly statement of one person, `s` is travel.Statement. -#}
+{%- macro row(label, value) %}{% if value %}<tr><th scope="row">{{ label }}</th><td class="r">{{ value|money }}</td></tr>{% endif %}{% endmacro -%}
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<title>Vyúčtovanie pracovných ciest, {{ s.label }}, {{ s.person.name }}</title>
+<style>
+  @page { size: A4; margin: 14mm 14mm 18mm 14mm;
+    @bottom-right { content: "Strana " counter(page) " / " counter(pages); font: 7pt Helvetica, Arial, sans-serif; color: #6e6e73; } }
+  body { font: 9pt/1.4 Helvetica, Arial, sans-serif; color: #1d1d1f; margin: 0; }
+  h1 { font-size: 18pt; margin: 0 0 1mm; } h2 { font-size: 11pt; margin: 6mm 0 1mm; break-after: avoid; }
+  p { margin: 0 0 1mm; } .muted { color: #6e6e73; } .r { text-align: right; }
+  .parties { display: flex; gap: 8mm; margin: 5mm 0; } .parties div { flex: 1; }
+  table { width: 100%; border-collapse: collapse; margin: 1mm 0 2mm; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-weight: 600; } th.r { text-align: right; }
+  th, td { padding: 1mm 1.5mm; border-bottom: 0.4pt solid #d2d2d7; vertical-align: top; }
+  tr { break-inside: avoid; }
+  table.sum { width: 85mm; margin-left: auto; margin-top: 5mm; } table.sum th { font-weight: 400; }
+  .grand th, .grand td { font-size: 12pt; font-weight: 700 !important; border-top: 1pt solid #1d1d1f; }
+  .sign { display: flex; gap: 10mm; margin-top: 18mm; break-inside: avoid; } .sign p { flex: 1; border-top: 0.6pt solid #1d1d1f; padding-top: 1mm; }
+</style>
+</head>
+<body>
+<h1>Vyúčtovanie pracovných ciest</h1>
+<p>{{ s.label }}</p>
+<div class="parties">
+  <div><p><b>{{ company.company_name }}</b></p><p>{{ company.company_street }}, {{ company.company_zip }} {{ company.company_city }}</p><p>IČO {{ company.company_ico }}</p></div>
+  <div><p><b>{{ s.person.name }}</b></p><p>{{ travel.ROLES[s.person.role] }}</p>{% if s.person.address %}<p>{{ s.person.address }}</p>{% endif %}{% if s.person.iban %}<p>IBAN {{ s.person.iban|iban }}</p>{% endif %}</div>
+</div>
+{% for x in s.shares %}{% set t = x.trip %}
+<h2>{{ loop.index }}. {{ t.origin }} – {{ t.destination }}{% if t.country %} ({{ t.country }}){% endif %}</h2>
+<p>{{ t.starts_at|dt }} – {{ t.ends_at|dt }}. {{ t.purpose }}. {{ t.transport_label }}.{% if t.crew|length > 1 %} Posádka: {{ t.crew|map(attribute='name')|join(', ') }}.{% endif %}</p>
+{% if t.country %}<p>V zahraničí {{ t.abroad_from|dt }} – {{ t.abroad_to|dt }}, základná sadzba {{ t.abroad_rate|money }} na deň.</p>{% endif %}
+<table>
+  <thead><tr><th>Dátum</th><th>Náhrada</th><th class="r">Suma</th></tr></thead>
+  <tbody>
+  {% for d in x.days %}{% set free = t.free_meals.get(s.person.id, {}).get(d.day, ()) %}
+  <tr><td>{{ d.day|d }}</td><td>Stravné za {% if d.hours %}{{ d.hours.quantize(travel_rules.CENT)|num }} h v SR{% endif %}{% if d.hours and d.hours_abroad %} a {% endif %}{% if d.hours_abroad %}{{ d.hours_abroad.quantize(travel_rules.CENT)|num }} h v zahraničí{% endif %}{% if free %}, znížené o jedlo zadarmo: {% for k, label in travel_rules.MEALS.items() if k in free %}{{ label }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</td><td class="r">{{ (d.meals + d.meals_abroad)|money }}</td></tr>
+  {% if d.pocket %}<tr><td>{{ d.day|d }}</td><td>Vreckové</td><td class="r">{{ d.pocket|money }}</td></tr>{% endif %}
+  {% endfor %}
+  {% if x.drive %}
+  <tr><td>{{ t.starts_at|d }}</td><td>{{ t.vehicle.name }}, {{ t.vehicle.plate }}: základná náhrada {{ x.drive.km }} km × {{ x.drive.rate|num }} €/km{{ ' s prívesom' if t.trailer }}</td><td class="r">{{ x.drive.basic|money }}</td></tr>
+  <tr><td>{{ t.starts_at|d }}</td><td>Palivo {{ x.drive.formula }}. Cena: {{ travel.FUEL_SOURCES[t.fuel_source] }}{% for r in t.refuels %}{{ ' z ' if loop.first else ', ' }}{{ r.fueled_on|d }}{% endfor %}</td><td class="r">{{ x.drive.fuel|money }}</td></tr>
+  {% endif %}
+  {% for d in x.documents %}<tr><td>{{ d.issued_on|d }}</td><td>{{ travel.DOCUMENT_KINDS[d.kind].label }}{% if d.note %}, {{ d.note }}{% endif %}{% if not d.filename %} (bez priloženého dokladu){% endif %}</td><td class="r">{{ d.amount|money }}</td></tr>{% endfor %}
+  <tr><th scope="row" colspan="2">Spolu za cestu</th><td class="r"><b>{{ x.total|money }}</b></td></tr>
+  </tbody>
+</table>
+{% endfor %}
+<h2>Súhrn</h2>
+<table class="sum"><tbody>
+  {{ row('Stravné', s.meals) }}{{ row('Vreckové', s.pocket) }}{{ row('Základná náhrada za vozidlo', s.basic) }}{{ row('Palivo', s.fuel) }}{{ row('Preukázané výdavky', s.expenses) }}
+  <tr class="grand"><th scope="row">Na úhradu</th><td class="r">{{ s.total|money }}</td></tr>
+</tbody></table>
+<p class="muted">Náhrady podľa zákona č. 283/2002 Z. z. o cestovných náhradách.</p>
+<div class="sign"><p>Dátum a podpis: {{ s.person.name }}</p><p>Dátum a podpis za firmu</p></div>
+</body>
+</html>
