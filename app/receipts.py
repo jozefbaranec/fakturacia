@@ -19,7 +19,7 @@ import zxingcpp
 from PIL import Image, ImageOps
 from starlette.datastructures import FormData
 
-from . import ai, db, logbook, travel
+from . import ai, db, holidays, logbook, travel
 from . import travel_rules as rules
 from .calc import dec, money
 from .travel import DOCUMENT_KINDS, FUEL, PROOF
@@ -351,6 +351,14 @@ class Receipt:
         return "|".join((str(self.row["id"]), f["kind"], f["issued_on"], f["amount"], f["trip_id"], f["vehicle_id"], *f["refuel_trips"]))
 
 
+def elsewhere(found: dict, kind: str, origin: str, destination: str) -> str:
+    """The town of the receipt when it is neither the start nor the end of the trip. Fuel is bought on the way."""
+    place = found.get("travel_to") or found.get("city") or ""
+    if kind == FUEL or len(place) < 3 or any(_plain(place) in _plain(t) or _plain(t) in _plain(place) for t in (origin, destination) if t):
+        return ""
+    return place
+
+
 def _fit(trip: travel.Trip, kind: str, found: dict, issued_on: str, payer: str) -> Fit:
     """The day decides, time and place only choose among the trips of that day."""
     fit = Fit(trip)
@@ -469,6 +477,8 @@ def _build(row: dict, vehicles: list[dict], submitted: dict | None) -> Receipt:
     near = timedelta(days=travel.REFUEL_DAYS)
     refuel_trips = [t for t in trips if t.vehicle_id and t.start.date() - near <= middle <= t.end.date() + near]
     receipt = Receipt(row, found, form, fits, refuel_trips, notes, bool(similar))
+    if receipt.best and (place := elsewhere(found, kind, receipt.best.trip.origin, receipt.best.trip.destination)):
+        notes.append(f"Bloček je z miesta {place}, ale cesta v ten deň smeruje inam: {receipt.best.trip.destination}.")
     if submitted is None:
         fitting = receipt.best and (not _company_car(form) or receipt.best.trip.transport == logbook.COMPANY_CAR)
         form["trip_id"] = str(receipt.best.trip.id) if fitting else ""
@@ -566,7 +576,7 @@ def assign(receipt_id: int, form) -> str:
 STAY = 30  # the longest trip put together from receipts, in days
 
 
-def _period(receipt: Receipt) -> tuple[str, str]:
+def period(receipt: Receipt) -> tuple[str, str]:
     """Days of the trip the receipt speaks about. A hotel paid at the departure covers the whole stay."""
     paid, first = receipt.form["issued_on"], receipt.found.get("travel_on") or receipt.form["issued_on"]
     if receipt.form["kind"] == "accommodation" and first < paid <= _later(first, STAY):
@@ -592,7 +602,7 @@ class Group:
 
 
 def _group(receipt: Receipt, home: str) -> Group:
-    first, last = _period(receipt)
+    first, last = period(receipt)
     kind = receipt.form["kind"]
     to, city = (_plain(receipt.found.get(k, "")) for k in ("travel_to", "city"))
     place = to or city
@@ -626,13 +636,23 @@ class Suggestion:
     receipts: list[Receipt]
     values: dict      # of the trip form
     crew: list[str]
+    crew_ids: set[int] = field(default_factory=set)
+
+    @property
+    def day(self) -> date:
+        return date.fromisoformat(self.values["starts_at"][:10])
+
+    @property
+    def rest(self) -> str:
+        """A weekend or a holiday, on which the trip needs a second look."""
+        return holidays.rest(self.day)
 
     @property
     def ids(self) -> str:
         return ",".join(str(r.row["id"]) for r in self.receipts)
 
 
-def _without_trip(receipt: Receipt) -> bool:
+def without_trip(receipt: Receipt) -> bool:
     """Read, not suspicious and no stored trip fits it."""
     f = receipt.form
     if receipt.row["state"] != "read" or not f["issued_on"] or receipt.repeated:
@@ -646,7 +666,7 @@ def suggestions(found: list[Receipt], home: str) -> list[Suggestion]:
     """Trips that are missing, put together from the waiting receipts. Marks the receipts with them."""
     groups: list[Group] = []
     # those without a place at the end, so that they join a trip and do not connect two different ones
-    for new in sorted((_group(r, home) for r in found if _without_trip(r)), key=lambda g: (not g.place, g.first)):
+    for new in sorted((_group(r, home) for r in found if without_trip(r)), key=lambda g: (not g.place, g.first)):
         if not new.place and not new.back and not any(_one_trip(g, new) for g in groups):
             # paid by the company, or on a trip that the company paid
             same_day = [g for g in groups if g.first <= new.last and new.first <= g.last and {""} in (g.payers, new.payers)]
@@ -662,7 +682,7 @@ def suggestions(found: list[Receipt], home: str) -> list[Suggestion]:
     names = {p["id"]: p["name"] for p in travel.people()}
     result = []
     for group in sorted(groups, key=lambda g: g.first):
-        group.receipts.sort(key=lambda r: (_period(r)[0], r.found.get("issued_at", ""), r.row["id"]))
+        group.receipts.sort(key=lambda r: (period(r)[0], r.found.get("issued_at", ""), r.row["id"]))
         values, crew = trip_proposal(group.receipts, home)
         if not values["destination"] or travel.is_closed(values["ends_at"][:7]):
             continue
@@ -672,7 +692,7 @@ def suggestions(found: list[Receipt], home: str) -> list[Suggestion]:
             continue
         for r in group.receipts:
             r.new_trip = values["destination"]
-        result.append(Suggestion(group.receipts, values, sorted(names[i] for i in crew if i in names)))
+        result.append(Suggestion(group.receipts, values, sorted(names[i] for i in crew if i in names), crew))
     return result
 
 
@@ -680,7 +700,7 @@ def trip_proposal(chosen: list[Receipt], home: str) -> tuple[dict, set[int]]:
     """(values of the trip form, crew). The times are only a guess wide enough for the receipts."""
     days = [(r.found.get("travel_on") or r.form["issued_on"], "" if r.found.get("travel_on") else r.found.get("issued_at", ""))
             for r in chosen]
-    days += [(last, r.found.get("issued_at", "")) for r in chosen if (last := _period(r)[1]) != _period(r)[0]]
+    days += [(last, r.found.get("issued_at", "")) for r in chosen if (last := period(r)[1]) != period(r)[0]]
     first, last = min(d for d, _ in days), max(d for d, _ in days)
     starts = min(["08:00"] + [at for d, at in days if at and d == first])
     ends = max(["16:00"] + [at for d, at in days if at and d == last])

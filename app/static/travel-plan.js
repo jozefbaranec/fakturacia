@@ -15,7 +15,7 @@
       special.hidden = !label;
       if (label) special.querySelector("span").textContent = `Z toho ${label}`;
     }
-    if (count) count.textContent = form.querySelectorAll("[name=days]:checked").length;
+    if (count) count.textContent = form.querySelectorAll("[name=days]:checked, [name=extras]:checked").length;
   }
   form.addEventListener("change", (event) => {
     if (days && !days.contains(event.target)) days.hidden = true;

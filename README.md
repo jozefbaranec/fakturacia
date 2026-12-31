@@ -54,7 +54,7 @@ Lokálna aplikácia na vystavovanie a prijímanie faktúr. Beží na tvojom poč
 - [kontrola prijatých faktúr na pozadí](#kontrola-prijatých-faktúr-na-pozadí) aj pri zavretej aplikácii, s oznámením o nových dokladoch
 - ručné zadávanie úhrad vrátane čiastočných, odpočet zálohy, prehľad neuhradených a po splatnosti
 - načítanie prijatých platieb z Tatra banky, Fio banky alebo zo súboru s výpisom (XML camt.053) a ich priradenie k faktúram po potvrdení
-- [pracovné cesty](#pracovné-cesty): posádka, doklady, stravné, náhrada za súkromné auto a mesačný výkaz na úhradu v PDF
+- [pracovné cesty](#pracovné-cesty): posádka, doklady, stravné, náhrada za súkromné auto, pravidelné cesty, návrhy ciest z bločkov, kniha jázd a mesačný výkaz na úhradu v PDF
 - denné zálohy e-mailom
 - oznam o novom vydaní, pri kópii stiahnutej cez Git aj [aktualizácia so zálohou](#aktualizácia) priamo z aplikácie
 - nahlásenie chyby alebo návrhu a prehľad už evidovaných
@@ -68,7 +68,6 @@ Lokálna aplikácia na vystavovanie a prijímanie faktúr. Beží na tvojom poč
 - Prijaté faktúry bez XML vo formáte UBL, napríklad papierové alebo iba v PDF. Nedajú sa naskenovať ani zadať ručne.
 - Spracovanie prijatej samofaktúry. Uloží sa iba jej XML.
 - Priradenie odchádzajúcich platieb z banky k prijatým faktúram. Úhrady zapisuješ ručne.
-- Knihu jázd služobného auta, načítanie cien palív, čítanie bločkov a návrh ciest podľa nich.
 - Hromadný export prijatých faktúr pre účtovníka.
 - Prihlasovanie a viac používateľov. Pozri [Bezpečnosť](#bezpečnosť).
 
@@ -349,7 +348,7 @@ Na stránke **Cesty** eviduješ pracovné cesty zamestnancov a konateľov. Každ
 2. Pridaj cestu: termín, odkiaľ a kam, účel, dopravu a posádku. Pri súkromnom vozidle aj kilometre a tankovanie alebo cenu paliva, pri zahraničnej ceste krajinu, dennú sadzbu a časy prechodu hranice.
    - **Cena paliva** sa pri voľbe Štatistický úrad načíta sama podľa dňa, keď cesta začala. Úrad zverejňuje týždenné priemery s oneskorením, preto pri čerstvej ceste cena ešte môže chýbať. Pri elektrine si vyberieš druh nabíjania. Cenu môžeš zadať aj ručne.
    - **Časté trasy** pridáš v **Ľudia, vozidlá a sadzby** alebo priamo z uloženej cesty. Pri novej ceste potom trasu vyberieš a vyplní sa odkiaľ a kam, účel, vozidlo a kilometre. Navrchu sú trasy s vyššou prioritou. Pri ceste z bločkov sa použije sama, ak sedí cieľ.
-   - **Pravidelné cesty** vytvoríš naraz, napríklad zo Stupavy do Nitry každý utorok a štvrtok. Vyberieš dni v týždni, obdobie, trasu, dopravu a posádku. Aplikácia ukáže zoznam dní, vynechá dni pracovného pokoja na Slovensku alebo v Rakúsku a dni, keď už niekto z posádky alebo vozidlo cestuje. Vytvoria sa iba cesty, ktoré potvrdíš. Nastavenie zostane uložené na ďalší mesiac. Pri súkromnom vozidle sa cena paliva doplní zo Štatistického úradu, pri služobnom doplníš tachometer po cestách naraz v knihe jázd.
+   - **Pravidelné cesty** vytvoríš naraz, napríklad zo Stupavy do Nitry každý utorok a štvrtok. Vyberieš dni v týždni, obdobie, trasu, dopravu a posádku. Aplikácia ukáže zoznam dní, vynechá dni pracovného pokoja na Slovensku alebo v Rakúsku a dni, keď už niekto z posádky alebo vozidlo cestuje. Vytvoria sa iba cesty, ktoré potvrdíš. Nastavenie zostane uložené na ďalší mesiac. Čakajúce [bločky](#bločky) uvidíš pri dňoch, ku ktorým patria, a pri vytvorení ciest sa hneď priradia. Deň s bločkom z iného miesta zostane neoznačený. Bločky z iných dní a miest zoznam ponúkne ako ďalšie cesty, takže celé obdobie potvrdíš naraz. Víkendy a sviatky sú pri nich vyznačené a samy sa neoznačia. Pri súkromnom vozidle sa cena paliva doplní zo Štatistického úradu, pri služobnom doplníš tachometer po cestách naraz v knihe jázd.
 3. V detaile cesty zaškrtni jedlá, ktoré boli zadarmo, a prilož doklady (PDF, JPG, PNG alebo WEBP). Pri doklade urči, kto ho zaplatil. Čo zaplatila firma, sa nepreplatí.
 4. Po skončení mesiaca skontroluj upozornenia, mesiac uzavri a stiahni podklady:
    - **Súhrn všetkých osôb** v PDF pre účtovníka: koľko sa vyplatí každej osobe, rozdelené na stravné, vreckové, náhradu za km, palivo a výdavky. Kým mesiac neuzavrieš, je označený ako predbežný.

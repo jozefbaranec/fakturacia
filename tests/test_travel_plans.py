@@ -3,7 +3,7 @@ from datetime import date, timedelta
 import pytest
 from starlette.datastructures import FormData
 
-from app import db, fuel_prices, holidays, logbook, profiles, travel, travel_plans
+from app import db, fuel_prices, holidays, logbook, profiles, receipts, travel, travel_plans
 from app.main import app
 from tests.web_client import FormClient
 
@@ -105,7 +105,7 @@ def test_nothing_is_saved_when_one_day_is_wrong(jana, vehicle, monkeypatch):
     with pytest.raises(ValueError, match="03.12.2026: Cena paliva"):
         travel_plans.create(form(jana, days=("2026-12-01", "2026-12-03"), **values))
     assert travel.in_month("2026-12") == [] and travel_plans.plans() == []
-    assert travel_plans.create(form(jana, days=("2026-12-01",), **values)) == 1
+    assert travel_plans.create(form(jana, days=("2026-12-01",), **values)) == (1, [])
     [trip] = travel.in_month("2026-12")
     assert (trip.km, trip.fuel_prices, trip.fuel_source, trip.drive.total > 0) == (190, "1.5", "statistics", True)
 
@@ -174,3 +174,123 @@ def test_company_car_waits_for_the_odometer(jana):
     logbook.save_car(None, {"name": "Superb", "plate": "BA111XX", "started_on": "2026-12-01", "started_km": "1"})
     travel_plans.create(form(jana, transport="company_car", days=("2026-12-01",)))
     assert "knihe jázd" in travel.in_month("2026-12")[0].warnings[0]
+
+
+# ---------- waiting receipts ----------
+
+def upload(payer, *documents):
+    from tests.test_receipts import FakeAI, found
+    for values in documents:
+        n = receipts.count()
+        [receipt_id], _ = receipts.upload([(f"{n}.pdf", b"%PDF-" + repr(values).encode())], str(payer))
+        receipts.read(FakeAI(found(**({"city": "Nitra", "total": f"{n + 1}.10"} | values))), receipt_id)
+
+
+FUEL = {"kind": "fuel", "merchant": "Pumpa", "fuel": "petrol", "fuel_quantity": "40", "fuel_unit_price": "1.40", "city": "Stupava"}
+
+
+@pytest.fixture
+def drive(vehicle, monkeypatch):
+    week = fuel_prices.Week(date(2026, 11, 30), date(2026, 12, 31), {"CP_07202102": "1.555"})
+    monkeypatch.setattr(fuel_prices, "weeks", lambda year: [week])
+    return {"transport": "private_car", "vehicle_id": str(vehicle), "km": "210", "weekdays": "1"}
+
+
+def filled(found, days=(), extras=(), **values):
+    """What the page sends when the days and the trips from receipts are marked."""
+    values |= {f"seen_{d.id}": d.ids for d in found.days} | {f"price_{d.id}": d.price for d in found.days}
+    for e in found.extras:
+        values = {f"purpose_{e.id}": "Servis", f"km_{e.id}": "100", f"price_{e.id}": e.price, f"leaves_{e.id}": "09:00",
+                  f"returns_{e.id}": "15:00"} | values
+    return [*values.items(), *(("days", f"2026-12-{d}") for d in days), *(("extras", e.id) for e in extras)]
+
+
+def joined(base, more):
+    return FormData([*base.multi_items(), *more])
+
+
+def test_receipts_are_added_to_the_regular_trips(jana, drive):
+    upload(jana, {"issued_on": "2026-12-01"}, FUEL | {"issued_on": "2026-12-08"})
+    base = form(jana, **drive)
+    found = travel_plans.overview(base)
+    assert [(d.id[8:], len(d.receipts), d.price) for d in found.days[:3]] == [("01", 1, "1,555"), ("08", 1, "1,40"), ("15", 0, "1,555")]
+    assert found.extras == [] and found.left == 0
+    assert travel_plans.create(joined(base, filled(found, ("01", "08")))) == (2, [])
+    one, two = travel.in_month("2026-12")
+    assert [d["kind"] for d in one.documents] == ["parking"] and one.fuel_source == "statistics" and one.warnings == []
+    assert (two.fuel_source, two.fuel_prices, len(two.refuels)) == ("receipt", "1.40", 1) and receipts.count() == 0
+
+
+def test_receipt_from_another_town_on_a_regular_day(client, jana, drive):
+    upload(jana, {"city": "Košice", "issued_on": "2026-12-08"})
+    base = form(jana, **drive)
+    found = travel_plans.overview(base)
+    day, [extra] = found.days[1], found.extras
+    assert "Košice" in day.conflict and day.receipts == [] and extra.values["destination"] == "Košice"
+    page = client.post(URL, data=dict_of(base) | {"akcia": "dni"}).text
+    assert 'value="2026-12-01" checked' in page and 'value="2026-12-08" >' in page and "Ďalšie cesty podľa bločkov" in page
+    with pytest.raises(ValueError, match="prekrývajú"):
+        travel_plans.create(joined(base, filled(found, ("08",), [extra])))
+    assert travel.in_month("2026-12") == [] and receipts.count() == 1
+    assert travel_plans.create(joined(base, filled(found, ("01",), [extra]))) == (2, [])
+    trip = travel.in_month("2026-12")[1]
+    assert (trip.destination, trip.km, trip.starts_at, trip.fuel_prices, len(trip.documents)) == ("Košice", 100, "2026-12-08T09:00", "1.555", 1)
+
+
+def test_receipts_from_free_days_are_not_marked(jana, drive):
+    travel.save_route(None, {"origin": "Stupava", "destination": "Nitra", "priority": "2", "purpose": "Servis",
+                             "vehicle_id": drive["vehicle_id"], "km": "210"})
+    upload(jana, {"issued_on": "2026-12-09"}, {"issued_on": "2026-12-12"}, {"issued_on": "2026-12-24"})
+    extras = travel_plans.overview(form(jana, **drive)).extras
+    assert [(e.day.day, e.rest, e.complete) for e in extras] == [(9, "", True), (12, "sobota", False), (24, "Štedrý deň (Slovensko)", False)]
+    assert [s.rest for s in receipts.suggestions(receipts.waiting(), "Stupava")] == [e.rest for e in extras]
+
+
+def test_trip_from_a_refuelling(jana, drive):
+    upload(jana, FUEL | {"city": "Trnava", "issued_on": "2026-12-09"})
+    base = form(jana, **drive)
+    found = travel_plans.overview(base)
+    assert not found.extras[0].needs_price
+    assert travel_plans.create(joined(base, filled(found, (), found.extras))) == (1, [])
+    [trip] = travel.in_month("2026-12")
+    assert (trip.destination, trip.fuel_source, trip.fuel_prices, len(trip.refuels)) == ("Trnava", "receipt", "1.40", 1)
+
+
+def test_what_the_user_has_to_check(jana, drive):
+    peter = travel.save_person(None, {"name": "Peter Vymyslený", "role": "employee"})
+    upload(jana, {"issued_on": "2026-12-01", "unsure": ["total"]}, FUEL | {"issued_on": "2026-12-07"},
+           {"issued_on": "2026-12-09", "currency": "CZK"}, {"kind": "transport_ticket", "travel_to": "Martin", "issued_on": "2026-12-10"})
+    upload(peter, {"issued_on": "2026-12-08"})
+    base = form(jana, **drive)
+    found = travel_plans.overview(base)
+    assert (len(found.days[0].receipts), len(found.days[0].to_check), found.days[1].receipts) == (0, 1, [])
+    assert ["eurá" in e.problem or "Doprava" in e.problem for e in found.extras] == [True, True]
+    assert found.left == 2  # the refuelling at home and what Peter paid
+    with pytest.raises(ValueError, match="eurá"):
+        travel_plans.create(joined(base, filled(found, (), found.extras[:1])))
+
+
+def test_receipts_changed_since_they_were_shown(jana, drive):
+    base = form(jana, **drive)
+    shown = filled(travel_plans.overview(base), ("01",))
+    upload(jana, {"issued_on": "2026-12-01"})
+    with pytest.raises(ValueError, match="medzitým zmenili"):
+        travel_plans.create(joined(base, shown))
+    assert travel.in_month("2026-12") == []
+
+
+def test_filled_values_stay_after_an_error(client, jana, drive):
+    upload(jana, {"issued_on": "2026-12-09"})
+    base = form(jana, **drive)
+    found = travel_plans.overview(base)
+    key = found.extras[0].id
+    data = joined(base, filled(found, ("01",), found.extras, **{f"purpose_{key}": "Školenie", f"km_{key}": "x"}))
+    page = client.post(URL, data=dict_of(data) | {"akcia": "vytvorit", "shown": travel_plans.fingerprint(base)}).text
+    assert "09.12.2026, Nitra: Kilometre" in page and 'value="Školenie"' in page and f'name="extras" value="{key}" checked' in page
+    assert travel.in_month("2026-12") == []
+
+
+def test_stored_trip_to_another_town(jana):
+    travel.save(None, form(jana, starts_at="2026-12-01T07:00", ends_at="2026-12-01T15:00"))
+    upload(jana, {"city": "Košice", "issued_on": "2026-12-01"}, {"city": "Stupava", "issued_on": "2026-12-01"})
+    assert [bool(r.notes) for r in receipts.waiting()] == [True, False]
