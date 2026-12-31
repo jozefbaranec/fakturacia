@@ -77,6 +77,7 @@ UNSURE = {"issued_on": "dátum", "total": "suma", "fuel_quantity": "množstvo pa
 # cash register was offline. What was bought is only with the tax office, which does not let other programs ask for it.
 _EKASA = re.compile(r"O-[0-9A-F]{32}|[0-9A-F]{8}(-[0-9A-F]{8}){4}:.{10,100}", re.IGNORECASE)
 MAX_PARTS = 40
+BY_HAND = 0  # in the column parts: the user split the photo, so the row stands only for its crop, also its codes_json
 MAX_PATCHES = 4784  # Claude makes a larger image smaller, its coordinates would then not fit ours (28 x 28 px each)
 
 
@@ -161,20 +162,54 @@ def _crop(box, size: tuple[int, int], scale: float = 1, margin: float = 0) -> st
     return f"{left},{top},{right},{bottom}" if right - left >= 40 and bottom - top >= 40 else ""
 
 
-def set_crop(receipt_id: int, value: str) -> None:
-    """By hand. Empty: keep the whole photo."""
-    row = file(receipt_id, whole=True)
+def _photo(receipt_id: int) -> dict:
+    row = next(iter(travel.rows("SELECT * FROM travel_receipts WHERE id = ? AND length(data) > 0", (receipt_id,))), None)
     if not row or row["mime"] == "application/pdf":
         raise ValueError("Orezať sa dá iba uložená fotka.")
-    crop = ""
-    if value:
-        numbers = value.split(",")
-        crop = _crop([int(x) for x in numbers] if all(re.fullmatch(r"\d{1,5}", x) for x in numbers) else [],
-                     Image.open(io.BytesIO(row["data"])).size)
-        if not crop:
-            raise ValueError("Vyznač väčšiu časť fotky.")
+    return row
+
+
+def _marked(row: dict, value: str) -> str:
+    """Column for the part marked by hand."""
+    numbers = value.split(",")
+    crop = _crop([int(x) for x in numbers] if all(re.fullmatch(r"\d{1,5}", x) for x in numbers) else [],
+                 Image.open(io.BytesIO(row["data"])).size)
+    if not crop:
+        raise ValueError("Vyznač väčšiu časť fotky.")
+    return crop
+
+
+@db.atomic()
+def set_crop(receipt_id: int, value: str) -> None:
+    """By hand. Empty: keep the whole photo."""
+    row = _photo(receipt_id)
+    crop = _marked(row, value) if value else ""
+    codes = db.dumps(_codes(_cropped(row | {"crop": crop}))) if row["parts"] == BY_HAND else row["codes_json"]
     with db.tx() as c:
-        c.execute("UPDATE travel_receipts SET crop = ? WHERE id = ?", (crop, receipt_id))
+        c.execute("UPDATE travel_receipts SET crop = ?, codes_json = ? WHERE id = ?", (crop, codes, receipt_id))
+
+
+@db.atomic()
+def add_part(receipt_id: int, value: str) -> int:
+    """Another receipt marked by hand on the same photo. Returns its id."""
+    row = _photo(receipt_id)
+    crop = _marked(row, value)
+    codes = _codes(_cropped(row | {"crop": crop}))
+    whole, _, part = row["sha256"].partition("#")
+    # also those already at a trip: the same hash there would look like the same receipt
+    used = [r["sha256"].partition("#")[2] for table in ("travel_receipts", "travel_documents", "travel_refuels", "travel_car_costs")
+            for r in travel.rows(f"SELECT sha256 FROM {table} WHERE substr(sha256, 1, 64) = ?", (whole,))]
+    n = max(int(x or 1) for x in used) + 1
+    stem, _, extension = row["filename"].rpartition(".")
+    if part:
+        stem = stem.removesuffix(f" ({part})")
+    with db.tx() as c:
+        if row["parts"] == 1:
+            left = [x for x in json.loads(row["codes_json"]) if x not in codes]
+            c.execute("UPDATE travel_receipts SET parts = ?, codes_json = ? WHERE id = ?", (BY_HAND, db.dumps(left), receipt_id))
+        return travel.insert(c, "travel_receipts", {k: row[k] for k in ("person_id", "mime", "data", "uploaded_at")} | {
+            "crop": crop, "codes_json": db.dumps(codes), "parts": BY_HAND,
+            "filename": f"{stem} ({n}).{extension}", "sha256": f"{whole}#{n}"})
 
 
 def _for_ai(row: dict) -> tuple[bytes, str, tuple[int, int], float]:
@@ -225,8 +260,11 @@ def _read(connection: ai.Connection | None, receipt_id: int) -> list[int]:
         raise ValueError("Súbor je už rozdelený na viac bločkov. Ak ho chceš prečítať znova, zmaž ich a nahraj ho ešte raz.")
     if not connection:
         raise ValueError("AI nie je pripojená.")
+    by_hand = row["parts"] == BY_HAND
+    if by_hand and not row["crop"]:
+        raise ValueError("Na fotke je viac bločkov. Najprv cez Orezať vyznač, ktorý je tento.")
     documents, error = [], ""
-    data, words, size, scale = _for_ai(row)
+    data, words, size, scale = _for_ai(row | {"data": _cropped(row)} if by_hand else row)
     try:  # the database must not stay locked while waiting
         answer = connection.ask(INSTRUCTIONS + words, row["mime"], data, SCHEMA).get("documents")
         answer = [d for d in answer if isinstance(d, dict)] if isinstance(answer, list) else []
@@ -234,6 +272,8 @@ def _read(connection: ai.Connection | None, receipt_id: int) -> list[int]:
         crops = [_crop(d.get("box"), size, scale, margin=0.02) if words else "" for d in answer]
         if not documents:
             error = "Na súbore sa nenašiel žiadny čitateľný doklad. Odfoť ho znova, ostro a celý."
+        elif by_hand and len(documents) > 1:
+            documents, error = [], "Na vyznačenej časti je viac bločkov. Uprav orezanie, aby na nej bol iba jeden."
         elif len(documents) > MAX_PARTS:
             documents, error = [], f"Na súbore je viac ako {MAX_PARTS} dokladov. Rozdeľ ho."
     except ai.AIError as e:
@@ -244,14 +284,14 @@ def _read(connection: ai.Connection | None, receipt_id: int) -> list[int]:
         problem = error
         if found and not found["total"] and not found["issued_on"]:
             problem = "Suma ani dátum sa nedajú prečítať. Odfoť bloček znova, ostro a celý, alebo údaje vyplň."
-        changes.append({"state": "failed" if problem else "read", "error": problem, "found_json": db.dumps(found), "crop": crop,
-                        "parts": len(documents) or 1})
+        changes.append({"state": "failed" if problem else "read", "error": problem, "found_json": db.dumps(found),
+                        "crop": row["crop"] if by_hand else crop, "parts": BY_HAND if by_hand else len(documents) or 1})
     ids = [receipt_id]
     with db.tx() as c:
         first = changes[0]
-        if not c.execute(f"UPDATE travel_receipts SET {', '.join(f'{k} = ?' for k in first)} WHERE id = ? AND parts = 1 "
+        if not c.execute(f"UPDATE travel_receipts SET {', '.join(f'{k} = ?' for k in first)} WHERE id = ? AND parts = ? "
                          "AND sha256 = ? AND crop = ? AND found_json = ?",
-                         (*first.values(), receipt_id, row["sha256"], row["crop"], row["found_json"])).rowcount:
+                         (*first.values(), receipt_id, row["parts"], row["sha256"], row["crop"], row["found_json"])).rowcount:
             raise ValueError("Bloček bol medzitým zmazaný alebo zmenený.")
         stem, _, extension = row["filename"].rpartition(".")
         copied = {k: row[k] for k in ("person_id", "mime", "data", "codes_json", "uploaded_at")}
@@ -431,7 +471,7 @@ def _vehicle(found: dict, vehicles: list[dict], payer: str) -> str:
 
 def _code(row: dict, found: dict) -> str:
     codes = json.loads(row["codes_json"])
-    return found.get("qr") or (codes[0] if len(codes) == 1 and row["parts"] == 1 else "")
+    return found.get("qr") or (codes[0] if len(codes) == 1 and row["parts"] in (1, BY_HAND) else "")
 
 
 def _similar(receipt_id: int, form: dict, qr: str) -> str:

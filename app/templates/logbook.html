@@ -3,8 +3,10 @@
 {% macro ride_form(r) %}
 <form method="post" action="{{ P }}/cesty/kniha-jazd/jazdy{{ '/' ~ r.id if r.id }}" class="grid4">
   <input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="car_id" value="{{ car.id }}">
-  <label class="span2">Začiatok jazdy <input type="datetime-local" name="starts_at" value="{{ r.starts_at }}" required></label>
-  <label class="span2">Koniec jazdy <input type="datetime-local" name="ends_at" value="{{ r.ends_at }}" required></label>
+  <label>Začiatok jazdy <input type="date" name="starts_at" value="{{ (r.starts_at or '')[:10] }}" required></label>
+  <label>Čas (nepovinný) <input type="time" name="starts_at_time" value="{{ r.starts_at_time or (r.starts_at or '')[11:16] }}"></label>
+  <label>Koniec jazdy <input type="date" name="ends_at" value="{{ (r.ends_at or '')[:10] }}" required></label>
+  <label>Čas (nepovinný) <input type="time" name="ends_at_time" value="{{ r.ends_at_time or (r.ends_at or '')[11:16] }}"></label>
   <label class="span2">Odkiaľ <input name="origin" value="{{ r.origin }}" required></label>
   <label class="span2">Kam <input name="destination" value="{{ r.destination }}" required></label>
   <label class="span2">Účel jazdy <input name="purpose" value="{{ r.purpose }}" required placeholder="napr. servis u klienta"></label>

@@ -14,7 +14,7 @@ import pytest
 import uvicorn
 
 from app import ai, logbook, main, receipts, travel
-from tests.test_receipts import FakeAI, found
+from tests.test_receipts import CODE, OTHER, FakeAI, found, photo
 from tests.test_travel import firm, jana  # noqa: F401
 
 
@@ -160,6 +160,21 @@ def test_trip_to_monthly_close(local_app, page, monkeypatch):
 
     logbook.save_car(None, dict(name="Vozidlo", plate="TT999TT", started_on="2026-11-01", started_km="10000"))
     bulk = "/kniha-jazd/doplnit?auto=1&mesiac=2026-11"
+    waiting = logbook.trips_without_rides("2026-11")[0]
+    page.goto(f"{base}/{waiting.id}")
+    states = lambda: [i.input_value() for i in page.locator("[data-km_there]").all()]  # noqa: E731
+    page.locator("[data-km_start]").fill("44000")
+    page.locator("[data-km_end]").fill("44500")
+    assert states() == ["44250"]
+    page.locator("[data-add-stop]").click()
+    assert states() == ["44250", "44375"]
+    page.locator("[data-km_there]").first.fill("44100")
+    assert states() == ["44100", "44300"]
+    page.locator("[data-km_end]").fill("44700")
+    assert states() == ["44100", "44400"]
+    page.locator("[data-remove-stop]").first.click()
+    assert states() == ["44350"] and not page.locator("[data-remove-stop]").first.is_visible()
+
     page.goto(base + bulk)
     for key, value in dict(km_start="10000", arrived="09:00", km_there="10045", left="15:00", km_end="10090").items():
         page.locator(f"[data-{key}]").first.fill(value)
@@ -209,3 +224,41 @@ def test_wrong_year_is_stopped_in_the_form(local_app, page):
     assert not back.evaluate(valid)
     page.locator("[name=foreign]").uncheck()
     assert back.is_disabled() and back.evaluate(valid)  # hidden, must not block saving
+
+
+def test_photo_split_in_the_crop_window(local_app, page):
+    [first], _ = receipts.upload([("sken.png", photo(CODE, OTHER))], "company")
+    page.goto(local_app + "/blocky")
+    page.locator(f'[data-receipt="{first}"] summary').click()
+    page.locator(f'[data-receipt="{first}"] [data-crop]').click()
+    view = page.locator("[data-crop-view]")
+    status = page.locator("[data-crop-status]")
+
+    def mark(top, bottom):
+        r = view.bounding_box()
+        page.mouse.move(r["x"] + r["width"] * 0.1, r["y"] + r["height"] * top)
+        page.mouse.down()
+        page.mouse.move(r["x"] + r["width"] * 0.9, r["y"] + r["height"] * bottom, steps=4)
+        page.mouse.up()
+
+    page.wait_for_function("document.querySelector('[data-crop-view] img').naturalWidth > 0")
+    page.locator("[data-crop-new]").click()
+    assert "Najprv" in status.inner_text()
+    mark(0.55, 0.95)
+    if folder := os.environ.get("SCREENSHOTS"):
+        page.screenshot(path=f"{folder}/crop-{page.viewport_size['width']}.png")
+    page.locator("[data-crop-new]").click()
+    status.get_by_text("Nový bloček je uložený.", exact=False).wait_for()
+    assert page.locator(".crop-area").is_hidden()
+    mark(0.05, 0.45)
+    page.locator("[data-crop-save]").click()
+    page.locator("[data-cropper]").wait_for(state="hidden")
+    assert page.locator("[data-receipt]").count() == 2
+    if folder:
+        page.wait_for_load_state("networkidle")
+        page.screenshot(path=f"{folder}/list-{page.viewport_size['width']}.png", full_page=True)
+    old, new = ([int(x) for x in r.row["crop"].split(",")] for r in receipts.waiting())
+    assert old[3] < 500 < new[1]
+    # the new card works without a reload
+    page.locator("[data-receipt]").nth(1).locator("[data-crop]").click()
+    page.locator(".crop-area").wait_for()

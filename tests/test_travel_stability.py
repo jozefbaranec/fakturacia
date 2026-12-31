@@ -6,6 +6,7 @@ from decimal import Decimal as D
 from zipfile import ZipFile
 
 import pytest
+from starlette.datastructures import FormData
 
 from app import backups, db, logbook, mailer, pdf, receipts, travel, travel_export, travel_plans
 from app import travel_rules as rules
@@ -106,8 +107,8 @@ def test_stale_trip_cannot_change_closed_month(jana):
 def test_repeated_logbook_submission(client, company_car):
     driver = travel.save_person(None, {"name": "Jana", "role": "employee"})
     saved = travel.load(trip(driver))
-    values = {"car_id": str(company_car), "driver_id": str(driver), "km_start": "10000", "km_there": "10050",
-              "arrived_at": "2026-11-10T08:20", "left_at": "2026-11-10T16:00", "km_end": "10100"}
+    values = FormData({"car_id": str(company_car), "driver_id": str(driver), "km_start": "10000", "km_end": "10100", "stop_place": "Nitra",
+                       "stop_date": "2026-11-10", "stop_time": "08:20", "stop_km": "10050", "stop_left": "16:00"})
     logbook.add_trip_rides(saved, values)
     with pytest.raises(ValueError, match="už"):
         logbook.add_trip_rides(saved, values)

@@ -1350,7 +1350,7 @@ async def trip_rides_add(request: Request, trip_id: int):
     try:
         logbook.add_trip_rides(trip, form)
     except ValueError as e:
-        return _trip_page(request, trip, ride=dict(form), err=str(e))
+        return _trip_page(request, trip, ride=dict(form), stops=logbook.stops(form), err=str(e))
     return redirect(f"/cesty/{trip_id}", msg="Jazdy sú v knihe jázd")
 
 
@@ -1565,9 +1565,13 @@ def receipt_file(receipt_id: int, cele: int = 0):
 
 
 @app.post("/cesty/blocky/{receipt_id}/orezat")
-async def receipt_crop(request: Request, receipt_id: int):
+async def receipt_crop(request: Request, receipt_id: int, novy: int = 0):
+    """novy: the marked part is another receipt, return its card"""
     form = await request.form()
     try:
+        if novy:
+            added = await run_in_threadpool(receipts.add_part, receipt_id, str(form.get("crop") or ""))
+            return _receipts_page(request, receipts.waiting([added]), "_travel_receipts.html")
         await run_in_threadpool(receipts.set_crop, receipt_id, str(form.get("crop") or ""))
     except ValueError as e:
         raise HTTPException(409, str(e)) from e

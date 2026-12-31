@@ -378,12 +378,12 @@ Aplikácia upozorní, keď je človek alebo vozidlo v rovnakom čase na dvoch ce
 
 Služobné vozidlo pridáš v **Ľudia, vozidlá a sadzby** spolu s dátumom, od ktorého knihu vedieš, a stavom tachometra v ten deň. V **Cesty → Kniha jázd** má každé vozidlo svoje mesiace.
 
-- **Jazdy:** každá jazda z miesta A do miesta B má vlastný riadok s vodičom, časmi, účelom a tachometrom pred jazdou a po nej. Pri ceste služobným vozidlom zapíšeš v jej detaile jazdu tam aj späť naraz. Ak tachometer chýba pri viacerých cestách, kniha ponúkne **Doplniť naraz**: tabuľku skončených ciest v mesiaci. Riadky, ktoré necháš prázdne, počkajú. Jazdu bez pracovnej cesty, napríklad po meste, pridáš priamo v knihe.
+- **Jazdy:** každá jazda z miesta A do miesta B má vlastný riadok s vodičom, časmi, účelom a tachometrom pred jazdou a po nej. Pri ceste služobným vozidlom zadáš v jej detaile tachometer na začiatku a na konci a pridáš jeden alebo viac cieľov, aplikácia z nich spraví jednotlivé jazdy. Stav v cieli predvyplní polovicou medzi predchádzajúcim a ďalším stavom. Je to odhad, skutočný stav prepíš. Čas pri cieli je nepovinný, bez neho má jazda v knihe iba dátum. Ak tachometer chýba pri viacerých cestách, kniha ponúkne **Doplniť naraz**: tabuľku skončených ciest v mesiaci. Riadky, ktoré necháš prázdne, počkajú. Jazdu bez pracovnej cesty, napríklad po meste, pridáš priamo v knihe.
 - **Súkromné jazdy** sa neevidujú. Kniha iba ukáže, koľko kilometrov medzi služobnými jazdami pribudlo. Upozorní, keď tachometer klesne, jazdy sa prekrývajú alebo jazda nesedí s cestou.
 - **Tankovania a náklady:** čo zaplatila firma, pridáš v knihe alebo z bločkov. Čo zaplatil zamestnanec na ceste, patrí k ceste a v knihe sa zobrazí tiež, ak pri doklade vyberieš vozidlo.
 - **Excel** obsahuje vozidlo so stavmi tachometra po mesiacoch, jazdy a nákupy za celý rok.
 
-Kniha má údaje, ktoré pri odpočte celej DPH z vozidla žiada § 85n zákona o DPH. Taký odpočet však platí iba pre vozidlo používané výlučne na podnikanie. Či sa ťa týka, over s účtovníkom.
+Kniha má miesto na údaje, ktoré pri odpočte celej DPH z vozidla žiada § 85n zákona o DPH. Na taký odpočet v nej nenechávaj odhadnuté stavy tachometra ani jazdy bez času. Taký odpočet však platí iba pre vozidlo používané výlučne na podnikanie. Či sa ťa týka, over s účtovníkom.
 
 ### Bločky
 
@@ -398,7 +398,7 @@ Bločky môžeš vybrať aj ručne: označ tie, ktoré k ceste patria, a klikni 
 - **AI:** údaje z bločkov prečíta tvoj vlastný účet Claude alebo ChatGPT. Pripojíš ho API kľúčom v **Nastavenia → Vlastná AI**, kde je aj návod, ako kľúč získať. Platí sa podľa spotreby, zvlášť od bežného predplatného. Bez AI údaje vyplníš ručne. Ak vlastnú AI nemáš a máš záujem o pomoc, napíš cez **Nahlásiť chybu alebo navrhnúť funkciu**. AI sa môže pomýliť, preto sumu a dátum pred potvrdením skontroluj.
 - **Kamera:** po kliknutí na **Odfotiť kamerou** nechaj vyznačený rám chvíľu prázdny a potom doň prikladaj bločky. Fotka vznikne sama, keď je obraz pokojný a ostrý, alebo tlačidlom. Ukladá sa a AI dostane iba časť v ráme. Kamera funguje na adrese `127.0.0.1` alebo `localhost`.
 - **Skener:** na Macu tlačidlo **Skenovať** použije skener pripojený káblom alebo cez sieť. Bločky polož na sklo vedľa seba alebo vlož do podávača. Na Windows a Linuxe sken nahraj ako súbor.
-- **Orezanie:** AI na fotke nájde okraje bločku a k ceste sa uloží iba bloček, bez pozadia. Orezanie pred potvrdením skontroluj, dá sa upraviť. Celá fotka sa po potvrdení zahodí. Službe AI sa však posiela ešte neorezaná a PDF sa neorezáva.
+- **Orezanie:** AI na fotke nájde okraje bločku a k ceste sa uloží iba bloček, bez pozadia. Orezanie pred potvrdením skontroluj, dá sa upraviť. Ak je na fotke viac bločkov a AI ich nerozdelila, pri orezávaní každý ďalší vyznač a klikni na **Uložiť ako nový bloček**. Celá fotka sa po potvrdení zahodí. Službe AI sa však posiela ešte neorezaná, iba z ručne rozdelenej fotky dostane len vyznačenú časť. PDF sa neorezáva.
 - **QR kód:** na fotkách slúži na odhalenie bločku nahratého dvakrát, kamera taký bloček odmietne. Bežne je v ňom iba identifikátor, nie suma ani položky. Z PDF sa nečíta.
 - **Iná mena:** sumu prepočítaj na eurá.
 

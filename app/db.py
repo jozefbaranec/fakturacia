@@ -514,7 +514,7 @@ def _m13_travel(c: sqlite3.Connection) -> None:
             car_id      INTEGER NOT NULL REFERENCES travel_cars(id),
             trip_id     INTEGER REFERENCES travel_trips(id) ON DELETE SET NULL,
             driver_id   INTEGER NOT NULL REFERENCES travel_people(id),
-            starts_at   TEXT NOT NULL,
+            starts_at   TEXT NOT NULL,           -- only a date when the time is not known, also ends_at
             ends_at     TEXT NOT NULL,
             origin      TEXT NOT NULL,
             destination TEXT NOT NULL,

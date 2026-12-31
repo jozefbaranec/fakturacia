@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from . import db, travel, xlsx
@@ -22,8 +22,8 @@ MAX_KM = 2_000_000
 
 def cars() -> list[dict]:
     """km: the last known state of the odometer."""
-    return travel.rows("SELECT c.*, COALESCE((SELECT km_end FROM travel_rides r WHERE r.car_id = c.id ORDER BY starts_at DESC, id DESC "
-                       "LIMIT 1), started_km) AS km FROM travel_cars c ORDER BY c.archived, c.name COLLATE NOCASE")
+    return travel.rows("SELECT c.*, COALESCE((SELECT km_end FROM travel_rides r WHERE r.car_id = c.id "
+                       "ORDER BY substr(starts_at, 1, 10) DESC, km_start DESC, id DESC LIMIT 1), started_km) AS km FROM travel_cars c ORDER BY c.archived, c.name COLLATE NOCASE")
 
 
 def car(car_id) -> dict:
@@ -60,18 +60,39 @@ def delete_car(car_id: int) -> None:
 
 # ---------- rides ----------
 
+# starts_at and ends_at of a ride are a date with a time, or only a date when the time is not known
+
+def _joined(day, time) -> str:
+    return f"{day}T{time}" if day and time else day or ""
+
+
+def _when(form, key: str, label: str) -> str:
+    text = _joined(form.get(key), form.get(f"{key}_time"))
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError as e:
+        raise ValueError(f"{label}: zadaj dátum, prípadne aj čas.") from e
+    return moment.replace(tzinfo=None).isoformat(timespec="minutes") if "T" in text else moment.date().isoformat()
+
+
+def _before(a: str, b: str) -> bool:
+    """Surely before: on the same day only when both times are known."""
+    length = min(len(a), len(b))
+    return a[:length] < b[:length]
+
+
 def _ride_values(form) -> dict:
-    start, end = travel._moment(form, "starts_at", "Začiatok jazdy"), travel._moment(form, "ends_at", "Koniec jazdy")
-    if start >= end:
+    start, end = _when(form, "starts_at", "Začiatok jazdy"), _when(form, "ends_at", "Koniec jazdy")
+    if _before(end, start) or start == end and len(start) > 10:
         raise ValueError("Koniec jazdy musí byť po jej začiatku.")
-    if (end - start).days >= 2:
+    if (datetime.fromisoformat(end) - datetime.fromisoformat(start)).days >= 2:
         raise ValueError("Jedna jazda je z miesta A do miesta B. Dlhšiu cestu rozdeľ na viac jázd.")
-    travel.check_open(start.isoformat()[:7])
+    travel.check_open(start[:7])
     first, last = _odometer(form, "km_start", "Tachometer pred jazdou"), _odometer(form, "km_end", "Tachometer po jazde")
     if last <= first:
         raise ValueError("Tachometer po jazde musí byť vyšší ako pred ňou.")
     return {"car_id": car(form.get("car_id"))["id"], "driver_id": int(travel._choice(form, "driver_id", {str(p["id"]) for p in travel.people()}, "Vodič")),
-            "starts_at": start.isoformat(timespec="minutes"), "ends_at": end.isoformat(timespec="minutes"),
+            "starts_at": start, "ends_at": end,
             "origin": travel._required(form, "origin", "Odkiaľ"), "destination": travel._required(form, "destination", "Kam"),
             "purpose": travel._required(form, "purpose", "Účel jazdy"), "km_start": first, "km_end": last}
 
@@ -99,24 +120,60 @@ def delete_ride(ride_id: int) -> None:
         travel.remove("travel_rides", ride_id, "")
 
 
-def _trip_ride_values(trip: travel.Trip, form) -> list[dict]:
-    """There and back as two rides. Without the way back only the first one, the others are added in the logbook."""
+# fields of one stop in the form of a trip, every one is sent as many times as there are stops
+STOP = ("place", "date", "time", "km", "left")
+
+
+def stops(form) -> list[dict]:
+    """Rows of the form. time: of the arrival, left: of the departure to the next stop, both may stay empty."""
+    columns = [form.getlist(f"stop_{key}") for key in STOP]
+    return [dict(zip(STOP, (str(v).strip() for v in row))) for row in zip(*columns)]
+
+
+def _departure(day: str, left: str, arrival: str) -> str:
+    """The form asks only for the time. The day is the one of the arrival at the next stop, for a ride over midnight the one before."""
+    if not left:
+        return day
+    try:
+        start = datetime.fromisoformat(f"{day}T{left}")
+    except ValueError as e:
+        raise ValueError("Odchod: zadaj platný čas.") from e
+    if len(arrival) > 10:
+        end = datetime.fromisoformat(arrival)
+        if start >= end and end - (start - timedelta(days=1)) < timedelta(hours=12):
+            start -= timedelta(days=1)
+    return start.isoformat(timespec="minutes")
+
+
+def _trip_ride_values(trip: travel.Trip, form, places: list[dict]) -> list[dict]:
+    """One ride to every stop and one back. Without the way back the others are added in the logbook."""
     travel.check_open(trip.month)
     if trip.transport != COMPANY_CAR or form.get("driver_id") not in {str(p["id"]) for p in trip.crew}:
         raise ValueError("Vyber vodiča z posádky cesty služobným vozidlom.")
     if trip_rides(trip.id):
         raise ValueError("Cesta už má jazdy v knihe jázd.")
-    same = {"car_id": form.get("car_id"), "driver_id": form.get("driver_id"), "purpose": trip.purpose}
-    rides = [_ride_values(same | {"starts_at": trip.starts_at, "ends_at": form.get("arrived_at"), "origin": trip.origin,
-                                  "destination": trip.destination, "km_start": form.get("km_start"), "km_end": form.get("km_there")})]
-    if form.get("left_at") or form.get("km_end"):
-        rides.append(_ride_values(same | {"starts_at": form.get("left_at"), "ends_at": trip.ends_at, "origin": trip.destination,
-                                          "destination": trip.origin, "km_start": form.get("km_there"), "km_end": form.get("km_end")}))
-        if rides[1]["starts_at"] < rides[0]["ends_at"]:
-            raise ValueError("Odchod späť musí byť po príchode do cieľa.")
-    if rides[-1]["ends_at"] > trip.ends_at:
-        raise ValueError("Jazda sa musí skončiť najneskôr s cestou.")
-    return [values | {"trip_id": trip.id} for values in rides]
+    if not places:
+        raise ValueError("Zadaj aspoň jeden cieľ.")
+    legs = [{"destination": p["place"], "ends_at": _joined(p["date"], p["time"]), "km_end": p["km"], "left": p["left"]} for p in places]
+    if places[-1]["left"] or form.get("km_end"):
+        legs.append({"destination": trip.origin, "ends_at": trip.ends_at, "km_end": form.get("km_end"), "left": ""})
+    found = []
+    origin, km, left, until = trip.origin, form.get("km_start"), "", trip.starts_at
+    for n, leg in enumerate(legs):
+        try:
+            end = _when(leg, "ends_at", "Príchod do cieľa")
+            start = _departure(end[:10], left, end) if n else trip.starts_at
+            if _before(start, until):
+                raise ValueError("Odchod musí byť po príchode do predchádzajúceho cieľa.")
+            values = _ride_values({"car_id": form.get("car_id"), "driver_id": form.get("driver_id"), "purpose": trip.purpose, "origin": origin,
+                                   "destination": leg["destination"], "starts_at": start, "ends_at": end, "km_start": km, "km_end": leg["km_end"]})
+            if _before(trip.ends_at, end):
+                raise ValueError("Jazda sa musí skončiť najneskôr s cestou.")
+        except ValueError as e:
+            raise ValueError(f"{origin} – {leg['destination'] or 'cieľ'}: {e}") from e
+        found.append(values | {"trip_id": trip.id})
+        origin, km, left, until = values["destination"], leg["km_end"], leg["left"], end
+    return found
 
 
 def _insert_rides(found: list[dict]) -> None:
@@ -127,7 +184,7 @@ def _insert_rides(found: list[dict]) -> None:
 
 @db.atomic()
 def add_trip_rides(trip: travel.Trip, form) -> None:
-    _insert_rides(_trip_ride_values(travel._current_trip(trip), form))
+    _insert_rides(_trip_ride_values(travel._current_trip(trip), form, stops(form)))
 
 
 def trips_without_rides(name: str) -> list[travel.Trip]:
@@ -150,10 +207,9 @@ def add_many(car_id: int, name: str, form) -> int:
         row = {k: travel._text(form, f"{k}_{trip.id}") for k in (*BULK, "driver_id")}
         if not any(row[k] for k in ("km_start", "km_there", "km_end")):
             continue
-        values = row | {"car_id": str(car_id), "arrived_at": f"{trip.starts_at[:10]}T{row['arrived']}" if row["arrived"] else "",
-                        "left_at": f"{trip.ends_at[:10]}T{row['left']}" if row["left"] else ""}
+        there = {"place": trip.destination, "date": trip.starts_at[:10], "time": row["arrived"], "km": row["km_there"], "left": row["left"]}
         try:
-            found += _trip_ride_values(trip, values)
+            found += _trip_ride_values(trip, row | {"car_id": str(car_id)}, [there])
         except ValueError as e:
             raise ValueError(f"{trip.destination} {trip.start:%d.%m.%Y}: {e}") from e
         count += 1
@@ -168,7 +224,7 @@ def rides(car_id: int) -> list[dict]:
     found = travel.rows("SELECT r.*, p.name AS driver, t.starts_at AS trip_start, t.ends_at AS trip_end, t.destination AS trip, "
                         "(SELECT count(*) FROM travel_crew w WHERE w.trip_id = r.trip_id AND w.person_id = r.driver_id) AS in_crew "
                         "FROM travel_rides r JOIN travel_people p ON p.id = r.driver_id LEFT JOIN travel_trips t ON t.id = r.trip_id "
-                        "WHERE r.car_id = ? ORDER BY r.starts_at, r.id", (car_id,))
+                        "WHERE r.car_id = ? ORDER BY substr(r.starts_at, 1, 10), r.km_start, r.id", (car_id,))
     numbers = Counter()
     km, until, start = car(car_id)["started_km"], "", car(car_id)["started_on"]
     for r in found:
@@ -178,9 +234,9 @@ def rides(car_id: int) -> list[dict]:
             warnings.append("Jazda je pred začiatkom evidencie vozidla.")
         if r["km_start"] < km:
             warnings.append(f"Tachometer pred jazdou je nižší ako predchádzajúci stav {km} km.")
-        if r["starts_at"] < until:
+        if _before(r["starts_at"], until):
             warnings.append("Časovo sa prekrýva s inou jazdou.")
-        if r["trip_start"] and not r["trip_start"] <= r["starts_at"] < r["ends_at"] <= r["trip_end"]:
+        if r["trip_start"] and (_before(r["starts_at"], r["trip_start"]) or _before(r["trip_end"], r["ends_at"])):
             warnings.append("Jazda nie je v čase cesty.")
         if r["trip_id"] and not r["in_crew"]:
             warnings.append("Vodič nie je v posádke cesty.")
@@ -192,7 +248,7 @@ def rides(car_id: int) -> list[dict]:
 def trip_rides(trip_id: int) -> list[dict]:
     return travel.rows("SELECT r.*, r.km_end - r.km_start AS km, p.name AS driver, c.name AS car, c.plate FROM travel_rides r "
                        "JOIN travel_people p ON p.id = r.driver_id JOIN travel_cars c ON c.id = r.car_id WHERE r.trip_id = ? "
-                       "ORDER BY r.starts_at, r.id", (trip_id,))
+                       "ORDER BY substr(r.starts_at, 1, 10), r.km_start, r.id", (trip_id,))
 
 
 # ---------- what was bought for the car ----------
@@ -256,6 +312,10 @@ def _odometer_after(found: dict, everything: list[dict], name: str) -> int:
     return next((r["km_end"] for r in reversed(everything) if r["starts_at"][:7] <= name), found["started_km"])
 
 
+def _cell(when: str) -> date:
+    return datetime.fromisoformat(when) if len(when) > 10 else date.fromisoformat(when)
+
+
 def export(car_id: int, year: str, company: dict[str, str]) -> bytes:
     """A spreadsheet the tax office can process."""
     found, everything = car(car_id), rides(car_id)
@@ -268,7 +328,7 @@ def export(car_id: int, year: str, company: dict[str, str]) -> bytes:
              ["Mesiac", "Tachometer po poslednej jazde"], *([travel.month_label(m), _odometer_after(found, everything, m)] for m in months)]
     table = [["Číslo", "Vodič", "Začiatok", "Koniec", "Odkiaľ", "Kam", "Účel", "Tachometer pred", "Tachometer po", "Kilometre",
               "Kilometre mimo evidencie pred jazdou"]]
-    table += [[r["number"], r["driver"], datetime.fromisoformat(r["starts_at"]), datetime.fromisoformat(r["ends_at"]), r["origin"],
+    table += [[r["number"], r["driver"], _cell(r["starts_at"]), _cell(r["ends_at"]), r["origin"],
                r["destination"], r["purpose"], r["km_start"], r["km_end"], r["km"], r["outside"]] for r in everything if r["starts_at"][:4] == year]
     bought = [["Dátum", "Druh", "Popis", "Množstvo", "Cena bez DPH", "Cena s DPH", "Súbor"]]
     bought += [[date.fromisoformat(c["bought_on"]), cost_label(c), c["note"], dec(c["quantity"]) if c["quantity"] else "",
