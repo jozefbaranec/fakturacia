@@ -21,17 +21,11 @@
     </fieldset>
     <label class="span4">Poznámka <input name="note" value="{{ t.note }}"></label>
   </section>
-  {% if receipts %}<section class="travel-card card">
+  {% if trip_id is none %}<section class="travel-card card" data-trip-receipts data-url="{{ P }}/cesty/nova/blocky" {{ 'data-refused' if err }} {{ 'hidden' if not receipts }}>
     <h2>Bločky k tejto ceste</h2>
-    <p class="muted">Cesta je navrhnutá z bločkov. Časy sú iba odhad, uprav ich aj ostatné údaje podľa skutočnosti. Bločky sa priradia po uložení.</p>
-    <div class="ready-list">{% for r in receipts %}{% set id = r.row.id|string %}<div class="trip-receipt">
-      <input type="hidden" name="offered" value="{{ id }}">
-      <input type="checkbox" name="receipts" value="{{ id }}" id="receipt-{{ id }}" {{ 'checked' if id in taken }}>
-      <span>{{ r.form.issued_on|d }}</span>
-      <label class="receipt-name" for="receipt-{{ id }}"><b>{{ r.found.merchant or r.row.filename }}</b> <span class="muted">{{ travel.DOCUMENT_KINDS[r.form.kind].label }}{% if r.form.refuel_quantity %}, {{ r.form.refuel_quantity|num }} po {{ r.form.refuel_price|unit_price if r.form.refuel_price else '?' }}{% endif %}</span></label>
-      {% if r.row.size %}<a href="{{ P }}/cesty/blocky/{{ id }}" target="_blank">Zobraziť</a>{% else %}<span></span>{% endif %}
-      <input name="amount_{{ id }}" value="{{ (t['amount_' ~ id] or '')|replace('.', ',') }}" inputmode="decimal" placeholder="Suma v €" aria-label="Suma v eurách, {{ r.found.merchant or r.row.filename }}">
-      {% for note in r.notes %}<p>{{ note }}</p>{% endfor %}</div>{% endfor %}</div>
+    <p class="muted">Bločky z dní cesty, ktoré čakajú na priradenie. Označené sa k ceste priradia po uložení. Čas začiatku a konca je iba odhad, uprav ho podľa skutočnosti.</p>
+    <p data-seen role="status" {{ 'hidden' if not seen }}>{{ seen }}</p>
+    <div class="ready-list" data-rows>{% include "_trip_receipts.html" %}</div>
   </section>{% endif %}
   <section class="travel-card card" data-private-car>
     <h2>Súkromné vozidlo</h2>
@@ -82,4 +76,4 @@
     <a class="btn ghost" href="{{ P }}/cesty{{ '/' ~ trip_id if trip_id }}">Zrušiť</a></div>
 </form>
 {% endblock %}
-{% block scripts %}<script src="{{ static('draft.js') }}"></script><script src="{{ static('travel-route.js') }}"></script><script src="{{ static('travel-countries.js') }}"></script><script src="{{ static('travel.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ static('draft.js') }}"></script><script src="{{ static('travel-route.js') }}"></script><script src="{{ static('travel-countries.js') }}"></script><script src="{{ static('travel.js') }}"></script>{% if trip_id is none %}<script src="{{ static('travel-trip-receipts.js') }}"></script>{% endif %}{% endblock %}
