@@ -41,6 +41,10 @@ def trip(person, **values):
                                           "purpose": "Servis", "transport": "company_car"} | values).items(), ("crew", str(person))]))
 
 
+def stop(place, km, day="2026-11-10", time="", left=""):
+    return {"stop_place": place, "stop_date": day, "stop_time": time, "stop_km": km, "stop_left": left}
+
+
 def test_private_kilometres_are_shown_and_not_a_mistake(jana, car):
     logbook.save_ride(None, ride(car, jana))
     logbook.save_ride(None, ride(car, jana, day="2026-11-12", km=(10130, 10200)))
@@ -78,12 +82,11 @@ def test_trip_there_and_back(client, jana, car):
     trip_id = trip(jana)
     assert any("knihe jázd" in w for w in travel.load(trip_id).warnings)
     page = client.get(f"/p/firma/cesty/{trip_id}").text
-    assert 'name="km_start" value="10000"' in page
-    form = {"car_id": car, "driver_id": jana, "km_start": "10000", "km_there": "10095", "arrived_at": "2026-11-10T08:20", "left_at": "2026-11-10T08:00",
-            "km_end": "10190"}
+    assert 'data-km_start value="10000"' in page
+    form = {"car_id": car, "driver_id": jana, "km_start": "10000", "km_end": "10190"} | stop("Nitra", "10095", time="08:20", left="08:00")
     refused = client.post(f"/p/firma/cesty/{trip_id}/jazdy", data=form).text
-    assert "Odchod späť" in refused and 'name="km_there" value="10095"' in refused and logbook.rides(car) == []
-    assert "Jazdy sú v knihe jázd" in client.post(f"/p/firma/cesty/{trip_id}/jazdy", data=form | {"left_at": "2026-11-10T15:40"}).text
+    assert "Odchod musí byť po príchode" in refused and 'data-km_there value="10095"' in refused and logbook.rides(car) == []
+    assert "Jazdy sú v knihe jázd" in client.post(f"/p/firma/cesty/{trip_id}/jazdy", data=form | {"stop_left": "15:40"}).text
     assert [(r["origin"], r["destination"], r["starts_at"][11:], r["km"], r["warnings"]) for r in logbook.rides(car)] == [
         ("Bratislava", "Nitra", "07:00", 95, []), ("Nitra", "Bratislava", "15:40", 95, [])]
     assert travel.load(trip_id).warnings == []
@@ -92,10 +95,49 @@ def test_trip_there_and_back(client, jana, car):
     assert "môžeš ho iba archivovať" in client.post(f"/p/firma/cesty/sluzobne/{car}/zmazat").text
 
 
+def trip_form(car, driver, first, last, *places):
+    return FormData([("car_id", str(car)), ("driver_id", str(driver)), ("km_start", str(first)), ("km_end", str(last)),
+                     *(pair for place in places for pair in place.items())])
+
+
+def test_more_stops_without_times(client, jana, car):
+    found = travel.load(trip(jana, ends_at="2026-11-12T17:00"))
+    logbook.add_trip_rides(found, trip_form(car, jana, 10000, 10400, stop("Nitra", "10095"), stop("Zvolen", "10200", left="16:00"),
+                                            stop("Žilina", "10300", day="2026-11-11", time="18:00", left="13:00")))
+    assert [(r["origin"], r["destination"], r["starts_at"], r["ends_at"], r["km"], r["warnings"]) for r in logbook.rides(car)] == [
+        ("Bratislava", "Nitra", "2026-11-10T07:00", "2026-11-10", 95, []), ("Nitra", "Zvolen", "2026-11-10", "2026-11-10", 105, []),
+        ("Zvolen", "Žilina", "2026-11-11T16:00", "2026-11-11T18:00", 100, []), ("Žilina", "Bratislava", "2026-11-12T13:00", "2026-11-12T17:00", 100, [])]
+    assert logbook.cars()[0]["km"] == 10400
+    page = client.get("/p/firma/cesty/kniha-jazd?mesiac=2026-11").text
+    assert "10.11.2026 00:00" not in page and 'name="starts_at_time" value=""' in page
+    assert client.get(f"/p/firma/cesty/kniha-jazd/export?auto={car}&rok=2026").status_code == 200
+    second = logbook.rides(car)[1]
+    logbook.save_ride(second["id"], {k: str(v) for k, v in second.items()} | {"starts_at_time": "10:00", "ends_at_time": "12:00"})
+    assert logbook.rides(car)[1]["ends_at"] == "2026-11-10T12:00"
+
+
+def test_ride_over_midnight(jana, car):
+    found = travel.load(trip(jana, ends_at="2026-11-11T01:00"))
+    logbook.add_trip_rides(found, trip_form(car, jana, 10000, 10190, stop("Nitra", "10095", time="08:20", left="23:30")))
+    assert logbook.rides(car)[1]["starts_at"] == "2026-11-10T23:30"
+
+
+@pytest.mark.parametrize("places, error", [
+    ([], "aspoň jeden cieľ"), ([stop("Nitra", "10190")], "Nitra – Bratislava: Tachometer"), ([stop("", "10095")], "Kam"),
+    ([stop("Nitra", "10095", day="")], "zadaj dátum"), ([stop("Nitra", "10095", day="2026-11-11")], "najneskôr s cestou"),
+    ([stop("Nitra", "10095", time="06:00")], "po jej začiatku"), ([stop("Nitra", "10095", left="18:00")], "po jej začiatku|po príchode"),
+    ([stop("Nitra", "10095"), stop("Zvolen", "10050")], "Nitra – Zvolen: Tachometer"),
+])
+def test_refused_stops(jana, car, places, error):
+    with pytest.raises(ValueError, match=error):
+        logbook.add_trip_rides(travel.load(trip(jana)), trip_form(car, jana, 10000, 10190, *places))
+    assert logbook.rides(car) == []
+
+
 def test_pages_and_closed_month(client, jana, car):
     url = "/p/firma/cesty/kniha-jazd"
     refused = client.post(f"{url}/jazdy", data=ride(car, jana, purpose="")).text
-    assert "Účel jazdy: vyplň údaj" in refused and 'value="2026-11-10T08:00"' in refused and "november 2026" in refused
+    assert "Účel jazdy: vyplň údaj" in refused and 'value="2026-11-10"' in refused and 'value="08:00"' in refused and "november 2026" in refused
     assert "Jazda bola uložená" in client.post(f"{url}/jazdy", data=ride(car, jana)).text
     [saved] = logbook.rides(car)
     assert "Jazda bola uložená" in client.post(f"{url}/jazdy/{saved['id']}", data=ride(car, jana, km=(10000, 10100))).text
@@ -200,7 +242,7 @@ def test_many_trips_at_once(client, jana, car):
     assert client.get(f"{url}/doplnit?auto={car}&mesiac=2026-11").text.count("fill-row") == 3
     wrong = {first: filled(jana, 10000), second: filled(jana, 10250, km_there="")}
     page = client.post(f"{url}/doplnit", data=fill(car, wrong)).text
-    assert "Nitra 12.11.2026: Tachometer po jazde" in page and 'value="10250"' in page and logbook.rides(car) == []
+    assert "Nitra 12.11.2026: Bratislava – Nitra: Tachometer po jazde" in page and 'value="10250"' in page and logbook.rides(car) == []
     right = {first: filled(jana, 10000), second: filled(jana, 10250), third: {"driver_id": str(jana), "arrived": "08:20", "left": "15:40"}}
     assert "zapísané do knihy jázd: 2" in client.post(f"{url}/doplnit", data=fill(car, right)).text
     assert [(r["starts_at"][8:], r["km_start"], r["km_end"], r["outside"], r["warnings"]) for r in logbook.rides(car)] == [

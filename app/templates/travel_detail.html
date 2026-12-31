@@ -59,15 +59,23 @@
   </tbody></table></div>
   {% elif not cars %}<p>Zatiaľ nemáš žiadne služobné vozidlo. <a href="{{ P }}/cesty/udaje#sluzobne">Pridať vozidlo</a></p>
   {% elif not closed %}{% set x = ride or {'km_start': cars[0].km if cars|length == 1} %}
-  <p class="muted">Zapíš jazdu tam aj späť. Pri ceste s viacerými zastávkami vyplň iba cestu tam a ostatné jazdy pridaj v <a href="{{ P }}/cesty/kniha-jazd?auto={{ cars[0].id }}&amp;mesiac={{ t.starts_at[:7] }}">knihe jázd</a>.</p>
-  <form method="post" action="{{ P }}/cesty/{{ t.id }}/jazdy" class="grid4">{% include "_csrf.html" %}
+  <p class="muted">Zadaj tachometer na začiatku a na konci cesty. Pri každom cieli sa stav predvyplní ako polovica medzi predchádzajúcim a ďalším stavom.
+    Je to iba odhad, skutočný stav prepíš. Bez času sa do knihy zapíše iba dátum.</p>
+  <form method="post" action="{{ P }}/cesty/{{ t.id }}/jazdy" class="grid4" data-odometer>{% include "_csrf.html" %}
     <label class="span2">Vozidlo <select name="car_id">{% for c in cars %}<option value="{{ c.id }}" {{ 'selected' if x.car_id == c.id|string }}>{{ c.name }}, {{ c.plate }} ({{ c.km }} km)</option>{% endfor %}</select></label>
     <label class="span2">Vodič <select name="driver_id">{% for p in t.crew %}<option value="{{ p.id }}" {{ 'selected' if x.driver_id == p.id|string }}>{{ p.name }}</option>{% endfor %}</select></label>
-    <label>Tachometer pri odchode <input name="km_start" value="{{ x.km_start }}" inputmode="numeric" required></label>
-    <label>Tachometer v cieli <input name="km_there" value="{{ x.km_there }}" inputmode="numeric" required></label>
-    <label class="span2">Príchod do cieľa <input type="datetime-local" name="arrived_at" value="{{ x.arrived_at }}" required></label>
-    <label class="span2">Odchod späť <input type="datetime-local" name="left_at" value="{{ x.left_at }}"></label>
-    <label class="span2">Tachometer po návrate <input name="km_end" value="{{ x.km_end }}" inputmode="numeric"></label>
+    <label class="span2">Tachometer na začiatku ({{ t.origin }}, {{ t.starts_at|dt }}) <input name="km_start" data-km_start value="{{ x.km_start }}" inputmode="numeric" required></label>
+    <label class="span2">Tachometer na konci ({{ t.origin }}, {{ t.ends_at|dt }}) <input name="km_end" data-km_end value="{{ x.km_end }}" inputmode="numeric" required></label>
+    <div class="span4" data-stops>
+    {% for s in stops or [{'place': t.destination, 'date': t.starts_at[:10]}] %}<div class="fill-row" data-stop>
+      <label><span>Cieľ</span> <input name="stop_place" value="{{ s.place }}" required></label>
+      <label><span>Dátum príchodu</span> <input type="date" name="stop_date" value="{{ s.date }}" min="{{ t.starts_at[:10] }}" max="{{ t.ends_at[:10] }}" required></label>
+      <label><span>Čas príchodu (nepovinný)</span> <input type="time" name="stop_time" value="{{ s.time }}"></label>
+      <label><span>Tachometer v cieli</span> <input name="stop_km" data-km_there value="{{ s.km }}" inputmode="numeric" required></label>
+      <label><span>Čas odchodu (nepovinný)</span> <input type="time" name="stop_left" value="{{ s.left }}"></label>
+      <button type="button" class="btn small ghost danger" data-remove-stop hidden>Odobrať cieľ</button></div>{% endfor %}
+    </div>
+    <div class="actions-bar"><button type="button" class="btn small" data-add-stop hidden>Pridať ďalší cieľ</button></div>
     <div class="actions-bar"><button class="btn">Zapísať do knihy jázd</button></div></form>{% endif %}
 </section>
 {% endif %}
@@ -110,3 +118,4 @@
   {% include "_csrf.html" %}<button class="btn ghost danger">Zmazať cestu</button></form>
 {% endif %}
 {% endblock %}
+{% block scripts %}<script src="{{ static('logbook-odometer.js') }}"></script>{% endblock %}

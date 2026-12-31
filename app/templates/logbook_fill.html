@@ -11,10 +11,10 @@
   <section class="travel-card card">
     <h2>{{ travel.month_label(month)|capitalize }}</h2>
     <label>Vozidlo <select name="auto">{% for c in cars if not c.archived or c.id == car.id %}<option value="{{ c.id }}" {{ 'selected' if c.id == car.id }}>{{ c.name }}, {{ c.plate }} ({{ c.km }} km)</option>{% endfor %}</select></label>
-    <p class="muted">Vyplň skutočné stavy tachometra. Riadky, ktoré necháš prázdne, zostanú na neskôr, napríklad cesty iným vozidlom.
-      Ak cesta nemala priamu jazdu späť, vyplň iba cestu tam a ostatné jazdy pridaj v knihe jázd.</p>
+    <p class="muted">Vyplň tachometer pri odchode a po návrate. Stav v cieli sa predvyplní polovicou, je to iba odhad a skutočný stav prepíš. Časy sú nepovinné. Riadky, ktoré necháš prázdne, zostanú na neskôr, napríklad cesty iným vozidlom.
+      Ak cesta nemala priamu jazdu späť, zapíš ju v jej detaile, kde pridáš viac cieľov.</p>
     <button type="button" class="btn small" data-copy-times hidden>Použiť časy z prvej cesty aj pri ostatných</button>
-    {% for t in trips %}<div class="fill-row"><p><b>{{ t.origin }} – {{ t.destination }}</b> <span class="muted">{{ t.starts_at|dt }} – {{ t.ends_at|dt }}, {{ t.purpose }}</span> <b data-km></b></p>
+    {% for t in trips %}<div class="fill-row" data-odometer><p><b>{{ t.origin }} – {{ t.destination }}</b> <span class="muted">{{ t.starts_at|dt }} – {{ t.ends_at|dt }}, {{ t.purpose }}</span> <b data-km></b></p>
       {{ cell(t, 'km_start', 'Tachometer pri odchode') }}{{ cell(t, 'arrived', 'Príchod do cieľa', 'time') }}{{ cell(t, 'km_there', 'Tachometer v cieli') }}
       {{ cell(t, 'left', 'Odchod späť', 'time') }}{{ cell(t, 'km_end', 'Tachometer po návrate') }}
       <label><span>Vodič</span> <select name="driver_id_{{ t.id }}">{% for p in t.crew %}<option value="{{ p.id }}" {{ 'selected' if values['driver_id_' ~ t.id] == p.id|string }}>{{ p.name }}</option>{% endfor %}</select></label></div>{% endfor %}
@@ -22,4 +22,4 @@
   </section>
 </form>{% endif %}
 {% endblock %}
-{% block scripts %}<script src="{{ static('logbook-fill.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ static('logbook-odometer.js') }}"></script><script src="{{ static('logbook-fill.js') }}"></script>{% endblock %}

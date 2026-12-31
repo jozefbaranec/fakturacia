@@ -378,12 +378,12 @@ Aplikácia upozorní, keď je človek alebo vozidlo v rovnakom čase na dvoch ce
 
 Služobné vozidlo pridáš v **Ľudia, vozidlá a sadzby** spolu s dátumom, od ktorého knihu vedieš, a stavom tachometra v ten deň. V **Cesty → Kniha jázd** má každé vozidlo svoje mesiace.
 
-- **Jazdy:** každá jazda z miesta A do miesta B má vlastný riadok s vodičom, časmi, účelom a tachometrom pred jazdou a po nej. Pri ceste služobným vozidlom zapíšeš v jej detaile jazdu tam aj späť naraz. Ak tachometer chýba pri viacerých cestách, kniha ponúkne **Doplniť naraz**: tabuľku skončených ciest v mesiaci. Riadky, ktoré necháš prázdne, počkajú. Jazdu bez pracovnej cesty, napríklad po meste, pridáš priamo v knihe.
+- **Jazdy:** každá jazda z miesta A do miesta B má vlastný riadok s vodičom, časmi, účelom a tachometrom pred jazdou a po nej. Pri ceste služobným vozidlom zadáš v jej detaile tachometer na začiatku a na konci a pridáš jeden alebo viac cieľov, aplikácia z nich spraví jednotlivé jazdy. Stav v cieli predvyplní polovicou medzi predchádzajúcim a ďalším stavom. Je to odhad, skutočný stav prepíš. Čas pri cieli je nepovinný, bez neho má jazda v knihe iba dátum. Ak tachometer chýba pri viacerých cestách, kniha ponúkne **Doplniť naraz**: tabuľku skončených ciest v mesiaci. Riadky, ktoré necháš prázdne, počkajú. Jazdu bez pracovnej cesty, napríklad po meste, pridáš priamo v knihe.
 - **Súkromné jazdy** sa neevidujú. Kniha iba ukáže, koľko kilometrov medzi služobnými jazdami pribudlo. Upozorní, keď tachometer klesne, jazdy sa prekrývajú alebo jazda nesedí s cestou.
 - **Tankovania a náklady:** čo zaplatila firma, pridáš v knihe alebo z bločkov. Čo zaplatil zamestnanec na ceste, patrí k ceste a v knihe sa zobrazí tiež, ak pri doklade vyberieš vozidlo.
 - **Excel** obsahuje vozidlo so stavmi tachometra po mesiacoch, jazdy a nákupy za celý rok.
 
-Kniha má údaje, ktoré pri odpočte celej DPH z vozidla žiada § 85n zákona o DPH. Taký odpočet však platí iba pre vozidlo používané výlučne na podnikanie. Či sa ťa týka, over s účtovníkom.
+Kniha má miesto na údaje, ktoré pri odpočte celej DPH z vozidla žiada § 85n zákona o DPH. Na taký odpočet v nej nenechávaj odhadnuté stavy tachometra ani jazdy bez času. Taký odpočet však platí iba pre vozidlo používané výlučne na podnikanie. Či sa ťa týka, over s účtovníkom.
 
 ### Bločky
 
