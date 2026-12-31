@@ -394,7 +394,7 @@ Ak k bločkom nesedí žiadna uložená cesta, stránka ich zoskupí do **Navrhn
 
 Bločky môžeš vybrať aj ručne: označ tie, ktoré k ceste patria, a klikni na **Nová cesta z vybraných**. Aplikácia predvyplní dni, cieľ, posádku a pri tankovaní aj vozidlo. Časy sú iba odhad, preto ich oprav podľa skutočnosti a doplň účel a kilometre. Bločky sa priradia, až keď cestu uložíš.
 
-- **AI:** údaje z bločkov prečíta tvoj vlastný účet Claude alebo ChatGPT. Pripojíš ho API kľúčom v **Ľudia, vozidlá a sadzby**. Platí sa podľa spotreby, bežné predplatné nestačí. Bez AI údaje vyplníš ručne. AI sa môže pomýliť, preto sumu a dátum pred potvrdením skontroluj.
+- **AI:** údaje z bločkov prečíta tvoj vlastný účet Claude alebo ChatGPT. Pripojíš ho API kľúčom v **Nastavenia → Umelá inteligencia (AI)**, kde je aj návod, ako kľúč získať. Platí sa podľa spotreby, zvlášť od bežného predplatného. Bez AI údaje vyplníš ručne. Ak vlastnú AI nemáš a máš záujem o pomoc, napíš cez **Nahlásiť chybu alebo navrhnúť funkciu**. AI sa môže pomýliť, preto sumu a dátum pred potvrdením skontroluj.
 - **Kamera:** po kliknutí na **Odfotiť kamerou** nechaj vyznačený rám chvíľu prázdny a potom doň prikladaj bločky. Fotka vznikne sama, keď je obraz pokojný a ostrý, alebo tlačidlom. Ukladá sa a AI dostane iba časť v ráme. Kamera funguje na adrese `127.0.0.1` alebo `localhost`.
 - **Skener:** na Macu tlačidlo **Skenovať** použije skener pripojený káblom alebo cez sieť. Bločky polož na sklo vedľa seba alebo vlož do podávača. Na Windows a Linuxe sken nahraj ako súbor.
 - **Orezanie:** AI na fotke nájde okraje bločku a k ceste sa uloží iba bloček, bez pozadia. Orezanie pred potvrdením skontroluj, dá sa upraviť. Celá fotka sa po potvrdení zahodí. Službe AI sa však posiela ešte neorezaná a PDF sa neorezáva.

@@ -1,0 +1,23 @@
+{# Names of pages and buttons are the ones in the OpenAI Platform. After a change there, fix them and the date below. #}
+{% from "bank_guides/_macros.html" import link %}
+<ol>
+  <li>
+    <h4>Založ si účet</h4>
+    <p>Prihlás sa alebo zaregistruj na {{ link('https://platform.openai.com/', 'platform.openai.com') }}. Je to iná stránka než chatgpt.com, kde sa s ChatGPT rozprávaš.</p>
+  </li>
+  <li>
+    <h4>Dobi kredit</h4>
+    <p>Na stránke {{ link('https://platform.openai.com/account/billing', 'Billing') }} klikni na <b>Add payment details</b> a zvoľ sumu, najmenej 5 USD. Kredit platí rok a zvyčajne sa nevracia.</p>
+    <p>Automatické dobíjanie <b>Use auto-reload</b> je predvolene zapnuté. Ak ho nechceš, vypni ho.</p>
+    <p>S predplatným Pro alebo Business môžeš mať mesačný kredit v cene, Plus ho nemá. {{ link('https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions', 'Ako ho získať') }}</p>
+  </li>
+  <li>
+    <h4>Vytvor kľúč</h4>
+    <p>Na stránke {{ link(p.keys_url, 'API keys') }} klikni na <b>Create new secret key</b>.</p>
+  </li>
+  <li>
+    <h4>Pripoj AI</h4>
+    <p>Celý kľúč sa zobrazí iba raz. Hneď ho skopíruj, vlož do poľa nižšie a klikni na <b>Pripojiť</b>.</p>
+  </li>
+</ol>
+<p class="muted">Podľa návodov OpenAI ku {{ link('https://help.openai.com/en/articles/4936850-where-do-i-find-my-openai-api-key', 'kľúču') }} a {{ link('https://help.openai.com/en/articles/8264644-how-can-i-set-up-prepaid-billing', 'kreditu') }} (po anglicky) z 31.12.2026.</p>
