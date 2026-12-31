@@ -9,11 +9,12 @@ import socket
 import sys
 import threading
 import time
+from decimal import Decimal
 
 import pytest
 import uvicorn
 
-from app import ai, logbook, main, receipts, travel
+from app import ai, exchange_rates, logbook, main, receipts, travel
 from tests.test_receipts import CODE, OTHER, FakeAI, found, photo
 from tests.test_travel import firm, jana  # noqa: F401
 
@@ -77,14 +78,25 @@ def test_trip_to_monthly_close(local_app, page, monkeypatch):
         for name, value in values.items():
             field(name).fill(value)
 
+    monkeypatch.setattr(exchange_rates, "for_trip", lambda currency, day: Decimal("24.357"))
     page.goto(base + "/nova")
     fill(starts_at="2026-11-10T08:00", ends_at="2026-11-10T07:00", origin="Nitra", destination="Žilina", purpose="Porada")
     field("transport").select_option("train")
     field("crew").check()
-    field("foreign").check()
-    assert field("country").is_visible()
-    field("foreign").uncheck()
-    assert not field("country").is_visible()
+    assert not field("stay_country").is_visible()
+    field("country").select_option("Nemecko")
+    assert (field("stay_country").input_value(), field("stay_rate").input_value()) == ("Nemecko", "45")
+    page.locator("[data-add-stay]").click()
+    transit = page.locator("[data-stay]").last
+    transit.locator("[name=stay_country]").select_option("Česko")
+    page.wait_for_function("document.querySelectorAll('[name=stay_exchange]')[1].value === '24,357'")
+    assert transit.locator("[name=stay_rate]").input_value() == "600" and field("country").input_value() == "Nemecko"
+    page.locator("[data-remove-stay]").first.click()  # what is left is the destination
+    assert field("country").input_value() == "Česko"
+    field("country").select_option("Rakúsko")
+    assert field("stay_country").input_value() == "Rakúsko" and not field("stay_exchange").is_visible()
+    field("country").select_option("")
+    assert not field("stay_country").is_visible()
     page.locator("form[data-travel] button.primary").click()
     page.get_by_text("Koniec cesty musí byť po jej začiatku.").first.wait_for()
     assert field("purpose").input_value() == "Porada"

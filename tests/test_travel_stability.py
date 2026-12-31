@@ -12,7 +12,7 @@ from app import backups, db, logbook, mailer, pdf, receipts, travel, travel_expo
 from app import travel_rules as rules
 from tests.test_logbook import car as company_car, client, trip  # noqa: F401
 from tests.test_receipts import FakeAI, found, photo
-from tests.test_travel import add, by_car, car, firm, form, jana, peter  # noqa: F401
+from tests.test_travel import abroad, add, by_car, car, firm, form, jana, join, peter  # noqa: F401
 from tests.test_travel_plans import form as plan
 from tests.test_travel_summary import sheets, text_of
 
@@ -30,7 +30,7 @@ def test_meal_boundaries(minutes, expected):
 def test_foreign_boundaries(minutes, expected):
     start = datetime(2026, 12, 10, 3)
     end = start + timedelta(minutes=minutes)
-    [day] = rules.allowance(start, end, rules.PUBLISHED, abroad=rules.Abroad(start, end, D("45")))
+    [day] = rules.allowance(start, end, rules.PUBLISHED, abroad=rules.Abroad((rules.Stay("Rakúsko", start, D("45")),), end))
     assert day.total == D(expected) and not day.meals
 
 
@@ -156,9 +156,8 @@ def test_restore_closed_month_and_compare_exports(jana, peter, car, tmp_path, mo
     ("15:01", "4.50", "2.25", "16.55"),
 ])
 def test_austria_lunch_and_pocket(jana, back, foreign, pocket, total):
-    i = travel.save(None, form(jana, starts_at="2026-12-10T04:00", ends_at="2026-12-10T22:00",
-                               foreign="1", country="Rakúsko", abroad_from="2026-12-10T09:00",
-                               abroad_to=f"2026-12-10T{back}", abroad_rate="45", pocket_percent="10"))
+    i = travel.save(None, join(form(jana, starts_at="2026-12-10T04:00", ends_at="2026-12-10T22:00"),
+                               abroad(("Rakúsko", "2026-12-10T09:00"), back=f"2026-12-10T{back}", pocket="10")))
     travel.save_free_meals(travel.load(i), {f"meal_{jana}_2026-12-10_lunch": "1"})
     share = travel.load(i).share(jana)
     [day] = share.days
@@ -172,8 +171,7 @@ def test_austria_lunch_and_pocket(jana, back, foreign, pocket, total):
 def test_pocket_rounded_per_trip_and_person_not_daily_or_monthly(jana, peter):
     for day in [10, 12]:
         start, end = f"2026-12-{day}T18:00", f"2026-12-{day + 1}T06:00"
-        i = travel.save(None, form(jana, peter, starts_at=start, ends_at=end, foreign="1", country="Rakúsko",
-                                   abroad_from=start, abroad_to=end, abroad_rate="45", pocket_percent="10"))
+        i = travel.save(None, join(form(jana, peter, starts_at=start, ends_at=end), abroad(("Rakúsko", start), back=end, pocket="10")))
         assert travel.load(i).share(jana).total == D("24.75")
     assert travel.whole_month("2026-12").total == D("99.00")
 
@@ -231,6 +229,8 @@ def test_upgrade_preserves_documents_and_closed_amounts(tmp_path, monkeypatch, v
                               ("2026-11-10T18:00", "2026-11-11T06:00"))
                     c.execute("INSERT INTO travel_crew (trip_id, person_id) VALUES (1, 1)")
                     c.execute("INSERT INTO travel_closed_months (month) VALUES ('2026-11')")
+                    for n, values in enumerate(('{"foreign": "1", "country": "Česko", "abroad_rate": "25"}', '{"foreign": "", "country": "Česko"}'), 1):
+                        c.execute("INSERT INTO travel_plans VALUES (?, ?)", (n, values))
                     c.execute("INSERT INTO travel_receipts (filename, mime, sha256, data) VALUES ('a.pdf', 'application/pdf', 'a', ?)",
                               (b"%PDF-a",))
         finally:
@@ -251,6 +251,11 @@ def test_upgrade_preserves_documents_and_closed_amounts(tmp_path, monkeypatch, v
         assert received.load(doc.id).paid_amount == D("1.25")
         if version == 13:
             assert receipts.file(1)["data"] == b"%PDF-a"
+            [old] = travel.in_month("2026-11")
+            assert (old.country, old.countries, old.abroad_to, old.stays[0]["entered"], old.stays[0]["eur"]) == (
+                "Rakúsko", "Rakúsko", "2026-11-11T06:00", "2026-11-10T18:00", 45)
+            assert [r["settings_json"] for r in travel.rows("SELECT settings_json FROM travel_plans ORDER BY id")] == [
+                '{"country": "Česko", "abroad_rate": ""}', '{"country": "", "abroad_rate": ""}']
             assert travel.whole_month("2026-11").total == D("24.76")
             travel.reopen("2026-11")
             assert travel.whole_month("2026-11").total == D("24.75")

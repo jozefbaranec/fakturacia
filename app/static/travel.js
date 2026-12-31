@@ -1,13 +1,12 @@
-// Shows only the parts of the trip form that belong to the chosen transport, vehicle and country.
+// Shows only the parts of the trip form that belong to the chosen transport and vehicle.
 (() => {
   const form = document.querySelector("form[data-travel]");
-  const { transport, vehicle_id: vehicle, foreign, fuel_source: source, starts_at: start } = form.elements;
+  const { transport, vehicle_id: vehicle, fuel_source: source, starts_at: start } = form.elements;
   const DAYS = 31; // as travel.REFUEL_DAYS
   const special = form.querySelector("[data-special-km]");
 
   function update() {
     form.querySelector("[data-private-car]").hidden = transport.value !== "private_car";
-    form.querySelector("[data-abroad]").hidden = !foreign.checked;
     if (!vehicle) return;
     const label = vehicle.selectedOptions[0].dataset.special;
     special.hidden = !label;

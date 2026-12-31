@@ -345,9 +345,10 @@ Pri vypnutom počítači sa nestiahne nič, preto maj v portáli poštára zapnu
 Na stránke **Cesty** eviduješ pracovné cesty zamestnancov a konateľov. Každý rok je prehľad mesiacov so súčtami, po rozbalení mesiaca vidíš jeho cesty a výkazy na úhradu. Náhrady sa počítajú podľa zákona č. 283/2002 Z. z.
 
 1. V **Ľudia, vozidlá a sadzby** pridaj ľudí a ich súkromné vozidlá so spotrebou z dokladu vozidla.
-2. Pridaj cestu: termín, odkiaľ a kam, účel, dopravu a posádku. Pri súkromnom vozidle aj kilometre a tankovanie alebo cenu paliva, pri zahraničnej ceste krajinu, dennú sadzbu a časy prechodu hranice.
+2. Pridaj cestu: termín, odkiaľ a kam, krajinu, účel, dopravu a posádku. Pri súkromnom vozidle aj kilometre a tankovanie alebo cenu paliva.
+   - **Zahraničné stravné** sa nastaví podľa krajiny. Zadáš čas vstupu do krajiny a návratu do SR, základná sadzba sa vyplní z opatrenia č. 401/2012 Z. z. Ak cesta viedla cez viac krajín, pridaj každú z nich aj s tranzitom. Za každý deň sa použije sadzba krajiny, v ktorej bolo najviac hodín, pri rovnosti tá vyššia (§ 13 ods. 5). Sadzba v inej mene, napríklad v českých korunách, sa prepočíta kurzom Európskej centrálnej banky platným k prvému dňu mesiaca, v ktorom sa cesta začala. Sadzbu aj kurz môžeš prepísať. Predvolené percento vreckového nastavíš v **Ľudia, vozidlá a sadzby**.
    - **Cena paliva** sa pri voľbe Štatistický úrad načíta sama podľa dňa, keď cesta začala. Úrad zverejňuje týždenné priemery s oneskorením, preto pri čerstvej ceste cena ešte môže chýbať. Pri elektrine si vyberieš druh nabíjania. Cenu môžeš zadať aj ručne.
-   - **Časté trasy** pridáš v **Ľudia, vozidlá a sadzby** alebo priamo z uloženej cesty. Pri novej ceste potom trasu vyberieš a vyplní sa odkiaľ a kam, účel, vozidlo a kilometre. Navrchu sú trasy s vyššou prioritou. Pri ceste z bločkov sa použije sama, ak sedí cieľ.
+   - **Časté trasy** pridáš v **Ľudia, vozidlá a sadzby** alebo priamo z uloženej cesty. Pri novej ceste potom trasu vyberieš a vyplní sa odkiaľ a kam, krajina, účel, vozidlo a kilometre. Navrchu sú trasy s vyššou prioritou. Pri ceste z bločkov sa použije sama, ak sedí cieľ.
    - **Pravidelné cesty** vytvoríš naraz, napríklad zo Stupavy do Nitry každý utorok a štvrtok. Vyberieš dni v týždni, obdobie, trasu, dopravu a posádku. Aplikácia ukáže zoznam dní, vynechá dni pracovného pokoja na Slovensku alebo v Rakúsku a dni, keď už niekto z posádky alebo vozidlo cestuje. Vytvoria sa iba cesty, ktoré potvrdíš. Nastavenie zostane uložené na ďalší mesiac. Čakajúce [bločky](#bločky) uvidíš pri dňoch, ku ktorým patria, a pri vytvorení ciest sa hneď priradia. Deň s bločkom z iného miesta zostane neoznačený. Bločky z iných dní a miest zoznam ponúkne ako ďalšie cesty, takže celé obdobie potvrdíš naraz. Víkendy a sviatky sú pri nich vyznačené a samy sa neoznačia. Pri súkromnom vozidle sa cena paliva doplní zo Štatistického úradu, pri služobnom doplníš tachometer po cestách naraz v knihe jázd.
 3. V detaile cesty zaškrtni jedlá, ktoré boli zadarmo, a prilož doklady (PDF, JPG, PNG alebo WEBP). Pri doklade urči, kto ho zaplatil. Čo zaplatila firma, sa nepreplatí.
 4. Po skončení mesiaca skontroluj upozornenia, mesiac uzavri a stiahni podklady:
@@ -362,14 +363,15 @@ Hore vyberieš rok a osobu. Pri vybranej osobe vidíš iba jej cesty a sumy, kto
 Aplikácia upozorní, keď je človek alebo vozidlo v rovnakom čase na dvoch cestách, ten istý súbor je priložený viackrát, doklad nie je z času cesty alebo k výdavku chýba súbor. Uložiť cestu sa dá aj s upozornením.
 
 - **Súkromné vozidlo:** náhradu dostane jeho majiteľ, ktorý musí byť v posádke. Skladá sa zo základnej náhrady za kilometer, ktorá pokrýva aj opotrebovanie, a z náhrady za palivo. Doklad o tankovaní preto slúži iba na preukázanie ceny a nepreplatí sa. Patrí k vozidlu, takže jedno tankovanie vyberieš pri viacerých cestách. Zákon žiada písomnú dohodu o používaní vozidla.
-- **Sadzby:** aplikácia pozná sumy platné od 1. 12. 2025. Keď ministerstvo vyhlási nové, pridaj ich ručne alebo aktualizuj aplikáciu.
+- **Sadzby:** aplikácia pozná sumy platné od 1. 12. 2025. Keď ministerstvo vyhlási nové, pridaj ich ručne alebo aktualizuj aplikáciu. Sadzby v zahraničí pozná v znení od 30. 1. 2026, novú zadáš priamo pri ceste.
 - **Zaokrúhľovanie pri zahraničnej ceste.** Stravné v zahraničí a vreckové sa vo výkaze zobrazujú aj so zlomkami centa. Celková suma za každú osobu a cestu sa zaokrúhli nahor na cent. Rozdiel uvádza výkaz aj príloha v Exceli. Mesiace uzavreté vo vývojovej verzii so schémou 13 zachovajú pôvodný výpočet až do opätovného otvorenia.
 - **Mesiac:** cesta patrí do mesiaca, v ktorom sa skončila.
 - **Doklady** sú v databáze firmy. Fotky sa zmenšia na 2000 px, preto si originály nechaj. V zálohe e-mailom je najviac 12 MB najnovších súborov, úplnú kópiu urobíš cez **Firmy → Exportovať**.
 
 Čo výpočet nepokrýva:
 
-- viac krajín na jednej ceste, sadzby v inej mene ako euro a preddavky,
+- výplatu v inej mene ako euro a preddavky,
+- vyššie sadzby v zahraničí pre mobilných zamestnancov v cestnej doprave a návrat do SR počas jednej cesty,
 - sčítanie krátkych ciest a osobitné dohody pri povolaniach s častou zmenou pracoviska (§ 5 ods. 4 a 5),
 - plug-in hybridy a vozidlá na dve palivá, pri ktorých sa náhrada dohaduje osobitne (§ 7 ods. 7 a 8),
 - presný čas v deň zmeny letného času, ráta sa ako 24 hodín.

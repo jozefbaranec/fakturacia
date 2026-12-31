@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_travel_countries.html" as countries %}
 {% block title %}Pravidelné cesty{% endblock %}
 {% macro names(receipts) %}<span class="muted">{% for r in receipts %}{{ r.found.merchant or travel.DOCUMENT_KINDS[r.form.kind].label }}{% if r.found.city %}, {{ r.found.city }}{% endif %}{% if r.found.total %} {{ r.found.total|replace('.', ',') }} {{ '€' if r.found.currency == 'EUR' else r.found.currency }}{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</span>{% endmacro %}
 {% block content %}
@@ -27,6 +28,7 @@
     {% include "_travel_route_select.html" %}
     <label class="span2">Odkiaľ <input name="origin" value="{{ t.origin }}" required></label>
     <label class="span2">Kam <input name="destination" value="{{ t.destination }}" required></label>
+    {{ countries.destination(t.country) }}
     <label class="span2">Účel cesty <input name="purpose" value="{{ t.purpose }}" required placeholder="napr. rokovanie s klientom"></label>
     <label class="span2">Doprava <select name="transport" required>{% if not t.transport %}<option value="">Vyber</option>{% endif %}
       {% for key, label in travel.TRANSPORT.items() %}<option value="{{ key }}" {{ 'selected' if t.transport == key }}>{{ label }}</option>{% endfor %}</select></label>
@@ -45,17 +47,16 @@
       <p class="span4 muted">Cena paliva sa ku každej ceste doplní zo <a href="{{ prices_page }}" target="_blank" rel="noopener noreferrer">Štatistického úradu</a>, preto netreba bloček z tankovania.</p>
     </div>{% else %}<p>Zatiaľ nemáš žiadne vozidlo. <a href="{{ P }}/cesty/udaje#vozidla">Pridať vozidlo</a></p>{% endif %}
   </section>
-  <section class="travel-card card">
-    <label class="check"><input type="checkbox" name="foreign" value="1" {{ 'checked' if t.foreign == '1' }}> Zahraničná cesta</label>
-    <div class="grid4 abroad" data-abroad>
-      <label class="span2">Krajina <input name="country" value="{{ t.country }}"></label>
-      <label>Stravné na deň v eurách <input name="abroad_rate" value="{{ t.abroad_rate }}" inputmode="decimal"></label>
-      <label>Vreckové v % (najviac 40) <input name="pocket_percent" value="{{ t.pocket_percent or '0' }}" inputmode="decimal"></label>
-      <label class="span2">Odchod zo SR <input type="time" name="border_out" value="{{ t.border_out }}"></label>
-      <label class="span2">Návrat do SR <input type="time" name="border_back" value="{{ t.border_back }}"></label>
-      <p class="span4 muted">Čas prechodu hranice, pri lietadle odlet zo SR a prílet do SR. Základnú sadzbu krajiny nájdeš v opatrení Ministerstva financií č. 401/2012 Z. z. v aktuálnom znení.</p>
+  <fieldset class="travel-card card abroad" data-abroad {{ 'hidden disabled' if not t.country }}>
+    <h2>Zahraničné stravné</h2>
+    <div class="grid4">
+      <label>Odchod zo SR <input type="time" name="border_out" value="{{ t.border_out }}" required></label>
+      <label>Návrat do SR <input type="time" name="border_back" value="{{ t.border_back }}" required></label>
+      <label><span data-rate-label>Stravné na deň</span> <input name="abroad_rate" value="{{ t.abroad_rate }}" inputmode="decimal" required></label>
+      <label>Vreckové v % (najviac 40) <input name="pocket_percent" value="{{ (t.pocket_percent if t.country) or pocket_percent }}" inputmode="decimal"></label>
+      <p class="span4 muted">Čas prechodu hranice, pri lietadle odlet zo SR a prílet do SR. Iná mena sa prepočíta kurzom Európskej centrálnej banky. Cestu cez viac krajín po vytvorení uprav alebo ju zadaj samostatne.</p>
     </div>
-  </section>
+  </fieldset>
   <div class="actions-bar"><button class="btn{{ ' primary' if not days }}" name="akcia" value="dni" formaction="{{ P }}/cesty/pravidelne#dni">Ukázať dni</button></div>
   {% if days %}
   <section class="travel-card card" id="dni" data-days>

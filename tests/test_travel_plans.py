@@ -1,9 +1,10 @@
 from datetime import date, timedelta
+from decimal import Decimal as D
 
 import pytest
 from starlette.datastructures import FormData
 
-from app import db, fuel_prices, holidays, logbook, profiles, receipts, travel, travel_plans
+from app import db, exchange_rates, fuel_prices, holidays, logbook, profiles, receipts, travel, travel_plans
 from app.main import app
 from tests.web_client import FormClient
 
@@ -90,7 +91,8 @@ def test_overlap_within_the_list(jana):
 @pytest.mark.parametrize("values, error", [
     ({"last": "2026-11-01"}, "po jeho začiatku"), ({"last": "2028-01-01"}, "najviac rok"), ({"weekdays": ""}, "Dni v týždni"),
     ({"purpose": ""}, "Účel"), ({"leaves_at": ""}, "Odchod"), ({"returns_at": "06:00"}, "Koniec cesty"), ({"nights": "-1"}, "nocí"),
-    ({"transport": ""}, "Doprava"), ({"transport": "private_car"}, "Vozidlo"), ({"foreign": "1", "border_out": "09:00", "border_back": "14:00"}, "Krajina"),
+    ({"transport": ""}, "Doprava"), ({"transport": "private_car"}, "Vozidlo"), ({"country": "Rakúsko", "border_back": "14:00"}, "Odchod zo SR"),
+    ({"country": "Rakúsko", "border_out": "06:00", "border_back": "14:00"}, "v čase cesty"),
 ])
 def test_wrong_settings(jana, values, error):
     with pytest.raises(ValueError, match=error):
@@ -136,10 +138,19 @@ def test_unavailable_service_is_asked_once(jana, vehicle, monkeypatch):
 
 
 def test_abroad(jana):
-    travel_plans.create(form(jana, weekdays="0", free=("sk", "at"), days=("2026-12-07",), destination="Viedeň", foreign="1", country="Rakúsko",
-                             abroad_rate="45", border_out="08:15", border_back="13:45"))
+    travel_plans.create(form(jana, weekdays="0", free=("sk", "at"), days=("2026-12-07",), destination="Viedeň", country="Rakúsko",
+                             border_out="08:15", border_back="13:45"))
     [trip] = travel.in_month("2026-12")
-    assert (trip.abroad_from, trip.abroad_to, trip.country) == ("2026-12-07T08:15", "2026-12-07T13:45", "Rakúsko")
+    [stay] = trip.stays
+    assert (stay["entered"], trip.abroad_to, trip.country, stay["eur"]) == ("2026-12-07T08:15", "2026-12-07T13:45", "Rakúsko", 45)
+
+
+def test_abroad_in_another_currency(jana, monkeypatch):
+    monkeypatch.setattr(exchange_rates, "for_trip", lambda currency, day: {("CZK", 12): D("24.357")}[currency, day.month])
+    travel_plans.create(form(jana, weekdays="0", days=("2026-12-07",), destination="Brno", country="Česko", border_out="08:00", border_back="14:01"))
+    [trip] = travel.in_month("2026-12")
+    assert trip.stays[0] | {"entered": ""} == {"country": "Česko", "entered": "", "rate": "600", "currency": "CZK", "exchange": "24.357", "eur": D("24.6336")}
+    assert trip.total == D("12.32")
 
 
 def test_page(client, jana):

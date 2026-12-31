@@ -24,18 +24,18 @@ def export(month: str) -> bytes:
     names = {p["id"]: p["name"] for p in travel.people()}
     shares = [["Cesta č.", "Meno", "Začiatok", "Koniec", "Odkiaľ", "Kam", "Krajina", "Účel", "Doprava", "Vozidlo", "Kilometre", "Sadzba za km",
                "Náhrada za km", "Cena paliva", "Zdroj ceny paliva", "Palivo", "Stravné", "Vreckové", "Výdavky", "Zaokrúhlenie", "Spolu", "Na kontrolu"]]
-    days = [["Cesta č.", "Meno", "Dátum", "Kam", "Hodiny v SR", "Hodiny v zahraničí", "Jedlo zadarmo", "Stravné v SR", "Stravné v zahraničí", "Vreckové"]]
+    days = [["Cesta č.", "Meno", "Dátum", "Kam", "Hodiny v SR", "Hodiny v zahraničí", "Sadzba krajiny", "Jedlo zadarmo", "Stravné v SR", "Stravné v zahraničí", "Vreckové"]]
     documents = [["Cesta č.", "Dátum", "Kam", "Druh", "Popis", "Suma", "Zaplatil", "Preplatí sa", "Súbor"]]
     for t in trips:
         for person, share in t.shares:
             drive = share.drive
-            shares.append([numbers[t.id], person["name"], t.start, t.end, t.origin, t.destination, t.country, t.purpose, t.transport_label,
+            shares.append([numbers[t.id], person["name"], t.start, t.end, t.origin, t.destination, t.countries, t.purpose, t.transport_label,
                            *([t.vehicle["plate"], drive.km, drive.rate, money(drive.basic), round(drive.price, 4),
                               travel.FUEL_SOURCES[t.fuel_source], money(drive.fuel)] if drive else [""] * 7),
                            share.meals, share.pocket, money(share.expenses), share.rounding, money(share.total), " ".join(t.warnings)])
             for d in share.days:
                 free = t.free_meals.get(person["id"], {}).get(d.day, ())
-                days.append([numbers[t.id], person["name"], d.day, t.destination, d.hours.quantize(rules.CENT), d.hours_abroad.quantize(rules.CENT),
+                days.append([numbers[t.id], person["name"], d.day, t.destination, d.hours.quantize(rules.CENT), d.hours_abroad.quantize(rules.CENT), d.country,
                              ", ".join(label for k, label in rules.MEALS.items() if k in free), money(d.meals), d.meals_abroad, d.pocket])
         for d in t.documents:
             documents.append([numbers[t.id], date.fromisoformat(d["issued_on"]), t.destination, travel.DOCUMENT_KINDS[d["kind"]].label, d["note"],

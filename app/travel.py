@@ -21,6 +21,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from . import db
 from . import travel_rules as rules
 from .calc import dec, parse_amount
+from .country_rates import COUNTRIES
 from .invoices import _iso_date
 from .travel_rules import ZERO
 
@@ -179,12 +180,13 @@ def save_route(route_id: int | None, form) -> int:
         "priority": int(_choice(form, "priority", {str(p) for p in PRIORITIES}, "Priorita")),
         "origin": _required(form, "origin", "Odkiaľ"), "destination": _required(form, "destination", "Kam"),
         "purpose": _text(form, "purpose"), "vehicle_id": vehicle["id"] if vehicle else None, "km": km,
-        "special_km": special if vehicle and rules.NORMS[vehicle["norm"]].special else 0})
+        "special_km": special if vehicle and rules.NORMS[vehicle["norm"]].special else 0,
+        "country": _text(form, "country")})
 
 
 def route_of(trip: Trip) -> dict | None:
     """The frequent route the trip would be saved as, None when it is already there."""
-    row = {k: trip.row[k] for k in ("origin", "destination", "vehicle_id", "km", "special_km")}
+    row = {k: trip.row[k] for k in ("origin", "destination", "vehicle_id", "km", "special_km", "country")}
     if any(all(r[k] == v for k, v in row.items()) for r in routes()):
         return None
     return row | {"purpose": trip.row["purpose"], "priority": 2}
@@ -370,8 +372,17 @@ class Trip:
     @property
     def abroad(self) -> rules.Abroad | None:
         r = self.row
-        return rules.Abroad(datetime.fromisoformat(r["abroad_from"]), datetime.fromisoformat(r["abroad_to"]),
-                            dec(r["abroad_rate"]), dec(r["pocket_percent"])) if r["country"] else None
+        return rules.Abroad(tuple(rules.Stay(s["country"], datetime.fromisoformat(s["entered"]), s["eur"]) for s in self.stays),
+                            datetime.fromisoformat(r["abroad_to"]), dec(r["pocket_percent"])) if self.stays else None
+
+    @cached_property
+    def stays(self) -> list[dict]:
+        """Countries in the order of the trip, eur: the daily rate."""
+        return [s | {"eur": rules.in_eur(dec(s["rate"]), dec(s["exchange"]))} for s in json.loads(self.row["stays_json"])]
+
+    @property
+    def countries(self) -> str:
+        return ", ".join(dict.fromkeys(s["country"] for s in self.stays))
 
     @cached_property
     def drive(self) -> rules.Drive | None:
@@ -550,7 +561,7 @@ def check(trip_id: int | None, form, file: tuple[str, bytes] = ("", b""), more_r
         "origin": _required(form, "origin", "Odkiaľ"), "destination": _required(form, "destination", "Kam"),
         "purpose": _required(form, "purpose", "Účel cesty"), "transport": transport, "note": _text(form, "note"),
         "vehicle_id": None, "vehicle_json": "{}", "km": 0, "special_km": 0, "trailer": 0, "fuel_prices": "", "fuel_source": "",
-        "country": "", "abroad_from": "", "abroad_to": "", "abroad_rate": "", "pocket_percent": "0",
+        "country": "", "stays_json": "[]", "abroad_to": "", "pocket_percent": "0",
     }
     if transport == PRIVATE_CAR:
         values |= _drive_values(form, crew, known)
@@ -562,7 +573,7 @@ def check(trip_id: int | None, form, file: tuple[str, bytes] = ("", b""), more_r
             if not chosen and not new_refuels:
                 raise ValueError("Tankovanie: vyber aspoň jedno zo zoznamu alebo pridaj nové.")
             values["fuel_prices"] = ";".join(r["price"] for r in chosen + new_refuels)
-    if form.get("foreign") == "1":
+    if _text(form, "country"):
         values |= _abroad_values(form, start, end)
     old = load(trip_id) if trip_id is not None else None
     if trip_id is not None and not old:
@@ -612,20 +623,53 @@ def _drive_values(form, crew: list[int], known: dict) -> dict:
             "trailer": int(form.get("trailer") == "1"), "fuel_prices": price, "fuel_source": source}
 
 
-def _abroad_values(form, start: datetime, end: datetime) -> dict:
-    crossed, returned = _moment(form, "abroad_from", "Odchod zo SR"), _moment(form, "abroad_to", "Návrat do SR")
-    if not start <= crossed < returned <= end:
-        raise ValueError("Odchod zo SR a návrat musia byť v čase cesty a v správnom poradí.")
+# fields of one country in the form of a trip, every one is sent as many times as there are countries
+STAY = ("country", "entered", "rate", "currency", "exchange")
+
+
+def stay_rows(form) -> list[dict]:
+    """Rows of the form as they were filled in."""
+    columns = [form.getlist(f"stay_{key}") for key in STAY]
+    return [dict(zip(STAY, (" ".join(str(v).split()) for v in row))) for row in zip(*columns)]
+
+
+def _stay_values(row: dict) -> dict:
+    if not (country := row["country"]):
+        raise ValueError("Krajiny na ceste: vyber krajinu.")
+    entered = _moment(row, "entered", f"{country}, vstup do krajiny")
+    known = COUNTRIES.get(country)
+    # trips from older versions have all rates in EUR
+    currency = known.currency if known and row["currency"] != "EUR" else "EUR"
+    rate = _positive(row["rate"], f"{country}, stravné na deň", 100_000)
+    exchange = _positive(row["exchange"], f"{country}, kurz {currency}", 100_000) if currency != "EUR" else 1
+    return {"country": country, "entered": entered.isoformat(timespec="minutes"), "rate": str(rate), "currency": currency, "exchange": str(exchange)}
+
+
+def percent(value: str) -> str:
     try:
-        pocket = dec(form.get("pocket_percent"))
+        pocket = dec(value)
     except ValueError as e:
         raise ValueError("Vreckové: zadaj platné číslo.") from e
     if not 0 <= pocket <= 40:
         raise ValueError("Vreckové môže byť najviac 40 % stravného (§ 14).")
-    return {"country": _required(form, "country", "Krajina"), "abroad_from": crossed.isoformat(timespec="minutes"),
-            "abroad_to": returned.isoformat(timespec="minutes"),
-            "abroad_rate": str(_positive(form.get("abroad_rate"), "Základná sadzba stravného", 1000)),
-            "pocket_percent": str(pocket)}
+    return str(pocket)
+
+
+def _abroad_values(form, start: datetime, end: datetime) -> dict:
+    country, stays = _text(form, "country"), sorted((_stay_values(r) for r in stay_rows(form)), key=lambda s: s["entered"])
+    if country not in {s["country"] for s in stays}:
+        raise ValueError(f"Krajiny na ceste: chýba cieľ {country}.")
+    returned = _moment(form, "abroad_to", "Návrat do SR").isoformat(timespec="minutes")
+    times = [s["entered"] for s in stays]
+    if not (start.isoformat(timespec="minutes") <= times[0] and times[-1] < returned <= end.isoformat(timespec="minutes")):
+        raise ValueError("Vstup do krajín a návrat do SR musia byť v čase cesty a návrat ako posledný.")
+    if len(set(times)) < len(times):
+        raise ValueError("Do dvoch krajín sa nedá vstúpiť v rovnakom čase.")
+    rate_of = {}
+    for s in stays:
+        if rate_of.setdefault(s["country"], (dec(s["rate"]), s["currency"], dec(s["exchange"]))) != (dec(s["rate"]), s["currency"], dec(s["exchange"])):
+            raise ValueError(f"{s['country']}: sadzba a kurz musia byť pri každom vstupe rovnaké.")
+    return {"country": country, "stays_json": db.dumps(stays), "abroad_to": returned, "pocket_percent": percent(form.get("pocket_percent"))}
 
 
 def _current_trip(trip: Trip) -> Trip:

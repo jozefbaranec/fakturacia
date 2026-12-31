@@ -7,6 +7,7 @@
     if (!data.origin) return;
     form.elements.origin.value = data.origin;
     form.elements.destination.value = data.destination;
+    form.elements.country.value = data.country;
     if (data.purpose) form.elements.purpose.value = data.purpose;
     const vehicle = form.elements.vehicle_id;
     if (!vehicle || !data.vehicle_id) return;

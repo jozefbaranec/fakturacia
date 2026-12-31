@@ -59,12 +59,38 @@ _REDUCTION = {BREAKFAST: Decimal("0.25"), LUNCH: Decimal("0.40"), DINNER: Decima
 
 
 @dataclass(frozen=True)
+class Stay:
+    """In one country until the start of the next one."""
+    country: str
+    start: datetime  # crossing of the border or departure of the plane (§ 13 ods. 5, § 16)
+    rate: Decimal    # EUR a day
+
+
+@dataclass(frozen=True)
 class Abroad:
-    """Part of the trip outside Slovakia (§ 13), in one country with a daily rate in EUR."""
-    start: datetime  # crossing of the border or departure of the plane (§ 16)
+    """Part of the trip outside Slovakia (§ 13)."""
+    stays: tuple[Stay, ...]  # in order
     end: datetime
-    rate: Decimal
     pocket_percent: Decimal = Decimal(0)  # vreckové, at most 40 % (§ 14)
+
+    @property
+    def start(self) -> datetime:
+        return self.stays[0].start
+
+    def decisive(self, day: date) -> Stay | None:
+        """The country with the most hours that day, of equal ones the better for the traveller (§ 13 ods. 5)."""
+        spent: dict[str, int] = {}
+        stays = {}
+        for stay, end in zip(self.stays, [*(s.start for s in self.stays[1:]), self.end]):
+            if seconds := _seconds(stay.start, end, day):
+                spent[stay.country] = spent.get(stay.country, 0) + seconds
+                stays[stay.country] = stay
+        return stays[max(spent, key=lambda c: (spent[c], stays[c].rate))] if spent else None
+
+
+def in_eur(rate: Decimal, exchange: Decimal) -> Decimal:
+    """exchange: units of the currency for 1 EUR. Rounded up to four decimals, so that the statement can be checked by hand."""
+    return rate if exchange == 1 else (rate / exchange).quantize(Decimal("0.0001"), rounding=ROUND_CEILING)
 
 
 @dataclass(frozen=True)
@@ -75,6 +101,7 @@ class Day:
     meals: Decimal          # domestic allowance in EUR
     meals_abroad: Decimal
     pocket: Decimal
+    country: str = ""       # whose rate was used
 
     @property
     def total(self) -> Decimal:
@@ -121,7 +148,8 @@ def allowance(start: datetime, end: datetime, rates: list[Rates], *, abroad: Abr
             inside = _hours(whole) - outside
         current = rates_on(day.isoformat(), rates)
         domestic = _domestic(inside, current)
-        foreign = _foreign(outside, abroad.rate) if abroad else ZERO
+        stay = abroad.decisive(day) if abroad else None
+        foreign = _foreign(outside, stay.rate) if stay else ZERO
         # Keep fractions of a cent until settlement per person and trip (§ 36 ods. 13).
         # Only previously closed months from schema 13 used daily rounding, and the hours above.
         if daily_rounding:
@@ -129,12 +157,12 @@ def allowance(start: datetime, end: datetime, rates: list[Rates], *, abroad: Abr
         pocket = foreign * abroad.pocket_percent / 100 if abroad else ZERO
         part = sum((_REDUCTION[m] for m in (free_meals or {}).get(day, ())), Decimal(0))
         if foreign:
-            foreign = max(ZERO, foreign - part * abroad.rate)
+            foreign = max(ZERO, foreign - part * stay.rate)
         elif domestic:
             domestic = max(ZERO, up(domestic - part * current.meals[2]))
         if daily_rounding:
             foreign, pocket = up(foreign), up(pocket)
-        found.append(Day(day, inside, outside, domestic, foreign, pocket))
+        found.append(Day(day, inside, outside, domestic, foreign, pocket, stay.country if stay else ""))
     return found
 
 

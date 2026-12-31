@@ -781,6 +781,8 @@ def trip_proposal(chosen: list[Receipt], home: str) -> tuple[dict, set[int]]:
         crew.add(next(v["person_id"] for v in travel.vehicles() if str(v["id"]) == vehicle_id))
     # a frequent route is mostly by car, so a ticket rules it out
     route = next((r for r in travel.routes() if values["destination"] and _plain(r["destination"]) == _plain(values["destination"])), None)
+    if route:
+        values["country"] = route["country"]
     if route and not any(r.form["kind"] == "ticket" for r in chosen):
         values |= {"origin": route["origin"], "destination": route["destination"], "purpose": route["purpose"]}
         if not vehicle_id and not company and route["vehicle_id"] and not route["vehicle_archived"]:

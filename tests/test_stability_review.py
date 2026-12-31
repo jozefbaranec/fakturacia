@@ -7,7 +7,7 @@ import pytest
 from app import db, logbook, travel
 from app import travel_rules as rules
 from tests.test_logbook import client  # noqa: F401
-from tests.test_travel import by_car, car, firm, form, jana, refuel, with_refuels  # noqa: F401
+from tests.test_travel import abroad, by_car, car, firm, form, jana, join, refuel, with_refuels  # noqa: F401
 
 RATES = {"meals_5": "10", "meals_12": "15", "meals_18": "22", "car": "0.3", "motorcycle": "0.1"}
 
@@ -16,7 +16,7 @@ def test_exactly_five_domestic_hours_beside_foreign_ones():
     """10:20 in all and 5:20 abroad: subtracting rounded hours gave 4.999… hours in Slovakia and no allowance."""
     start = datetime(2026, 12, 10, 6)
     end = start + timedelta(hours=10, minutes=20)
-    abroad = rules.Abroad(start + timedelta(hours=5), end, D("45"))
+    abroad = rules.Abroad((rules.Stay("Rakúsko", start + timedelta(hours=5), D("45")),), end)
     [day] = rules.allowance(start, end, rules.PUBLISHED, abroad=abroad)
     assert (day.hours, day.meals, day.meals_abroad) == (5, D("9.80"), D("11.25"))
 
@@ -31,8 +31,8 @@ def test_average_of_three_fuel_prices_adds_no_cent(jana, car):
 
 def test_month_closed_by_the_first_calculation_keeps_its_amounts(jana):
     """The statement may already be paid. The exact calculation is used once the month is opened."""
-    travel.save(None, form(jana, starts_at="2026-11-10T06:00", ends_at="2026-11-10T16:20", foreign="1", country="Rakúsko",
-                           abroad_from="2026-11-10T11:00", abroad_to="2026-11-10T16:20", abroad_rate="45", pocket_percent="0"))
+    travel.save(None, join(form(jana, starts_at="2026-11-10T06:00", ends_at="2026-11-10T16:20"),
+                           abroad(("Rakúsko", "2026-11-10T11:00"), back="2026-11-10T16:20")))
     travel.close("2026-11")
     with db.tx() as c:
         c.execute("UPDATE travel_closed_months SET daily_rounding = 1")
