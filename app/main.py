@@ -1354,11 +1354,11 @@ async def trip_rides_add(request: Request, trip_id: int):
 
 # regular trips
 
-def _plan_page(request: Request, values: dict, days: list[travel_plans.Day] = (), chosen: set[str] = frozenset(), **ctx) -> HTMLResponse:
-    """values: settings with the period, chosen: the days to mark"""
-    ctx = {"prices": {}, "shown": ""} | ctx
+def _plan_page(request: Request, values: dict, found: travel_plans.Overview | None = None, chosen: set[str] = frozenset(), **ctx) -> HTMLResponse:
+    """values: settings with the period, chosen: the days and trips from receipts to mark, given: what the user filled in for them"""
+    ctx = {"given": {}, "shown": ""} | ctx
     return render(request, "travel_plan.html", t=values, lists={k: values.get(k) or [] for k in ("crew", "weekdays", "holidays")},
-                  days=days, chosen=chosen, saved=travel_plans.plans(), plans=travel_plans, holidays=holidays, routes=travel.routes(),
+                  found=found, days=found.days if found else [], chosen=chosen, saved=travel_plans.plans(), plans=travel_plans, holidays=holidays, routes=travel.routes(),
                   people=[p for p in travel.people() if not p["archived"]], vehicles=[v for v in travel.vehicles() if not v["archived"]],
                   prices_page=fuel_prices.PAGE, **ctx)
 
@@ -1383,27 +1383,28 @@ def plan_page(request: Request, pouzit: int | None = None):
 async def plan_submit(request: Request):
     form = await request.form()
     values = travel_plans.settings(form) | {k: form.get(k) or "" for k in ("first", "last")}
-    shown, err, wanted = travel_plans.fingerprint(form), "", set(form.getlist("days"))
+    shown, err, wanted = travel_plans.fingerprint(form), "", set(form.getlist("days")) | set(form.getlist("extras"))
     same = form.get("shown") == shown
     if form.get("akcia") == "vytvorit":
         if same:
             try:
-                count = await run_in_threadpool(travel_plans.create, form)
-                return redirect(f"/cesty?mesiac={max(wanted)[:7]}", msg=f"Vytvorené cesty: {count}")
+                count, problems = await run_in_threadpool(travel_plans.create, form)
+                return redirect(f"/cesty?mesiac={max(form.getlist('days') or [values['last']])[:7]}", msg=f"Vytvorené cesty: {count}",
+                                err=f"Niektoré bločky sa nepodarilo priradiť. {' '.join(problems)}" if problems else "")
             except ValueError as e:
                 err = str(e)
         else:
             err = "Nastavenie sa zmenilo. Skontroluj dni a potvrď ich znova."
     try:
-        days = await run_in_threadpool(travel_plans.propose, form)
+        found = await run_in_threadpool(travel_plans.overview, form)
     except ValueError as e:
         return _plan_page(request, values, err=err or str(e))
-    if not days:
+    if not found.days:
         return _plan_page(request, values, err="V tomto období taký deň nie je.")
-    free = {d.id for d in days if not d.skipped}
-    prices = {d.id: form.get(f"price_{d.id}") or "" for d in days} if same else {}
-    ready = {d.id for d in days if d.id in free and (d.price or values["transport"] != travel.PRIVATE_CAR)}
-    return _plan_page(request, values, days, free & wanted if same else ready, shown=shown, prices=prices, err=err)
+    free = {d.id for d in found.days if not d.skipped} | {e.id for e in found.extras if not e.problem}
+    ready = {d.id for d in found.days if d.id in free and not d.conflict and (d.price or values["transport"] != travel.PRIVATE_CAR)}
+    ready |= {e.id for e in found.extras if e.complete}
+    return _plan_page(request, values, found, free & wanted if same else ready, shown=shown, given=dict(form) if same else {}, err=err)
 
 
 @app.post("/cesty/pravidelne/{plan_id}/zmazat")

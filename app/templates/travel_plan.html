@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Pravidelné cesty{% endblock %}
+{% macro names(receipts) %}<span class="muted">{% for r in receipts %}{{ r.found.merchant or travel.DOCUMENT_KINDS[r.form.kind].label }}{% if r.found.city %}, {{ r.found.city }}{% endif %}{% if r.found.total %} {{ r.found.total|replace('.', ',') }} {{ '€' if r.found.currency == 'EUR' else r.found.currency }}{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</span>{% endmacro %}
 {% block content %}
 <div class="head-row"><h1>Pravidelné cesty</h1><div class="btns"><a class="btn" href="{{ P }}/cesty">Späť na cesty</a></div></div>
 {% if saved %}<section class="travel-card card"><h2>Naposledy použité</h2>
@@ -60,11 +61,30 @@
   <section class="travel-card card" id="dni" data-days>
     <input type="hidden" name="shown" value="{{ shown }}">
     <h2>Dni</h2>
-    <p>Nechaj označené iba dni, keď sa cesta naozaj uskutočnila alebo je naplánovaná.</p>
+    <p>Nechaj označené iba dni, keď sa cesta naozaj uskutočnila alebo je naplánovaná.{% if found.with_receipts %} Uvedené bločky sa k ceste priradia hneď.{% endif %}</p>
     <table class="list plan-days"><tbody>
     {% for d in days %}<tr><td><label class="check"><input type="checkbox" name="days" value="{{ d.id }}" {{ 'disabled' if d.skipped else ('checked' if d.id in chosen) }}> {{ d.day|d }} <span class="muted">{{ d.weekday }}</span></label></td>
-      <td>{% if d.skipped %}<span class="muted">{{ d.skipped }}</span>{% elif t.transport == travel.PRIVATE_CAR %}<label class="plan-price">Cena paliva <input name="price_{{ d.id }}" value="{{ prices[d.id] or d.price }}" inputmode="decimal" placeholder="1,549"></label>{% if d.note %}<span class="muted">{{ d.note }}</span>{% endif %}{% endif %}</td></tr>{% endfor %}
+      {% if found.with_receipts %}<td>{% if d.conflict %}<span class="badge partial">{{ d.conflict }}</span>{% elif d.receipts %}{{ names(d.receipts) }}<input type="hidden" name="seen_{{ d.id }}" value="{{ d.ids }}">
+        {%- elif not d.skipped and not d.to_check %}<span class="muted">bez bločku</span>{% endif %}
+        {% for r in d.to_check %}<a href="{{ P }}/cesty/blocky#blocek-{{ r.row.id }}" target="_blank">Skontroluj: {{ r.found.merchant or r.row.filename }}</a> {% endfor %}</td>{% endif %}
+      <td>{% if d.skipped %}<span class="muted">{{ d.skipped }}</span>{% elif d.receipt_price %}<span class="muted">Cena paliva z bločku {{ d.price }} €</span>
+        {%- elif t.transport == travel.PRIVATE_CAR %}<label class="plan-price">Cena paliva <input name="price_{{ d.id }}" value="{{ given['price_' ~ d.id] or d.price }}" inputmode="decimal" placeholder="1,549"></label>{% if d.note %}<span class="muted">{{ d.note }}</span>{% endif %}{% endif %}</td></tr>{% endfor %}
     </tbody></table>
+    {% if found.extras %}<h2>Ďalšie cesty podľa bločkov</h2>
+    <p>Bločky z iných dní alebo miest. Označ tie, ktoré boli pracovné, doplň účel a oprav časy, sú iba odhadnuté. Zahraničnú cestu otvor cez Upraviť podrobne.</p>
+    {% for e in found.extras %}{% set v, s = e['values'], e.suggestion %}<div class="suggestion plan-extra"><div>
+      <label class="check"><input type="checkbox" name="extras" value="{{ e.id }}" {{ 'disabled' if e.problem else ('checked' if e.id in chosen) }}> <span><b>{{ v.origin }} – {{ v.destination }}</b> {{ e.day|d }}{% if v.ends_at[:10] != v.starts_at[:10] %} – {{ v.ends_at[:10]|d }}{% endif %}
+        <span class="muted">{{ travel.TRANSPORT[v.transport] if v.transport }}</span>{% if e.rest %} <span class="badge partial">{{ e.rest }}</span>{% endif %}</span></label>
+      {{ names(s.receipts) }}
+      {% if e.problem %}<p class="muted">{{ e.problem }}</p>{% else %}<div class="grid4">
+        <label class="span2">Účel cesty <input name="purpose_{{ e.id }}" value="{{ given['purpose_' ~ e.id] or v.purpose }}"></label>
+        <label>Odchod <input type="time" name="leaves_{{ e.id }}" value="{{ given['leaves_' ~ e.id] or v.starts_at[11:] }}"></label>
+        <label>Návrat <input type="time" name="returns_{{ e.id }}" value="{{ given['returns_' ~ e.id] or v.ends_at[11:] }}"></label>
+        {% if e.private %}<label class="span2">Kilometre tam a späť <input name="km_{{ e.id }}" value="{{ given['km_' ~ e.id] or v.km }}" inputmode="decimal"></label>{% endif %}
+        {% if e.needs_price %}<label class="span2">Cena paliva <input name="price_{{ e.id }}" value="{{ given['price_' ~ e.id] or e.price }}" inputmode="decimal" placeholder="1,549"></label>{% if e.note %}<p class="span4 muted">{{ e.note }}</p>{% endif %}{% endif %}
+      </div>{% endif %}</div>
+      <a class="btn small" href="{{ P }}/cesty/nova?blocky={{ e.id }}" target="_blank">Upraviť podrobne</a></div>{% endfor %}{% endif %}
+    {% if found.left %}<p class="muted">V zozname nie sú všetky čakajúce bločky, napríklad tankovania mimo dňa cesty, neprečítané alebo bez miesta: {{ found.left }}. <a href="{{ P }}/cesty/blocky" target="_blank">Otvoriť bločky</a></p>{% endif %}
     <div class="actions-bar"><button class="btn primary" name="akcia" value="vytvorit">Vytvoriť cesty (<span data-count>{{ chosen|length }}</span>)</button></div>
   </section>{% endif %}
 </form>

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+_WEEKEND = {5: "sobota", 6: "nedeľa"}
 COUNTRIES = {"sk": "Slovensko", "at": "Rakúsko"}
 
 _FIXED = {
@@ -23,6 +24,12 @@ _FROM_EASTER = {  # days after Easter Sunday
     "at": {1: "Veľkonočný pondelok", 39: "Nanebovstúpenie Pána", 50: "Svätodušný pondelok", 60: "Božie telo"},
 }
 _WORKED = {date(2026, 5, 8), date(2026, 9, 15)}  # in Slovakia
+
+
+def rest(day: date, countries=("sk",)) -> str:
+    """Why people usually do not work on the day: a holiday or a weekend. Empty on working days."""
+    names = [f"{name(c, day)} ({COUNTRIES[c]})" for c in COUNTRIES if c in countries and name(c, day)]
+    return ", ".join(names) or _WEEKEND.get(day.weekday(), "")
 
 
 def easter(year: int) -> date:

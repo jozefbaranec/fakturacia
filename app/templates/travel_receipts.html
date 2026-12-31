@@ -72,7 +72,7 @@
   <p class="muted">K týmto bločkom nesedí žiadna uložená cesta. Návrh otvor, oprav časy, doplň účel a cestu ulož.</p>
   {% for s in suggestions %}{% set v = s['values'] %}<div class="suggestion"><div>
     <b>{{ v.origin or '?' }} – {{ v.destination }}</b> {{ v.starts_at[:10]|d }}{% if v.ends_at[:10] != v.starts_at[:10] %} – {{ v.ends_at[:10]|d }}{% endif %}
-    <span class="muted">{{ travel.TRANSPORT[v.transport] if v.transport else 'doprava nie je známa' }}{% if s.crew %}, {{ s.crew|join(', ') }}{% endif %}</span><br>
+    <span class="muted">{{ travel.TRANSPORT[v.transport] if v.transport else 'doprava nie je známa' }}{% if s.crew %}, {{ s.crew|join(', ') }}{% endif %}</span>{% if s.rest %} <span class="badge partial" title="Skontroluj, či to bola pracovná cesta">{{ s.rest }}</span>{% endif %}<br>
     <span class="muted">{% for r in s.receipts %}{{ r.found.merchant or travel.DOCUMENT_KINDS[r.form.kind].label }}{% if r.found.total %} {{ r.found.total|replace('.', ',') }} {{ '€' if r.found.currency == 'EUR' else r.found.currency }}{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</span></div>
     <a class="btn" href="{{ P }}/cesty/nova?blocky={{ s.ids }}">Skontrolovať a vytvoriť</a></div>{% endfor %}
 </section>{% endif %}
