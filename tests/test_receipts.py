@@ -590,6 +590,12 @@ def test_receipts_use_the_frequent_route(jana, car):
     assert "km" not in values and "transport" not in values and crew == set()
 
 
+def test_proposal_has_the_country_of_the_destination(jana):
+    add(found(city="Berlin", kind="accommodation"))
+    values, _ = receipts.trip_proposal(receipts.waiting(), "Bratislava")
+    assert (values["destination"], values["country"]) == ("Berlin", "Nemecko")
+
+
 # ---------- scanner ----------
 
 def osascript(monkeypatch, answer, pages=(), code=0):

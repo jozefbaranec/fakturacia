@@ -3,8 +3,9 @@ from datetime import date, datetime
 from decimal import Decimal as D
 
 import pytest
+from starlette.datastructures import FormData
 
-from app import db, exchange_rates, travel, travel_export
+from app import db, exchange_rates, places, travel, travel_export
 from app import travel_rules as rules
 from app.country_rates import COUNTRIES
 from app.main import app
@@ -165,3 +166,40 @@ def test_rate_for_the_form(firm, bank):
     client = FormClient(app, base_url="http://127.0.0.1")
     assert client.get("/p/firma/cesty/kurz?mena=CZK&den=2026-11-05").json() == {"rate": "24,353"}
     assert client.get("/p/firma/cesty/kurz?mena=XXX&den=2026-11-05").status_code == 404
+
+
+# ---------- countries by the destination ----------
+
+@pytest.mark.parametrize("destination, expected", [
+    ("Berlin", ["Nemecko"]), ("BERLÍN", ["Nemecko"]), ("10115 Berlin Mitte", ["Nemecko"]), ("A-1010 Wien", ["Rakúsko"]),
+    ("Berlin, Praha", ["Nemecko", "Česko"]), ("Viedeň a Graz", ["Rakúsko"]), ("Brno – Wrocław - Berlin", ["Česko", "Poľsko", "Nemecko"]),
+    ("Kolín", ["Česko"]), ("Kolín nad Rýnom", ["Nemecko"]), ("Bosna a Hercegovina", ["Bosna a Hercegovina"]), ("Baden-Baden", ["Nemecko"]),
+    ("Hotel Praha, Košice", []), ("Most pri Bratislave", []), ("Mníchova Lehota", []), ("Žilina", []), ("", []), ("1", []), ("A a B", []),
+])
+def test_countries_by_destination(destination, expected):
+    assert places.countries(destination) == expected
+
+
+def test_places_belong_to_known_countries():
+    assert set(places._PLACES) <= set(COUNTRIES)
+    names = [places._words(p) for text in places._PLACES.values() for p in text.split(",")]
+    assert all(names)
+    by_country = {}
+    for country, text in places._PLACES.items():
+        for p in text.split(","):
+            assert by_country.setdefault(places._words(p), country) == country
+
+
+def test_destination_for_the_form(firm):
+    client = FormClient(app, base_url="http://127.0.0.1")
+    assert client.get("/p/firma/cesty/krajiny", params={"kam": "Berlin, Praha"}).json() == {"countries": ["Nemecko", "Česko"]}
+
+
+def test_missing_country_of_the_destination_is_reported(jana):
+    def reported(trip_form):
+        return [w for w in travel.load(travel.save(None, trip_form)).warnings if "chýba medzi krajinami" in w]
+    [warning] = reported(form(jana, destination="Berlin"))
+    assert "Nemecko" in warning
+    assert not reported(form(jana, destination="Žilina")) and not reported(berlin(jana))
+    [warning] = reported(FormData([(k, "Berlin, Varšava" if k == "destination" else v) for k, v in berlin(jana).multi_items()]))
+    assert "Poľsko" in warning and "Nemecko" not in warning

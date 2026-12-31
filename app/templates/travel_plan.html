@@ -9,7 +9,7 @@
     <a class="btn small" href="{{ P }}/cesty/pravidelne?pouzit={{ s.id }}">Použiť znova</a>
     <form method="post" action="{{ P }}/cesty/pravidelne/{{ s.id }}/zmazat" class="inline" onsubmit="return confirm('Zabudnúť toto nastavenie? Vytvorené cesty zostanú.')">{% include "_csrf.html" %}<button class="btn small ghost danger">Zabudnúť</button></form></div>{% endfor %}
 </section>{% endif %}
-<form method="post" action="{{ P }}/cesty/pravidelne" data-plan>
+<form method="post" action="{{ P }}/cesty/pravidelne" data-plan data-destination-url="{{ P }}/cesty/krajiny">
   {% include "_csrf.html" %}
   <section class="travel-card card grid4">
     <h2 class="span4">Kedy</h2>
@@ -90,4 +90,4 @@
   </section>{% endif %}
 </form>
 {% endblock %}
-{% block scripts %}<script src="{{ static('travel-route.js') }}"></script><script src="{{ static('travel-plan.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ static('travel-route.js') }}"></script><script src="{{ static('travel-plan.js') }}"></script><script src="{{ static('travel-destination.js') }}"></script>{% endblock %}

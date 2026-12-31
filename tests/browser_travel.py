@@ -319,3 +319,21 @@ def test_receipts_are_added_in_the_trip_form(local_app, page, monkeypatch):
         page.locator("[data-scan-open]").click()
         page.locator("[data-scan-start]:enabled").click()
         page.locator('[name=receipts][value="3"]:checked' if path == "/nova" else '[data-receipt="4"][data-state="read"]').wait_for()
+
+
+def test_countries_follow_the_destination(local_app, page, monkeypatch):
+    monkeypatch.setattr(exchange_rates, "for_trip", lambda currency, day: Decimal("24.357"))
+    page.goto(local_app + "/nova")
+
+    def go(destination, *countries):
+        page.locator("[name=destination]").fill(destination)
+        page.locator("[name=purpose]").focus()
+        page.wait_for_function("wanted => [...document.querySelectorAll('[data-abroad]:not([hidden]) [name=stay_country]')].map(s => s.value).join() === wanted",
+                               arg=",".join(countries))
+
+    go("Berlin", "Nemecko")
+    assert page.locator("[name=stay_rate]").input_value() == "45"
+    go("Berlin, Praha", "Nemecko", "Česko")
+    go("Viedeň", "Rakúsko")
+    go("Žilina")
+    assert page.locator("[name=country]").input_value() == ""

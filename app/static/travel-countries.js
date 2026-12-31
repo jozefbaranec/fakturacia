@@ -7,6 +7,7 @@
   const own = new WeakSet(); // exchange rates the user wrote
   const field = (row, name) => row.querySelector(`[name=stay_${name}]`);
   const rows = () => [...list.children];
+  const offered = new WeakSet(); // rows added because the destination names more countries
   const month = () => start.value.slice(0, 7);
   let destination = country.value;
   let loadedMonth = month();
@@ -86,13 +87,25 @@
     if (target.name === "stay_exchange") own[target.value ? "add" : "delete"](target);
   });
 
-  section.querySelector("[data-add-stay]").addEventListener("click", () => {
+  function addRow(name = "") {
     const row = rows().at(-1).cloneNode(true);
     row.querySelectorAll("input, select").forEach((input) => { input.value = ""; });
+    field(row, "country").value = name;
     list.append(row);
     setRate(row);
     buttons();
-    field(row, "country").focus();
+    return row;
+  }
+
+  section.querySelector("[data-add-stay]").addEventListener("click", () => field(addRow(), "country").focus());
+
+  // from travel-destination.js, a row where the user wrote the time stays
+  form.addEventListener("destination-countries", ({ detail: names }) => {
+    const named = (row) => names.includes(field(row, "country").value);
+    rows().filter((row) => offered.has(row) && !named(row) && !field(row, "entered").value && field(row, "country").value !== country.value)
+      .forEach((row) => row.remove());
+    names.filter((name) => !rows().some((row) => field(row, "country").value === name)).forEach((name) => offered.add(addRow(name)));
+    buttons();
   });
   list.addEventListener("click", ({ target }) => {
     if (!target.matches("[data-remove-stay]")) return;
