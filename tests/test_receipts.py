@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import subprocess
 
 import anthropic
@@ -346,7 +347,9 @@ def test_connection_is_outside_the_database(firm, monkeypatch):
     r = client.post("/p/firma/nastavenia/ai/pripojit", data={"service": "claude:claude-opus-5-6", "key": " sk-secret "})
     assert "AI je pripojená" in r.text and checked == [("sk-secret", "claude-opus-5-6")]
     path = db.DATA_DIR / "ai" / "firma.json"
-    assert path.stat().st_mode & 0o077 == 0
+    assert path.is_file()
+    if os.name == "posix":
+        assert path.stat().st_mode & 0o077 == 0
     assert "sk-secret" not in client.get("/p/firma/nastavenia?ai=1").text and "sk-secret" not in repr(ai.connection("firma"))
     client.post("/p/firma/nastavenia/ai/pripojit", data={"service": "claude:claude-sonnet-5-6", "key": ""})
     assert ai.connection("firma").key == "sk-secret"
@@ -594,3 +597,15 @@ def test_page_with_suggestions(jana):
             "transport": "train", "crew": str(jana), "receipts": str(receipt_id), "offered": str(receipt_id), f"amount_{receipt_id}": "4,50"}).text
     assert "Zostávajúce návrhy: 1" in save(ids[0], "Žilina", "2026-12-10")
     assert "Cesta bola uložená" in save(ids[1], "Nitra", "2026-12-11") and receipts.count() == 0
+
+
+def test_upload_reads_only_current_batch(firm, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    [previous], _ = receipts.upload([("old.pdf", b"%PDF-old")], "company")
+    monkeypatch.setattr("app.main._ai", lambda: FakeAI(found()))
+    response = FormClient(app).post("/p/firma/cesty/blocky", data={"payer": "company"}, follow_redirects=False,
+                                    files=[("files", ("a.pdf", b"%PDF-a")), ("files", ("b.pdf", b"%PDF-b"))])
+    query = parse_qs(urlsplit(response.headers["location"]).query)
+    wanted = {r.row["id"] for r in receipts.waiting()} - {previous}
+    assert len(wanted) == 2 and set(map(int, query["citat"][0].split(","))) == wanted

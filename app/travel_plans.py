@@ -319,9 +319,9 @@ def _priced(values: FormData, price: str) -> FormData:
     return FormData([*values.multi_items(), ("fuel_prices", price)])
 
 
-def create(form) -> tuple[int, list[str]]:
+def create(form) -> int:
     """Save the trips of the chosen days (`days`, with `price_<day>`) and those from receipts (`extras`) with their receipts.
-    Nothing is saved when one of them is wrong. Returns how many and which receipts could not be added."""
+    Nothing is saved when one of them or a receipt is wrong. Returns how many."""
     found = overview(form)
     wanted, wanted_extras = set(form.getlist("days")), set(form.getlist("extras"))
     chosen = [r for r in found.days if r.id in wanted]
@@ -357,21 +357,25 @@ def create(form) -> tuple[int, list[str]]:
     for (_, end, one), (start, _, other) in zip(spans, spans[1:]):
         if start < end:
             raise ValueError(f"{date.fromisoformat(start[:10]):%d.%m.%Y}: cesty {one} a {other} sa prekrývajú. Nechaj označenú iba jednu.")
-    problems = []
-    for row, values in trips:
-        trip_id = str(travel.save(None, values))
-        for r in row.receipts:
-            try:
-                receipts.assign(r.row["id"], FormData([*((k, v) for k, v in r.form.items() if k not in ("trip_id", "refuel_trips")),
-                                                       ("trip_id", trip_id), ("refuel_trips", trip_id)]))
-            except ValueError as e:
-                problems.append(f"{r.form['note'] or r.row['filename']}: {e}")
-    for values in new_trips:
-        if problem := receipts.create_trip(values)[1]:
-            problems.append(problem)
-    if chosen:
-        _remember(settings(form))
-    return len(trips) + len(new_trips), problems
+    # Price lookup in overview() must finish before taking the write lock.
+    with db.atomic():
+        for row, values in trips:
+            if taken := _taken(values):
+                raise ValueError(f"{row.day:%d.%m.%Y}: {taken}.")
+            trip_id = str(travel.save(None, values))
+            for r in row.receipts:
+                try:
+                    receipts.assign(r.row["id"], FormData([*((k, v) for k, v in r.form.items() if k not in ("trip_id", "refuel_trips")),
+                                                           ("trip_id", trip_id), ("refuel_trips", trip_id)]))
+                except ValueError as e:
+                    raise ValueError(f"{r.form['note'] or r.row['filename']}: {e}") from e
+        for values in new_trips:
+            if taken := _taken(values):
+                raise ValueError(f"{taken}.")
+            receipts.create_trip(values)
+        if chosen:
+            _remember(settings(form))
+    return len(trips) + len(new_trips)
 
 
 # ---------- settings for the next time ----------

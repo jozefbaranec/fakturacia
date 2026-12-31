@@ -66,3 +66,12 @@ Aktualizáciu na nové vydanie robí `scripts/update.py` z **pôvodnej** verzie.
 Pri novej verzii WeasyPrintu skontroluj aj Pango pre Windows: v `app/pango.py` zmeň `VERSION` a `SHA256` podľa stránky vydania WeasyPrintu. Test **Installation on Windows** overí, že sa dá stiahnuť a vytvorí PDF.
 
 Hneď po vydaní zvýš verziu na ďalšiu plánovanú a spusti `uv lock`.
+
+## Cesty v prehliadačoch
+
+Samostatný test používa dočasnú firmu a simulované čítanie bločkov. Pred vydaním alebo po zmene formulárov Ciest ho spusti v Chromiu, Firefoxe a WebKite. Prvý príkaz stiahne prehliadače, druhý spustí testy.
+
+```bash
+uv run --locked --with playwright python -m playwright install chromium firefox webkit
+uv run --locked --with playwright python -m pytest -q tests/browser_travel.py
+```

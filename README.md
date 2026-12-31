@@ -363,6 +363,7 @@ Aplikácia upozorní, keď je človek alebo vozidlo v rovnakom čase na dvoch ce
 
 - **Súkromné vozidlo:** náhradu dostane jeho majiteľ, ktorý musí byť v posádke. Skladá sa zo základnej náhrady za kilometer, ktorá pokrýva aj opotrebovanie, a z náhrady za palivo. Doklad o tankovaní preto slúži iba na preukázanie ceny a nepreplatí sa. Patrí k vozidlu, takže jedno tankovanie vyberieš pri viacerých cestách. Zákon žiada písomnú dohodu o používaní vozidla.
 - **Sadzby:** aplikácia pozná sumy platné od 1. 12. 2025. Keď ministerstvo vyhlási nové, pridaj ich ručne alebo aktualizuj aplikáciu.
+- **Zaokrúhľovanie pri zahraničnej ceste.** Stravné v zahraničí a vreckové sa vo výkaze zobrazujú aj so zlomkami centa. Celková suma za každú osobu a cestu sa zaokrúhli nahor na cent. Rozdiel uvádza výkaz aj príloha v Exceli. Mesiace uzavreté vo vývojovej verzii so schémou 13 zachovajú pôvodný výpočet až do opätovného otvorenia.
 - **Mesiac:** cesta patrí do mesiaca, v ktorom sa skončila.
 - **Doklady** sú v databáze firmy. Fotky sa zmenšia na 2000 px, preto si originály nechaj. V zálohe e-mailom je najviac 12 MB najnovších súborov, úplnú kópiu urobíš cez **Firmy → Exportovať**.
 

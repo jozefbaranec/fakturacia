@@ -465,7 +465,7 @@ async def invoice_payment_save(request: Request, invoice_id: int, payment_id: in
     try:
         invoices.save_payment(
             invoice_id, (form.get("amount") or "").strip(),
-            (form.get("payment_date") or "").strip(), payment_id,
+            (form.get("payment_date") or "").strip(), payment_id, submission=str(form.get("payment_key") or ""),
         )
     except ValueError as e:
         return redirect(detail, err=str(e))
@@ -843,7 +843,8 @@ async def received_payment_save(request: Request, document_id: int, payment_id: 
     form = await request.form()
     try:
         received.save_payment(document_id, str(form.get("amount") or "").strip(),
-                              str(form.get("payment_date") or "").strip(), payment_id)
+                              str(form.get("payment_date") or "").strip(), payment_id,
+                              submission=str(form.get("payment_key") or ""))
     except ValueError as e:
         return redirect(f"/prijate/{document_id}", err=str(e))
     except LookupError as e:
@@ -1085,7 +1086,8 @@ async def partner_update(request: Request, partner_id: int):
     v["archived"] = 1 if form.get("archived") else 0
     with db.tx() as c:
         sets = ", ".join(f"{k} = ?" for k in v)
-        c.execute(f"UPDATE partners SET {sets} WHERE id = ?", [*v.values(), partner_id])
+        if not c.execute(f"UPDATE partners SET {sets} WHERE id = ?", [*v.values(), partner_id]).rowcount:
+            raise HTTPException(404, "Partner neexistuje")
     return redirect("/partneri", msg="Partner bol uložený")
 
 
@@ -1388,9 +1390,8 @@ async def plan_submit(request: Request):
     if form.get("akcia") == "vytvorit":
         if same:
             try:
-                count, problems = await run_in_threadpool(travel_plans.create, form)
-                return redirect(f"/cesty?mesiac={max(form.getlist('days') or [values['last']])[:7]}", msg=f"Vytvorené cesty: {count}",
-                                err=f"Niektoré bločky sa nepodarilo priradiť. {' '.join(problems)}" if problems else "")
+                count = await run_in_threadpool(travel_plans.create, form)
+                return redirect(f"/cesty?mesiac={max(form.getlist('days') or [values['last']])[:7]}", msg=f"Vytvorené cesty: {count}")
             except ValueError as e:
                 err = str(e)
         else:
@@ -1473,10 +1474,10 @@ def _trip_form(request: Request, trip_id: int | None, t, crew: set[int], chosen:
 
 async def _trip_save(request: Request, trip_id: int | None) -> Response:
     form = await request.form()
-    file, problem = await _uploaded(form, "refuel_file"), ""
+    file = await _uploaded(form, "refuel_file")
     try:
         if trip_id is None and form.getlist("receipts"):
-            saved, problem = await run_in_threadpool(receipts.create_trip, form, file)
+            saved = await run_in_threadpool(receipts.create_trip, form, file)
         else:
             saved = await run_in_threadpool(travel.save, trip_id, form, file)
     except ValueError as e:
@@ -1484,11 +1485,11 @@ async def _trip_save(request: Request, trip_id: int | None) -> Response:
         offered = [int(i) for i in form.getlist("offered") if i.isdigit()]
         return _trip_form(request, trip_id, dict(form), crew, chosen, err=str(e), taken=set(form.getlist("receipts")),
                           receipts=receipts.waiting(offered) if offered else [])
-    if trip_id is None and form.getlist("receipts") and not problem:
+    if trip_id is None and form.getlist("receipts"):
         left = await run_in_threadpool(lambda: len(receipts.suggestions(receipts.waiting(), db.get_settings()["company_city"])))
         if left:  # straight to the next one
             return redirect("/cesty/blocky", msg=f"Cesta {form['destination']} bola uložená. Zostávajúce návrhy: {left}")
-    return redirect(f"/cesty/{saved}", msg="Cesta bola uložená", err=problem)
+    return redirect(f"/cesty/{saved}", msg="Cesta bola uložená")
 
 
 # receipts waiting to be assigned
@@ -1531,7 +1532,8 @@ async def receipt_upload(request: Request, kamera: int = 0):
     if kamera:
         return JSONResponse({"ids": added, "error": " ".join(problems)})
     # the page reads the new ones right after an upload, never on its own later
-    return redirect("/cesty/blocky" + ("?citat=1" if added and _ai() else ""), msg=f"Nahraté súbory: {len(added)}" if added else "",
+    batch = "?citat=" + ",".join(map(str, added)) if added and _ai() else ""
+    return redirect("/cesty/blocky" + batch, msg=f"Nahraté súbory: {len(added)}" if added else "",
                     err=" ".join(problems))
 
 

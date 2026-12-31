@@ -52,12 +52,12 @@
     {{ ride_form(values if values and not values.id else {'km_start': car.km, 'starts_at': '', 'ends_at': ''}) }}</details>{% endif %}
 </section>
 <section class="travel-card card"><h2>Tankovania a náklady vozidla</h2>
-  {% if book.costs %}<table class="list"><thead><tr><th>Dátum</th><th>Druh</th><th class="r">Množstvo</th><th class="r">Bez DPH</th><th class="r">Suma</th><th>Doklad</th><th></th></tr></thead><tbody>
+  {% if book.costs %}<div class="travel-table" tabindex="0"><table class="list"><thead><tr><th>Dátum</th><th>Druh</th><th class="r">Množstvo</th><th class="r">Bez DPH</th><th class="r">Suma</th><th>Doklad</th><th></th></tr></thead><tbody>
   {% for c in book.costs %}<tr><td>{{ c.bought_on|d }}</td><td>{{ logbook.cost_label(c) }}{% if c.note %}<br><span class="muted">{{ c.note }}</span>{% endif %}</td>
     <td class="r">{{ c.quantity|num if c.quantity }}</td><td class="r">{{ c.net|money if c.net }}</td><td class="r">{{ c.amount|money }}</td>
     <td>{% if c.size %}<a href="{{ P }}/cesty/{{ c.trip_id ~ '/doklady' if c.trip_id else 'kniha-jazd/doklady' }}/{{ c.id }}" target="_blank">{{ c.filename }}</a>{% elif c.filename %}{{ c.filename }} <span class="badge bad">Súbor v zálohe chýbal</span>{% else %}<span class="badge partial">chýba</span>{% endif %}</td>
     <td class="r">{% if c.trip_id %}<a href="{{ P }}/cesty/{{ c.trip_id }}">Cesta</a>{% elif not closed %}<form method="post" action="{{ P }}/cesty/kniha-jazd/doklady/{{ c.id }}/zmazat" class="inline" onsubmit="return confirm('Naozaj zmazať doklad?')">{% include "_csrf.html" %}<button class="btn small ghost danger">Zmazať</button></form>{% endif %}</td></tr>{% endfor %}
-  </tbody></table>{% if book.quantity %}<p class="muted">Natankované spolu: {{ book.quantity|num }}</p>{% endif %}{% endif %}
+  </tbody></table></div>{% if book.quantity %}<p class="muted">Natankované spolu: {{ book.quantity|num }}</p>{% endif %}{% endif %}
   {% if not closed %}<details class="travel-row"><summary>Pridať náklad</summary>
     <p class="muted">Sem patrí to, čo zaplatila firma. Čo zaplatil zamestnanec na ceste, pridaj k ceste, aby sa mu to preplatilo.</p>
     <form method="post" action="{{ P }}/cesty/kniha-jazd/doklady" enctype="multipart/form-data" class="grid4">{% include "_csrf.html" %}<input type="hidden" name="car_id" value="{{ car.id }}">

@@ -105,7 +105,7 @@ def test_nothing_is_saved_when_one_day_is_wrong(jana, vehicle, monkeypatch):
     with pytest.raises(ValueError, match="03.12.2026: Cena paliva"):
         travel_plans.create(form(jana, days=("2026-12-01", "2026-12-03"), **values))
     assert travel.in_month("2026-12") == [] and travel_plans.plans() == []
-    assert travel_plans.create(form(jana, days=("2026-12-01",), **values)) == (1, [])
+    assert travel_plans.create(form(jana, days=("2026-12-01",), **values)) == 1
     [trip] = travel.in_month("2026-12")
     assert (trip.km, trip.fuel_prices, trip.fuel_source, trip.drive.total > 0) == (190, "1.5", "statistics", True)
 
@@ -215,7 +215,7 @@ def test_receipts_are_added_to_the_regular_trips(jana, drive):
     found = travel_plans.overview(base)
     assert [(d.id[8:], len(d.receipts), d.price) for d in found.days[:3]] == [("01", 1, "1,555"), ("08", 1, "1,40"), ("15", 0, "1,555")]
     assert found.extras == [] and found.left == 0
-    assert travel_plans.create(joined(base, filled(found, ("01", "08")))) == (2, [])
+    assert travel_plans.create(joined(base, filled(found, ("01", "08")))) == 2
     one, two = travel.in_month("2026-12")
     assert [d["kind"] for d in one.documents] == ["parking"] and one.fuel_source == "statistics" and one.warnings == []
     assert (two.fuel_source, two.fuel_prices, len(two.refuels)) == ("receipt", "1.40", 1) and receipts.count() == 0
@@ -232,7 +232,7 @@ def test_receipt_from_another_town_on_a_regular_day(client, jana, drive):
     with pytest.raises(ValueError, match="prekrývajú"):
         travel_plans.create(joined(base, filled(found, ("08",), [extra])))
     assert travel.in_month("2026-12") == [] and receipts.count() == 1
-    assert travel_plans.create(joined(base, filled(found, ("01",), [extra]))) == (2, [])
+    assert travel_plans.create(joined(base, filled(found, ("01",), [extra]))) == 2
     trip = travel.in_month("2026-12")[1]
     assert (trip.destination, trip.km, trip.starts_at, trip.fuel_prices, len(trip.documents)) == ("Košice", 100, "2026-12-08T09:00", "1.555", 1)
 
@@ -251,7 +251,7 @@ def test_trip_from_a_refuelling(jana, drive):
     base = form(jana, **drive)
     found = travel_plans.overview(base)
     assert not found.extras[0].needs_price
-    assert travel_plans.create(joined(base, filled(found, (), found.extras))) == (1, [])
+    assert travel_plans.create(joined(base, filled(found, (), found.extras))) == 1
     [trip] = travel.in_month("2026-12")
     assert (trip.destination, trip.fuel_source, trip.fuel_prices, len(trip.refuels)) == ("Trnava", "receipt", "1.40", 1)
 
@@ -277,6 +277,27 @@ def test_receipts_changed_since_they_were_shown(jana, drive):
     with pytest.raises(ValueError, match="medzitým zmenili"):
         travel_plans.create(joined(base, shown))
     assert travel.in_month("2026-12") == []
+
+
+def test_nothing_is_saved_when_a_receipt_fails(jana, drive, monkeypatch):
+    upload(jana, {"issued_on": "2026-12-01"}, {"issued_on": "2026-12-08"}, {"issued_on": "2026-12-09"})
+    base = form(jana, **drive)
+    found = travel_plans.overview(base)
+    data = joined(base, filled(found, ("01", "08"), found.extras))
+    for name in ("assign", "create_trip"):
+        real, calls = getattr(receipts, name), []
+
+        def fail_last(*args):
+            calls.append(args)
+            real(*args)
+            if name == "create_trip" or len(calls) == 2:
+                raise ValueError("Tento bloček je už priradený alebo zmazaný.")
+        with monkeypatch.context() as m:
+            m.setattr(receipts, name, fail_last)
+            with pytest.raises(ValueError, match="už priradený"):
+                travel_plans.create(data)
+        assert travel.in_month("2026-12") == [] and receipts.count() == 3 and travel_plans.plans() == []
+    assert travel_plans.create(data) == 3 and receipts.count() == 0
 
 
 def test_filled_values_stay_after_an_error(client, jana, drive):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from pathlib import Path
+from secrets import token_hex
 
 from fastapi.templating import Jinja2Templates
 
@@ -68,6 +69,7 @@ def _static(name: str) -> str:
 
 
 templates.filters["dt"] = lambda s: datetime.fromisoformat(s).strftime("%d.%m.%Y %H:%M")
+templates.globals["payment_key"] = lambda: token_hex(16)
 templates.globals["travel"] = travel
 templates.globals["travel_rules"] = travel_rules
 templates.globals["static"] = _static

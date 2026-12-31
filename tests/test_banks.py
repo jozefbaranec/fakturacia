@@ -527,3 +527,27 @@ def test_fio_refuses_movements_of_another_account(bank):
 ])
 def test_fio_movement(change, attribute, expected):
     assert getattr(fio._movement(FIO_INCOMING | change), attribute) == expected
+
+
+def test_old_tab_cannot_pay_or_delete_new_invoice(client):
+    original = invoice()
+    url = f"/p/firma/faktury/{original}"
+    assert client.post(url + "/zmazat").status_code == 303
+    new = invoice("20260002")
+    assert client.post(url + "/uhrada", data={"paid_date": TODAY.isoformat()}).status_code == 404
+    assert client.post(url + "/upravit").status_code == 404
+    client.post(url + "/zmazat")
+    assert invoices.load(new).outstanding == 100
+
+
+def test_same_form_only_once_but_two_equal_instalments(client):
+    i = invoice()
+    url = f"/p/firma/faktury/{i}"
+    data = {"amount": "30", "payment_date": TODAY.isoformat()}
+    for expected in [30, 60]:
+        token = re.search(r'name="payment_key" value="([^"]+)"', client.get(url).text)[1]
+        for _ in range(2):
+            client.post(url + "/uhrady", data=data | {"payment_key": token})
+        assert invoices.load(i).paid_amount == expected
+    assert "?err=" in client.post(url + "/uhrady", data=data).headers["location"]
+    assert invoices.load(i).paid_amount == 60

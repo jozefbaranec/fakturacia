@@ -153,8 +153,8 @@ def test_new_trip_from_company_fuel(jana, car):
     values, crew = receipts.trip_proposal(receipts.waiting(), "Bratislava")
     assert values["transport"] == "company_car" and "vehicle_id" not in values and crew == {jana}
     form = FormData([*(values | {"purpose": "Servis", f"amount_{receipt_id}": "61,50"}).items(), ("crew", str(jana)), ("receipts", str(receipt_id))])
-    trip_id, problem = receipts.create_trip(form)
-    assert problem == "" and [c["trip_id"] for c in logbook.costs(car, "2026")] == [trip_id]
+    trip_id = receipts.create_trip(form)
+    assert [c["trip_id"] for c in logbook.costs(car, "2026")] == [trip_id]
 
 
 def test_export(client, jana, car, monkeypatch):

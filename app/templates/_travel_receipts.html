@@ -13,8 +13,9 @@
     <span class="receipt-sum">{% if r.found.total %}{{ r.found.total|replace('.', ',') }} {{ '€' if r.found.currency == 'EUR' else r.found.currency }}{% endif %}</span>
   </summary>
   <div class="receipt">
-  <div><a class="receipt-file" href="{{ P }}/cesty/blocky/{{ id }}" target="_blank" title="{{ r.row.filename }}">
-    {% if r.row.mime == 'application/pdf' %}<span>PDF</span>{% elif r.row.size %}<img src="{{ P }}/cesty/blocky/{{ id }}?v={{ r.row.crop }}" alt="{{ r.row.filename }}" loading="lazy">{% else %}<span>Súbor v zálohe chýbal</span>{% endif %}</a>
+  <div>{% if r.row.size %}<a class="receipt-file" href="{{ P }}/cesty/blocky/{{ id }}" target="_blank" title="{{ r.row.filename }}">
+    {% if r.row.mime == 'application/pdf' %}<span>PDF</span>{% else %}<img src="{{ P }}/cesty/blocky/{{ id }}?v={{ r.row.crop }}" alt="{{ r.row.filename }}" loading="lazy">{% endif %}</a>
+    {% else %}<span class="badge bad">Súbor v zálohe chýbal</span>{% endif %}
     {% if r.row.size and r.row.mime != 'application/pdf' %}<button type="button" class="btn small" data-crop="{{ r.row.crop }}">{{ 'Upraviť orezanie' if r.row.crop else 'Orezať' }}</button>{% endif %}</div>
   <div>
     {% if r.row.error %}<div class="flash warn">{{ r.row.error }}</div>{% endif %}

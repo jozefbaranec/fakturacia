@@ -9,6 +9,7 @@ import io
 import json
 import math
 import re
+import threading
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
@@ -118,7 +119,7 @@ def upload(files: list[tuple[str, bytes]], payer: str, captured: bool = False) -
             if captured and _known(codes):
                 raise ValueError("tento bloček je už odfotený alebo naskenovaný.")
             stored["codes_json"] = db.dumps(codes)
-            with db.tx() as c:
+            with db.atomic() as c:
                 if any(c.execute(f"SELECT 1 FROM {table} WHERE substr(sha256, 1, 64) = ?", (stored["sha256"],)).fetchone()
                        for table in ("travel_receipts", "travel_documents", "travel_refuels", "travel_car_costs")):
                     raise ValueError("tento súbor je už nahratý.")
@@ -196,7 +197,25 @@ def delete(receipt_id: int) -> None:
     travel.remove("travel_receipts", receipt_id, "")
 
 
+_reading = set()
+_reading_lock = threading.Lock()
+
+
 def read(connection: ai.Connection | None, receipt_id: int) -> list[int]:
+    """Suppress concurrent paid requests in this server, without locking SQLite during I/O."""
+    key = db.current_path(), receipt_id
+    with _reading_lock:
+        if key in _reading:
+            raise ValueError("Tento bloček sa už číta.")
+        _reading.add(key)
+    try:
+        return _read(connection, receipt_id)
+    finally:
+        with _reading_lock:
+            _reading.remove(key)
+
+
+def _read(connection: ai.Connection | None, receipt_id: int) -> list[int]:
     """Ask AI. A file with more receipts gets a row for each. Returns the ids of all of them. A problem is stored with
     the receipt, which can still be filled in by hand."""
     row = next(iter(travel.rows("SELECT * FROM travel_receipts WHERE id = ? AND length(data) > 0", (receipt_id,))), None)
@@ -230,9 +249,10 @@ def read(connection: ai.Connection | None, receipt_id: int) -> list[int]:
     ids = [receipt_id]
     with db.tx() as c:
         first = changes[0]
-        if not c.execute(f"UPDATE travel_receipts SET {', '.join(f'{k} = ?' for k in first)} WHERE id = ? AND parts = 1",
-                         (*first.values(), receipt_id)).rowcount:
-            raise ValueError("Bloček bol medzitým zmazaný alebo prečítaný.")
+        if not c.execute(f"UPDATE travel_receipts SET {', '.join(f'{k} = ?' for k in first)} WHERE id = ? AND parts = 1 "
+                         "AND sha256 = ? AND crop = ? AND found_json = ?",
+                         (*first.values(), receipt_id, row["sha256"], row["crop"], row["found_json"])).rowcount:
+            raise ValueError("Bloček bol medzitým zmazaný alebo zmenený.")
         stem, _, extension = row["filename"].rpartition(".")
         copied = {k: row[k] for k in ("person_id", "mime", "data", "codes_json", "uploaded_at")}
         for n, values in enumerate(changes[1:], 2):
@@ -543,6 +563,7 @@ def _stored(row: dict) -> dict:
     return {k: row[k] for k in ("filename", "mime", "sha256")} | {"data": _cropped(row), "qr": _code(row, json.loads(row["found_json"]))}
 
 
+@db.atomic()
 def assign(receipt_id: int, form) -> str:
     """Move the receipt to a trip, or to a private vehicle and its trips. Returns what was done."""
     row = next(iter(travel.rows("SELECT * FROM travel_receipts WHERE id = ?", (receipt_id,))), None)
@@ -731,9 +752,9 @@ def trip_proposal(chosen: list[Receipt], home: str) -> tuple[dict, set[int]]:
     return values | {f"amount_{r.row['id']}": r.form["amount"] for r in chosen}, crew
 
 
-def create_trip(form, file: tuple[str, bytes] = ("", b"")) -> tuple[int, str]:
-    """Save a new trip and move the chosen receipts to it. Everything is checked before the first change.
-    Returns the trip and what went wrong after it was saved."""
+@db.atomic()
+def create_trip(form, file: tuple[str, bytes] = ("", b"")) -> int:
+    """Save a new trip and move its receipts in the same transaction."""
     ids = {int(i) for i in form.getlist("receipts") if i.isdigit()}
     chosen = waiting(list(ids))
     if len(chosen) != len(ids):
@@ -761,17 +782,14 @@ def create_trip(form, file: tuple[str, bytes] = ("", b"")) -> tuple[int, str]:
             values["car_id"] = ""
         documents.append((values, _stored(rows[r.row["id"]])))
     trip_id = travel.save(None, form, file, refuels)
-    try:
-        trip = travel.load(trip_id)
-        values = [travel.document_values(trip, submitted) | stored for submitted, stored in documents]
-        with db.tx() as c:
-            for receipt_id in ids:
-                _take(c, receipt_id)
-            for row in values:
-                travel.insert(c, "travel_documents", row)
-    except ValueError as e:  # the trip must not be saved again with the same form
-        return trip_id, f"Bločky sa nepodarilo priradiť. {e}"
-    return trip_id, ""
+    trip = travel.load(trip_id)
+    values = [travel.document_values(trip, submitted) | stored for submitted, stored in documents]
+    with db.tx() as c:
+        for receipt_id in ids:
+            _take(c, receipt_id)
+        for row in values:
+            travel.insert(c, "travel_documents", row)
+    return trip_id
 
 
 def assign_ready(proposals: list[str]) -> tuple[int, list[str]]:
