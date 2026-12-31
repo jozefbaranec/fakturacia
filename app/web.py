@@ -61,6 +61,14 @@ def _cesta(n) -> str:
 templates.filters["cesta"] = _cesta
 
 
+def initial(name: str) -> str:
+    """Letter that stands for a company in its browser tab icon: „Žltý kôň“ → Ž."""
+    return next((c.upper()[0] for c in name if c.isalnum()), "")
+
+
+templates.filters["initial"] = initial
+
+
 def _static(name: str) -> str:
     """URL of a static file with its mtime appended, so browsers drop stale copies after updates."""
     path = BASE / "static" / name

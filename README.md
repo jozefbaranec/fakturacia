@@ -406,6 +406,7 @@ Bločky môžeš vybrať aj ručne: označ tie, ktoré k ceste patria, a klikni 
 
 Každá firma (fakturačný profil) má vlastnú databázu `data/profiles/<skratka>.sqlite` s údajmi firmy,
 odberateľmi a vystavenými aj prijatými faktúrami. Stránky firmy sú pod `/p/<skratka>/…`.
+Ikona v karte prehliadača má v rohu prvé písmeno názvu firmy, aby si rozoznal karty viacerých firiem.
 
 - **Prenos na iný počítač:** na stránke Firmy **Exportovať** a na druhom počítači **Importovať**
   (alebo skopíruj súbor do `data/profiles/`, keď aplikácia nebeží). Nastavenie odosielania na druhom počítači dokonči podľa zvoleného spôsobu.
