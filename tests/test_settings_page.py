@@ -87,3 +87,11 @@ def test_postman_with_another_company_id_is_reported():
     connection = peppol.Connection("verteco", "id", "tajne", "0245:2120000001", "active")
     row = settings_rows._peppol(connection, peppol.connectors(), "0245:2120000002")
     assert (row.badge, row.level) == ("Zmenilo sa DIČ", "warn")
+
+
+def test_tab_title_names_the_open_company(client):
+    def title(url):
+        return html.fromstring(client.get(url).text).findtext(".//title")
+
+    assert title(URL) == "Nastavenia · Firma s. r. o. · Fakturácia"
+    assert title("/firmy") == "Firmy · Fakturácia"
