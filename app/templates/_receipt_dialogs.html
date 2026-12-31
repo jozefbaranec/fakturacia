@@ -1,0 +1,20 @@
+<dialog class="camera" data-camera aria-labelledby="camera-title">
+  <div class="head-row"><h2 id="camera-title">Odfotiť bločky</h2><button type="button" class="btn small" data-camera-close>Hotovo</button></div>
+  <div class="camera-view"><video playsinline muted></video><div class="camera-frame"></div></div>
+  <p class="camera-status" role="status" data-camera-status></p>
+  <div class="camera-controls">
+    <button type="button" class="btn primary" data-camera-shoot>Odfotiť</button>
+    <label class="check"><input type="checkbox" data-camera-auto checked> Fotiť automaticky</label>
+    <label>Kamera <select data-camera-device></select></label>
+  </div>
+  <ul class="camera-shots" data-camera-shots></ul>
+</dialog>
+{% if scanner %}<dialog class="camera scan" data-scan data-url="{{ P }}/cesty/skener" aria-labelledby="scan-title">
+  <h2 id="scan-title">Skenovať bločky</h2>
+  <p class="muted">Bločky polož na sklo vedľa seba alebo ich vlož do podávača. Ak je v podávači papier, použije sa podávač.</p>
+  <label>Skener <select data-scan-device disabled></select></label>
+  <p class="camera-status" role="status" data-scan-status></p>
+  <div class="camera-controls"><button type="button" class="btn primary" data-scan-start disabled>Skenovať</button>
+    <button type="button" class="btn" data-scan-search>Hľadať znova</button>
+    <button type="button" class="btn ghost" data-scan-close>Zavrieť</button></div>
+</dialog>{% endif %}

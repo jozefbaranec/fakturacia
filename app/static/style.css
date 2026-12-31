@@ -414,9 +414,11 @@ form[data-upload] .actions-bar { flex-wrap: wrap; grid-column: 1 / -1; }
             background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 18px rgb(0 0 0 / 15%); }
 .pick-bar[hidden] { display: none; }
 .trip-receipt { display: grid; grid-template-columns: auto 84px minmax(0, 1fr) auto 100px; align-items: center; gap: 4px 10px; padding: 6px 12px; }
+.trip-receipt[hidden], .ready-list[hidden] { display: none; }
 .trip-receipt + .trip-receipt { border-top: 1px solid var(--line); }
 .trip-receipt > input { margin: 0; } .trip-receipt > input[type=checkbox] { width: auto; }
 .trip-receipt label { color: var(--ink); font-size: inherit; }
+.trip-receipt .trip-receipt-price { grid-column: 2 / -1; flex-direction: row; align-items: center; gap: 8px; font-size: 12.5px; } .trip-receipt-price input { width: 100px; }
 .trip-receipt p { grid-column: 2 / -1; margin: 0; color: var(--warn); font-size: 12.5px; }
 @media (max-width: 640px) { .trip-receipt { grid-template-columns: auto minmax(0, 1fr) 90px; } .trip-receipt > span { grid-area: 2 / 2; }
   .trip-receipt .receipt-name { grid-area: 1 / 2; } .trip-receipt > a { grid-area: 2 / 3; } .trip-receipt > input:last-of-type { grid-area: 1 / 3; } }

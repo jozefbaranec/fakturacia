@@ -124,5 +124,13 @@ const travelReceipts = (() => {
     window.history.replaceState(null, "", url);
     readNew(batch);
   }
-  return { upload, read, show, tidy };
+  // Loads the page again after a scan, it then reads the new files. Returns that it does.
+  function scanned(ids, problem) {
+    const query = new URLSearchParams({ msg: `Naskenované strany: ${ids.length}` });
+    if (problem) query.set("err", problem);
+    if (upload.dataset.ai) query.set("citat", ids.join(","));
+    window.location = `${upload.action}?${query}`;
+    return true;
+  }
+  return { upload, read, scanned, show, tidy };
 })();

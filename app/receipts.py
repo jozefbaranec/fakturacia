@@ -333,6 +333,13 @@ def _original(found: dict) -> str:
     return f"{text}, kurz {fmt_num(dec(found['exchange']))}" if found.get("exchange") else text
 
 
+def _exchange_note(found: dict) -> str:
+    if not found.get("exchange"):
+        return f"Na doklade je {_original(found)}. Kurz nie je načítaný. Prepočítaj ju v Bločkoch podľa dátumu alebo zadaj sumu v eurách."
+    first = date.fromisoformat(found["issued_on"]).replace(day=1)
+    return f"Prepočítané na eurá: na doklade je {_original(found)} (ECB k {first:%d.%m.%Y}). Skontroluj sumu."
+
+
 def convert(receipt_id: int, form) -> dict:
     """Load the exchange rate for the day in the form, after it failed or the day was corrected. Returns values of the form."""
     row = next(iter(travel.rows("SELECT found_json FROM travel_receipts WHERE id = ?", (receipt_id,))), None)
@@ -576,11 +583,7 @@ def _build(row: dict, vehicles: list[dict], submitted: dict | None) -> Receipt:
     }
     notes = [f"Skontroluj podľa dokladu: {', '.join(UNSURE[k] for k in found['unsure'])}."] if found.get("unsure") else []
     if foreign:
-        if found.get("exchange"):
-            first = date.fromisoformat(found["issued_on"]).replace(day=1)
-            notes.append(f"Prepočítané na eurá: na doklade je {foreign} (ECB k {first:%d.%m.%Y}). Skontroluj sumu.")
-        else:
-            notes.append(f"Na doklade je {foreign}. Kurz nie je načítaný. Prepočítaj ju v Bločkoch podľa dátumu alebo zadaj sumu v eurách.")
+        notes.append(_exchange_note(found))
     if found and not form["issued_on"]:
         notes.append("Dátum sa nepodarilo prečítať.")
     similar = _similar(row["id"], found, form, _code(row, found))
@@ -714,7 +717,7 @@ class Group:
     receipts: list[Receipt]
     first: str
     last: str
-    place: str        # empty when it is not known or it is the home town
+    places: set[str]  # towns, without the home town and those where only fuel was bought
     payers: set[str]  # ids of people, an empty one for the company
     hotel: bool
     there: bool       # has a ticket to another town
@@ -727,27 +730,29 @@ def _group(receipt: Receipt, home: str) -> Group:
     to, city = (_plain(receipt.found.get(k, "")) for k in ("travel_to", "city"))
     place = to or city
     if kind == FUEL or place == _plain(home) or len(place) < 3:  # fuel is bought on the way
-        place = ""
+        place = ""  # nor is an unknown town
     ticket = kind == "ticket" and bool(to)
-    return Group([receipt], first, last, place, {receipt.form["person_id"]}, kind == "accommodation",
+    return Group([receipt], first, last, {place} - {""}, {receipt.form["person_id"]}, kind == "accommodation",
                  ticket and to != _plain(home), ticket and to == _plain(home))
 
 
-def _one_trip(a: Group, b: Group) -> bool:
+def _one_trip(a: Group, b: Group, frequent: set[str]) -> bool:
+    """frequent: towns where the user goes often, mostly for a day"""
     if b.first < a.first:
         a, b = b, a
     payers = a.payers & b.payers
     if a.there and not a.back and b.back and not b.there and payers and b.last <= _later(a.first, STAY):
         return True  # the way there and back
-    same_place = bool(a.place and b.place) and (a.place in b.place or b.place in a.place)
+    same = {x for x in a.places for y in b.places if x in y or y in x}
     if b.first <= a.last:  # nobody is on two trips at once, but the company pays for more people
-        return same_place or bool(payers - {""})
-    # more days in one town are separate trips, unless somebody slept there
-    return same_place and (a.hotel or b.hotel) and b.first <= _later(a.last, 1)
+        return bool(same or payers - {""})
+    # the next day in the same town is one trip when somebody slept there. Without a hotel it is only likely,
+    # and not at all in a town of a frequent route
+    return b.first <= _later(a.last, 1) and bool(same and (a.hotel or b.hotel) or payers and same - frequent)
 
 
 def _join(a: Group, b: Group) -> Group:
-    return Group(a.receipts + b.receipts, min(a.first, b.first), max(a.last, b.last), a.place or b.place, a.payers | b.payers,
+    return Group(a.receipts + b.receipts, min(a.first, b.first), max(a.last, b.last), a.places | b.places, a.payers | b.payers,
                  a.hotel or b.hotel, a.there or b.there, a.back or b.back)
 
 
@@ -785,9 +790,10 @@ def without_trip(receipt: Receipt) -> bool:
 def suggestions(found: list[Receipt], home: str) -> list[Suggestion]:
     """Trips that are missing, put together from the waiting receipts. Marks the receipts with them."""
     groups: list[Group] = []
+    frequent = {_plain(r["destination"]) for r in travel.routes()}
     # those without a place at the end, so that they join a trip and do not connect two different ones
-    for new in sorted((_group(r, home) for r in found if without_trip(r)), key=lambda g: (not g.place, g.first)):
-        if not new.place and not new.back and not any(_one_trip(g, new) for g in groups):
+    for new in sorted((_group(r, home) for r in found if without_trip(r)), key=lambda g: (not g.places, g.first)):
+        if not new.places and not new.back and not any(_one_trip(g, new, frequent) for g in groups):
             # paid by the company, or on a trip that the company paid
             same_day = [g for g in groups if g.first <= new.last and new.first <= g.last and {""} in (g.payers, new.payers)]
             if len(same_day) > 1:
@@ -795,7 +801,7 @@ def suggestions(found: list[Receipt], home: str) -> list[Suggestion]:
             if same_day:
                 groups.remove(same_day[0])
                 new = _join(same_day[0], new)
-        while other := next((g for g in groups if _one_trip(g, new)), None):
+        while other := next((g for g in groups if _one_trip(g, new, frequent)), None):
             groups.remove(other)
             new = _join(other, new)
         groups.append(new)
@@ -818,8 +824,7 @@ def suggestions(found: list[Receipt], home: str) -> list[Suggestion]:
 
 def trip_proposal(chosen: list[Receipt], home: str) -> tuple[dict, set[int]]:
     """(values of the trip form, crew). The times are only a guess wide enough for the receipts."""
-    days = [(r.found.get("travel_on") or r.form["issued_on"], "" if r.found.get("travel_on") else r.found.get("issued_at", ""))
-            for r in chosen]
+    days = [(r.found.get("travel_on") or r.form["issued_on"], r.found.get("issued_at", "") if r.found.get("travel_on", "") in ("", r.form["issued_on"]) else "") for r in chosen]
     days += [(last, r.found.get("issued_at", "")) for r in chosen if (last := period(r)[1]) != period(r)[0]]
     first, last = min(d for d, _ in days), max(d for d, _ in days)
     starts = min(["08:00"] + [at for d, at in days if at and d == first])
@@ -853,6 +858,104 @@ def trip_proposal(chosen: list[Receipt], home: str) -> tuple[dict, set[int]]:
     return values | {f"amount_{r.row['id']}": r.form["amount"] for r in chosen}, crew
 
 
+@dataclass
+class Offer:
+    """What the form of a new trip shows about the waiting receipts."""
+    receipts: list[Receipt]  # the chosen ones and others from those days
+    fuel: list[Receipt]      # refuellings of private vehicles from other days, for the price of the fuel
+    taken: set[str]          # ids of the chosen ones
+    values: dict             # of the trip form, with the amounts of all the receipts; without the trip when nothing is chosen
+    crew: set[int]
+    refuels: set[int]        # ids of the stored refuellings
+    seen: str                # what the receipts say about the time of the trip
+
+
+def offer(ids: list[int], home: str, first: str = "", last: str = "", own: bool = False, whole: bool = False, added: list[int] = ()) -> Offer:
+    """first, last: days in the form. own: the user set them, otherwise they follow the chosen receipts.
+    whole: choose also the rest of the same suggested trip. added: receipts to show whatever their day is.
+    May ask for exchange rates, so not within a transaction."""
+    def refuelling(r):
+        return r.form["kind"] == FUEL and r.form["vehicle_id"] and not _company_car(r.form)
+
+    def around(r, days):
+        return bool(first and last) and period(r)[0] <= _later(last, days) and period(r)[1] >= _later(first, -days)
+
+    found = [r for r in waiting() if r.form["issued_on"]]
+    chosen = [r for r in found if r.row["id"] in ids]
+    if whole:
+        together = {r.row["id"] for s in suggestions(found, home) if any(r in chosen for r in s.receipts) for r in s.receipts}
+        chosen = [r for r in found if r in chosen or r.row["id"] in together]
+    # the tank is often filled days before the trip or after it, that says nothing about its days
+    apart = [r for r in chosen if refuelling(r) and not around(r, 1)] if first and last else []
+    during = [r for r in chosen if r not in apart]
+    values, crew, refuels = {}, set(), set()
+    if during:
+        values, crew = trip_proposal(during, home)
+        if not (own and first and last):
+            first, last = values["starts_at"][:10], values["ends_at"][:10]
+    if apart and values.get("vehicle_id", "") in ("", apart[0].form["vehicle_id"]) and values.get("transport") in (None, travel.PRIVATE_CAR):
+        vehicle_id = apart[0].form["vehicle_id"]
+        values |= {"transport": travel.PRIVATE_CAR, "vehicle_id": vehicle_id, "fuel_source": "receipt"}
+        crew.add(next(v["person_id"] for v in travel.vehicles() if str(v["id"]) == vehicle_id))
+    if chosen:
+        refuels = _add_stored_refuels(values, crew, first, last, any(r.form["kind"] == "ticket" for r in chosen))
+    # a day around, somebody may have left in the evening
+    near = [r for r in found if r in during or r not in apart and (r.row["id"] in added and not refuelling(r)
+                                                                  or around(r, 1) and (r.repeated or without_trip(r)))]
+    fuel = [r for r in found if r not in near and refuelling(r) and (r in apart or r.row["id"] in added or around(r, travel.REFUEL_DAYS))]
+    values |= {f"amount_{r.row['id']}": r.form["amount"] for r in near + fuel}
+    values |= _converted(near + fuel)
+    return Offer(near, fuel, {str(r.row["id"]) for r in chosen}, values, crew, refuels, _seen(during, home))
+
+
+def _add_stored_refuels(values: dict, crew: set[int], first: str, last: str, ticket: bool) -> set[int]:
+    """Refuellings confirmed earlier say which car it was, unless there is a ticket. Changes the values and the crew, returns ids."""
+    owners = {v["id"]: v["person_id"] for v in travel.vehicles() if not v["archived"]}
+    stored = [r for r in travel.refuels() if r["vehicle_id"] in owners and first <= r["fueled_on"] <= last]
+    if not values.get("transport") and not ticket:
+        cars = {r["vehicle_id"] for r in stored if not crew or owners[r["vehicle_id"]] in crew}
+        if len(cars) == 1:
+            values |= {"transport": travel.PRIVATE_CAR, "vehicle_id": str(*cars)}
+            crew.add(owners[int(values["vehicle_id"])])
+    if values.get("transport") != travel.PRIVATE_CAR:
+        return set()
+    chosen = {r["id"] for r in stored if str(r["vehicle_id"]) == values["vehicle_id"]}
+    if chosen:
+        values["fuel_source"] = "receipt"
+    return chosen
+
+
+def _converted(found: list[Receipt]) -> dict:
+    """Amounts and fuel prices in EUR for receipts in another currency, also for those read when the rate was not available."""
+    values, failed = {}, set()
+    for r in found:
+        currency = r.found.get("currency", "EUR")
+        if currency == "EUR":
+            continue
+        known = dict(r.found)
+        if not known.get("exchange") and currency not in failed:
+            try:
+                _set_exchange(known)
+            except exchange_rates.ExchangeError:
+                failed.add(currency)  # do not wait for each of them, the note asks for the amount
+            else:
+                r.notes = [_exchange_note(known) if n == _exchange_note(r.found) else n for n in r.notes]
+        euro = _in_eur(known)
+        values |= {f"amount_{r.row['id']}": euro["amount"], f"price_{r.row['id']}": euro["refuel_price"]}
+    return values
+
+
+def _seen(chosen: list[Receipt], home: str) -> str:
+    """The first and the last moment on the trip that the receipts prove."""
+    times = sorted((r.form["issued_on"], r.found["issued_at"], ", ".join(x for x in (r.found.get("merchant"), r.found.get("city")) if x))
+                   for r in chosen if r.found.get("issued_at") and _plain(r.found.get("city", "")) != _plain(home)
+                   and r.found.get("travel_on", "") in ("", r.form["issued_on"]))
+    if not times:
+        return ""
+    first, last = (f"{date.fromisoformat(day):%d.%m.%Y} o {at}" + (f" ({where})" if where else "") for day, at, where in (times[0], times[-1]))
+    return f"Podľa bločkov si bol na ceste už {first}" + (f" a ešte {last}." if len(times) > 1 else ".")
+
+
 @db.atomic()
 def create_trip(form, file: tuple[str, bytes] = ("", b"")) -> int:
     """Save a new trip and move its receipts in the same transaction."""
@@ -872,7 +975,8 @@ def create_trip(form, file: tuple[str, bytes] = ("", b"")) -> int:
                 raise ValueError("Pri bločku z tankovania vyber cenu paliva podľa dokladu, alebo ho z cesty odober.")
             vehicle_id = form.get("vehicle_id") or ""
             refuels.append(travel.refuel_values(
-                {"refuel_on": r.form["issued_on"], "refuel_price": r.form["refuel_price"], "refuel_quantity": r.form["refuel_quantity"]},
+                {"refuel_on": r.form["issued_on"], "refuel_price": form.get(f"price_{r.row['id']}") or r.form["refuel_price"],
+                 "refuel_quantity": r.form["refuel_quantity"]},
                 int(vehicle_id) if vehicle_id.isdigit() else 0, _stored(rows[r.row["id"]])))
             continue
         amount = travel.document_amount({"amount": form.get(f"amount_{r.row['id']}")}, r.form["kind"], f"{name}, suma")

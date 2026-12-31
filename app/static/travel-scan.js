@@ -2,7 +2,7 @@
 (() => {
   const dialog = document.querySelector("[data-scan]");
   if (!travelReceipts || !dialog) return;
-  const { upload } = travelReceipts;
+  const { upload, scanned } = travelReceipts;
   const devices = dialog.querySelector("[data-scan-device]");
   const status = dialog.querySelector("[data-scan-status]");
   const start = dialog.querySelector("[data-scan-start]");
@@ -41,11 +41,8 @@
       const body = new URLSearchParams({ _csrf: upload.elements._csrf.value, payer: upload.elements.payer.value, scanner: devices.value });
       const { ids, error } = await ask({ method: "POST", body });
       if (!ids.length) throw new Error(error);
-      const query = new URLSearchParams({ msg: `Naskenované strany: ${ids.length}` });
-      if (error) query.set("err", error);
-      if (upload.dataset.ai) query.set("citat", "1"); // the page reads them after it loads
-      window.location = `${upload.action}?${query}`;
-      return;
+      if (scanned(ids, error)) return; // the page is loading again
+      dialog.close();
     } catch (e) {
       status.textContent = e.message;
     }

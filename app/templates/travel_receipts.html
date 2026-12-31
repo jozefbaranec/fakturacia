@@ -5,38 +5,10 @@
 {% if not people %}<p class="empty">Začni tým, že <a href="{{ P }}/cesty/udaje">pridáš ľudí</a>, ktorí chodia na pracovné cesty.</p>
 {% else %}
 <section class="card travel-card">
-  <form method="post" action="{{ P }}/cesty/blocky" enctype="multipart/form-data" class="grid4" data-upload data-ai="{{ '1' if ai }}">{% include "_csrf.html" %}
-    <label class="span2">Fotky, skeny alebo PDF <input type="file" name="files" multiple required accept=".pdf,.jpg,.jpeg,.png,.webp"></label>
-    <label class="span2">Bločky zaplatil <select name="payer" required><option value="">Vyber</option><option value="company">Firma (nepreplatí sa)</option>
-      {% for p in people %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
-    <div class="actions-bar"><button class="btn primary">{{ 'Nahrať a prečítať' if ai else 'Nahrať' }}</button>
-      <button type="button" class="btn" data-camera-open hidden>Odfotiť kamerou</button>
-      {% if scanner %}<button type="button" class="btn" data-scan-open>Skenovať</button>{% endif %}</div>
-  </form>
-  {% if ai %}<p class="muted">Na jednej strane môže byť aj viac bločkov. Súbory sa pošlú službe {{ ai.provider.label }} ({{ ai.provider.company }}) cez tvoj účet. <a href="{{ P }}/nastavenia?ai=1#ai">Zmeniť</a></p>
-  {% else %}<p class="muted">Bez AI údaje vyplníš ručne. <a href="{{ P }}/nastavenia?ai=1#ai">Pripojiť vlastnú AI</a>, ktorá bločky prečíta.</p>{% endif %}
+  {% include "_receipt_upload.html" %}
   <p data-progress role="status" hidden></p>
 </section>
-<dialog class="camera" data-camera aria-labelledby="camera-title">
-  <div class="head-row"><h2 id="camera-title">Odfotiť bločky</h2><button type="button" class="btn small" data-camera-close>Hotovo</button></div>
-  <div class="camera-view"><video playsinline muted></video><div class="camera-frame"></div></div>
-  <p class="camera-status" role="status" data-camera-status></p>
-  <div class="camera-controls">
-    <button type="button" class="btn primary" data-camera-shoot>Odfotiť</button>
-    <label class="check"><input type="checkbox" data-camera-auto checked> Fotiť automaticky</label>
-    <label>Kamera <select data-camera-device></select></label>
-  </div>
-  <ul class="camera-shots" data-camera-shots></ul>
-</dialog>
-{% if scanner %}<dialog class="camera scan" data-scan data-url="{{ P }}/cesty/skener" aria-labelledby="scan-title">
-  <h2 id="scan-title">Skenovať bločky</h2>
-  <p class="muted">Bločky polož na sklo vedľa seba alebo ich vlož do podávača. Ak je v podávači papier, použije sa podávač.</p>
-  <label>Skener <select data-scan-device disabled></select></label>
-  <p class="camera-status" role="status" data-scan-status></p>
-  <div class="camera-controls"><button type="button" class="btn primary" data-scan-start disabled>Skenovať</button>
-    <button type="button" class="btn" data-scan-search>Hľadať znova</button>
-    <button type="button" class="btn ghost" data-scan-close>Zavrieť</button></div>
-</dialog>{% endif %}
+{% include "_receipt_dialogs.html" %}
 <dialog class="camera" data-cropper aria-labelledby="crop-title">
   <h2 id="crop-title">Orezať fotku</h2>
   <p class="muted">Ťahaním vyznač bloček. Po potvrdení sa uloží iba vyznačená časť, zvyšok fotky sa zahodí. Ak je na fotke viac bločkov, každý ďalší vyznač a ulož ako nový.</p>

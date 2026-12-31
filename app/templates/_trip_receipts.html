@@ -1,0 +1,11 @@
+{# offered: name of the field with ids of the shown receipts.
+   Waiting receipts in the form of a new trip, also returned alone when its days or the chosen receipts change (trip_receipts). #}
+{% for r in receipts %}{% set id = r.row.id|string %}<div class="trip-receipt" data-id="{{ id }}"{% if offered == 'offered_fuel' %} data-fuel-of="{{ r.form.vehicle_id }}"{% endif %}>
+  <input type="hidden" name="{{ offered }}" value="{{ id }}">
+  <input type="checkbox" name="receipts" value="{{ id }}" id="receipt-{{ id }}" {{ 'checked' if id in taken }}>
+  <span>{{ r.form.issued_on|d }}</span>
+  <label class="receipt-name" for="receipt-{{ id }}"><b>{{ r.found.merchant or r.row.filename }}</b> <span class="muted">{{ travel.DOCUMENT_KINDS[r.form.kind].label }}{% if r.found.city %}, {{ r.found.city }}{% endif %}{% if r.form.refuel_quantity %}, {{ r.form.refuel_quantity|num }}{% if r.form.refuel_price %} po {{ r.form.refuel_price|unit_price }}{% endif %}{% endif %}</span></label>
+  {% if r.row.size %}<a href="{{ P }}/cesty/blocky/{{ id }}" target="_blank">Zobraziť</a>{% else %}<span></span>{% endif %}
+  <input name="amount_{{ id }}" value="{{ (t['amount_' ~ id] or '')|replace('.', ',') }}" inputmode="decimal" placeholder="Suma v €" aria-label="Suma v eurách, {{ r.found.merchant or r.row.filename }}">
+  {% if r.form.kind == 'fuel' and (not r.form.refuel_price or r.found.currency not in ('', 'EUR')) %}<label class="trip-receipt-price">Cena za l, kg alebo kWh v eurách <input name="price_{{ id }}" value="{{ (t['price_' ~ id] or '')|replace('.', ',') }}" inputmode="decimal"></label>{% endif %}
+  {% for note in r.notes %}<p>{{ note }}</p>{% endfor %}</div>{% endfor %}
