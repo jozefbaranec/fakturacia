@@ -198,9 +198,9 @@ def drive(vehicle, monkeypatch):
 
 def filled(found, days=(), extras=(), **values):
     """What the page sends when the days and the trips from receipts are marked."""
-    values |= {f"seen_{d.id}": d.ids for d in found.days} | {f"price_{d.id}": d.price for d in found.days}
+    values |= {f"seen_{d.id}": d.version for d in found.days} | {f"price_{d.id}": d.price for d in found.days}
     for e in found.extras:
-        values = {f"purpose_{e.id}": "Servis", f"km_{e.id}": "100", f"price_{e.id}": e.price, f"leaves_{e.id}": "09:00",
+        values = {f"seen_{e.id}": e.version, f"purpose_{e.id}": "Servis", f"km_{e.id}": "100", f"price_{e.id}": e.price, f"leaves_{e.id}": "09:00",
                   f"returns_{e.id}": "15:00"} | values
     return [*values.items(), *(("days", f"2026-12-{d}") for d in days), *(("extras", e.id) for e in extras)]
 
@@ -315,3 +315,44 @@ def test_stored_trip_to_another_town(jana):
     travel.save(None, form(jana, starts_at="2026-12-01T07:00", ends_at="2026-12-01T15:00"))
     upload(jana, {"city": "Košice", "issued_on": "2026-12-01"}, {"city": "Stupava", "issued_on": "2026-12-01"})
     assert [bool(r.notes) for r in receipts.waiting()] == [True, False]
+
+
+@pytest.mark.parametrize("day", ["01", "09"])
+def test_reread_receipt_requires_new_confirmation(jana, drive, day):
+    from tests.test_receipts import FakeAI, found
+
+    details = {"city": "Nitra", "issued_on": f"2026-12-{day}"}
+    upload(jana, details)
+    base = form(jana, **drive)
+    shown = travel_plans.overview(base)
+    selected = ("01",) if day == "01" else ()
+    submitted = joined(base, filled(shown, selected, shown.extras))
+    [receipt] = receipts.waiting()
+    receipts.read(FakeAI(found(**details, total="19.90")), receipt.row["id"])
+    with pytest.raises(ValueError, match="medzitým zmenili"):
+        travel_plans.create(submitted)
+    assert not travel.in_month("2026-12") and receipts.count() == 1
+    updated = travel_plans.overview(base)
+    assert travel_plans.create(joined(base, filled(updated, selected, updated.extras))) == 1
+    [trip] = travel.in_month("2026-12")
+    assert trip.documents[0]["amount"] == "19.90"
+
+
+def test_receipt_changed_after_validation_rolls_back_batch(jana, monkeypatch):
+    from tests.test_receipts import FakeAI, found
+
+    upload(jana, {"issued_on": "2026-12-01"})
+    base = form(jana)
+    overview = travel_plans.overview
+    submitted = joined(base, filled(overview(base), ("01", "03")))
+
+    def reread_after_preview(data):
+        shown = overview(data)
+        receipt = shown.days[0].receipts[0]
+        receipts.read(FakeAI(found(city="Nitra", issued_on="2026-12-01", total="19.90")), receipt.row["id"])
+        return shown
+
+    monkeypatch.setattr(travel_plans, "overview", reread_after_preview)
+    with pytest.raises(ValueError, match="medzitým zmenili"):
+        travel_plans.create(submitted)
+    assert not travel.in_month("2026-12") and receipts.count() == 1
