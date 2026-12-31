@@ -256,9 +256,9 @@ def test_every_bank_with_access_data_has_a_guide(client, monkeypatch, dev):
 
 def test_error_keeps_the_bank_open(client):
     location = client.post("/p/firma/nastavenia/banka/tatrabanka-sandbox/pripojit").headers["location"]
-    assert location.endswith("#banka")
+    assert location.endswith("#platby")
     page = client.get(location).text
-    [details] = re.findall(r'<details[^>]*data-connection="Tatra banka"[^>]*>', page)
+    [details] = re.findall(r'<details class="setting" id="platby"[^>]*>', page)
     assert "open" in details and 'value="tatrabanka-sandbox" checked' in page
     assert page.count("Zadaj Client ID aj Client secret") == 2  # at the top and next to the form
 
@@ -491,7 +491,7 @@ def test_fio_asks_for_a_new_token(client, bank):
     assert banks.connection("firma", "fio").needs_consent
     assert "banka token neprijala" in client.get("/p/firma/banka").text
     page = client.get("/p/firma/nastavenia").text
-    assert "treba nový token" in page and "Súhlas s prístupom k účtu vypršal" not in page
+    assert "Treba nový token" in page and "Súhlas s prístupom k účtu vypršal" not in page
     client.post(FIO + "/pripojit", data={"token": "Novy1"})
     saved = banks.connection("firma", "fio")
     assert saved.credentials["token"] == "Novy1" and not saved.needs_consent

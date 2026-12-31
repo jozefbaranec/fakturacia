@@ -1,10 +1,9 @@
 {# Connection to one bank within the settings form; its fields belong to the forms after it. #}
 {% set ids = options|map(attribute=0)|map(attribute='id')|list %}
 {% set connected = options|selectattr(1)|list %}
-{% set stale = connected|selectattr('1.needs_consent')|list %}
 {% set shown = bank_open if bank_open in ids else (connected or options)[0][0].id %}
-<details class="span4 bank-connection" data-connection="{{ bank }}" {{ 'data-connected' if connected }} {{ 'open' if bank_open in ids or stale }}>
-  <summary><b>Načítanie platieb z banky</b> <span class="muted">{{ bank }} · {{ ('treba nový token' if options[0][0].needs_token else 'treba obnoviť súhlas') if stale else 'pripojená' if connected else 'nepripojená' }}</span></summary>
+<div class="bank-connection" data-connection="{{ bank }}" {{ 'data-connected' if connected }}>
+  <h3>{{ bank }}</h3>
   {% if bank_local_error %}<p>{{ bank_local_error }}</p>{% else %}
   {% if options|length > 1 %}
   <div class="bank-environments" role="radiogroup" aria-label="Prostredie banky">
@@ -53,4 +52,4 @@
   </div>
   {% endfor %}
   {% endif %}
-</details>
+</div>

@@ -226,17 +226,17 @@ def test_changed_dic_needs_a_new_connection():
 
 def test_settings_flow(client, postman):
     url = "/p/firma/nastavenia"
-    assert "nepripojený" in client.get(url).text
+    assert "Elektronické faktúry sa zatiaľ nedajú posielať" in client.get(url).text
     r = client.post(url + "/peppol/pripojit", data={"connector": "verteco", "client_id": KEY, "client_secret": SECRET,
                                                     "company_dic": "2120000001", "company_name": "Nová"})
     assert r.status_code == 303 and "err=" not in r.headers["location"]
     assert db.get_settings()["company_name"] == "Nová"  # unsaved settings are not lost
     page = client.get(url).text
-    assert "firma je pripojená" in page and SECRET not in page
+    assert "Firma je pripojená" in page and SECRET not in page
     postman.answers["/api/v1/companies"] = answer(body=[COMPANY | {"smpState": "elsewhere", "smpHolder": "Iný"}])
     client.post(url + "/peppol/stav")
     page = client.get(url).text
-    assert "príjem má iný poštár" in page and "Teraz ho má: Iný" in page
+    assert "Príjem má iný poštár" in page and "Teraz ho má: Iný" in page
     client.post(url + "/peppol/odpojit")
     assert peppol.connection("firma") is None
 
@@ -245,7 +245,7 @@ def test_error_is_shown_in_the_open_part(client):
     r = client.post("/p/firma/nastavenia/peppol/pripojit", data={"connector": "verteco", "client_id": "a@b.sk",
                                                                  "client_secret": "x"})
     page = client.get(r.headers["location"]).text
-    assert "nie e-mail" in page and '<details class="bank-connection peppol-connection" open>' in page
+    assert "nie e-mail" in page and '<details class="setting" id="peppol" open' in page
 
 
 def test_access_data_only_over_local_address(postman):

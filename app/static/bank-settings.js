@@ -11,6 +11,7 @@
       // a connected bank stays reachable, so that it can be disconnected
       connection.hidden = connection.dataset.connection !== option.dataset.bank && !("connected" in connection.dataset);
     }
+    document.querySelector("#bank-unsupported").hidden = Boolean(document.querySelector("[data-connection]:not([hidden])"));
   }
 
   select.addEventListener("change", () => {

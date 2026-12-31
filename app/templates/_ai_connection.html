@@ -1,6 +1,4 @@
 {# Connection of the company to AI, shared by all parts of the app that use it. #}
-<details class="bank-connection ai-connection" {{ 'open' if request.query_params.ai }}>
-  <summary><b>Vlastná AI</b> <span class="muted">{% if ai_connection %}{{ ai_connection.provider.label }} · {{ ai_connection.provider.models[ai_connection.model] }}{% else %}nepripojená{% endif %}</span></summary>
   {% if err and request.query_params.ai %}<div class="flash err">{{ err }}</div>{% endif %}
   <p class="muted">Claude alebo ChatGPT pripojíš API kľúčom zo svojho účtu. Používanie platíš priamo službe podľa spotreby. Nastav si tam aj mesačný limit.</p>
   <p class="muted">Aplikácia zatiaľ používa AI na čítanie bločkov v časti <a href="{{ P }}/cesty/blocky">Cesty → Bločky</a>. Službe sa pošle iba bloček, ktorý nahráš alebo odfotíš. Môže si ho uchovať približne 30 dní. Kľúč ostane v tomto počítači a do záloh sa neukladá.</p>
@@ -15,7 +13,6 @@
     <label class="span2">API kľúč <input type="password" name="key" autocomplete="new-password" placeholder="{{ 'uložený' if ai_connection else 'sk-…' }}"></label>
     <div class="actions-bar"><button class="btn">{{ 'Uložiť' if ai_connection else 'Pripojiť' }}</button>
       {% if ai_connection %}<button class="btn ghost" formaction="{{ P }}/nastavenia/ai/odpojit">Odpojiť v aplikácii</button>{% endif %}</div></form>
-</details>
 {% if not ai_connection %}
 <p class="muted">Nemáš vlastnú AI? Ak máš záujem, vieme ti pomôcť. Napíš nám cez formulár <a href="{{ P }}/podnety#feedback">Navrhnúť funkciu</a>.</p>
 {% endif %}

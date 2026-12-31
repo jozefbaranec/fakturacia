@@ -1,19 +1,8 @@
 {# Connection to the digital postman within the settings form; its fields belong to #peppol-form after it. #}
-{% set STATES = {
-  "active": ("firma je pripojená", "ok", "Firma je u poštára aktívna, môže cez neho odosielať aj prijímať."),
-  "sending": ("iba odosielanie", "ok", "Cez tohto poštára môže firma odosielať, prijíma cez iného."),
-  "registering": ("registrácia prebieha", "warn", "Poštár práve zapisuje firmu do siete Peppol. Zvyčajne to trvá sekundy, výnimočne hodiny. Potom over stav znova."),
-  "elsewhere": ("príjem má iný poštár", "warn", "Príjem má ešte iný poštár. Vyžiadaj si od neho migračný kód a vlož ho v portáli nového poštára. Dovtedy faktúry chodia pôvodnému."),
-  "rejected": ("výber treba zopakovať", "err", "Overenie z Finančnej správy nebolo prijaté. Vyber poštára na jej portáli znova."),
-  "unverified": ("čaká na výber poštára", "warn", "Firma ešte nemá tohto poštára vybraného na portáli Finančnej správy. Dovtedy nemôže odosielať ani prijímať. Po výbere over stav znova."),
-  "missing": ("firma u poštára nie je", "warn", "Prístup funguje, ale firmu s týmto DIČ v účte nevidno. Vyber poštára na portáli Finančnej správy. Ak tam firma už je, povoľ k nej prístup API kľúču."),
-  "unknown": ("neznámy stav", "warn", "Poštár vrátil stav, ktorý aplikácia nepozná. Pozri si firmu v jeho portáli."),
-} %}
 {% set connection = peppol_connection %}
 {% set chosen = connection.connector if connection else peppol_connectors.keys()|first %}
-{% set title, level, text = STATES.get(connection.state, STATES.unknown) if connection else ("nepripojený", "", "") %}
-<details class="bank-connection peppol-connection" {{ 'open' if peppol_open }}>
-  <summary><b>Digitálny poštár</b> <span class="muted">{% if connection %}{{ peppol_connectors[chosen].label }}{{ ' (test)' if peppol_connectors[chosen].test }} · {% endif %}{{ title }}</span></summary>
+{% set _, level, text = PEPPOL_STATES.get(connection.state, PEPPOL_STATES.unknown) if connection else ("", "", "") %}
+<div class="peppol-connection">
   {% if peppol_local_error %}<p>{{ peppol_local_error }}</p>{% else %}
   {% if err and peppol_open %}<div class="flash err">{{ err }}</div>{% endif %}
   {% if connection %}
@@ -49,4 +38,4 @@
     {% endif %}
   </div>
   {% endif %}
-</details>
+</div>

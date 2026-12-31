@@ -2,7 +2,7 @@
 {% block title %}Faktúry{% endblock %}
 {% block content %}
 {% if not settings_ready %}
-<div class="flash warn">Najprv vyplň údaje svojej firmy a IBAN v <a href="{{ P }}/nastavenia">Nastaveniach</a>.</div>
+<div class="flash warn">Najprv vyplň údaje svojej firmy a IBAN v <a href="{{ P }}/nastavenia#firma">Nastaveniach</a>.</div>
 {% endif %}
 {% if license_notice %}
 <div class="flash warn update" id="license-notice">

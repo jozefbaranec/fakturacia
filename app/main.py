@@ -21,7 +21,7 @@ from starlette.websockets import WebSocket
 
 from . import (ai, backups, bank_payments, banks, db, feedback, fuel_prices, gmail, holidays, invoices, languages, licensing, logbook, logo, mailer,
                payment_qr, pdf,
-               peppol, peppol_invoices, profiles, receipts, received, registry, scanner, schedule, statement, travel, travel_export, travel_plans, ubl, ubl_diff,
+               peppol, peppol_invoices, profiles, receipts, received, registry, scanner, schedule, settings_rows, statement, travel, travel_export, travel_plans, ubl, ubl_diff,
                updates, validate, vat, version, vies, xlsx)
 from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
 from .invoices import PARTNER_FIELDS
@@ -1713,6 +1713,17 @@ def _bank_connectors(slug: str, origin: str) -> dict[str, list[tuple]]:
     return found
 
 
+# Rows of the settings page with the settings saved by its form.
+_SETTINGS_ROWS = {
+    "firma": [k for k in db.DEFAULT_SETTINGS if k.startswith("company_")],
+    "banka": ["bank_name", "iban", "bic"],
+    "cislovanie": ["number_format", "default_due_days", "default_vat_rate"],
+    "vzhlad": ["issued_by", "default_note", "default_footer"],
+    "email": ["email_provider"] + [k for k in db.DEFAULT_SETTINGS if k.startswith("smtp_")],
+    "sprava": [k for k in db.DEFAULT_SETTINGS if k.startswith(("email_subject", "email_body"))],
+}
+
+
 def _render_settings(request: Request, settings: dict, *, preview_number: str = "",
                      number_format_error: str = "", due_days_error: str = "") -> HTMLResponse:
     slug = db.current_path().stem
@@ -1739,20 +1750,41 @@ def _render_settings(request: Request, settings: dict, *, preview_number: str = 
     except PeppolError:
         peppol_id = ""
     found = logo.get()
+    stored = db.get_settings()
+    plain = lambda text: text.replace("\r\n", "\n").strip()  # browsers send CRLF
+    changed = {k for k in stored if plain(settings.get(k, "")) != plain(stored[k])}
+    unsaved_rows = {row for row, keys in _SETTINGS_ROWS.items() if changed.intersection(keys)}
+    params = request.query_params
+    open_rows = unsaved_rows | {params.get("cast", "")} | {
+        row for row, on in (("platby", "banka" in params), ("peppol", "peppol" in params), ("ai", "ai" in params),
+                            ("cislovanie", number_format_error or due_days_error)) if on}
+    bank_connectors, background, connected_ai = _bank_connectors(slug, bank_origin), _background(), _ai()
+    has_password, peppol_connection = bool(mailer.password(slug)), peppol.connection(slug)
+    try:
+        next_number = invoices.next_number(stored["number_format"])
+    except invoices.NumberFormatError:
+        next_number = ""
+    rows = settings_rows.rows(
+        stored, next_number=next_number, has_logo=bool(found), bank_connectors=bank_connectors,
+        gmail_email=gmail_account.email if gmail_account else "", has_password=has_password,
+        peppol_connection=peppol_connection, peppol_connectors=peppol.connectors(), peppol_id=peppol_id,
+        background=background, ai=connected_ai, is_dev=version.CURRENT.is_dev, update_checks=updates.enabled())
     response = render(request, "settings.html", s=settings, slug=slug, bank_local_error=bank_local_error,
-                      bank_open=request.query_params.get("banka", ""),
-                      peppol_open="peppol" in request.query_params, peppol_local_error=peppol_local_error,
-                      peppol_id=peppol_id, peppol_connection=peppol.connection(slug),
+                      rows=rows, open_rows=open_rows, unsaved_rows=unsaved_rows,
+                      PEPPOL_STATES=settings_rows.PEPPOL_STATES,
+                      bank_open=params.get("banka", ""),
+                      peppol_open="peppol" in params, peppol_local_error=peppol_local_error,
+                      peppol_id=peppol_id, peppol_connection=peppol_connection,
                       peppol_connectors=peppol.connectors(),
-                      bank_connectors=_bank_connectors(slug, bank_origin), bank_names=banks.names(),
+                      bank_connectors=bank_connectors, bank_names=banks.names(),
                       bank_listed=banks.listed(settings["bank_name"]), logo_version=found[2] if found else None,
                       password_env=mailer.password_env(slug),
-                      has_password=bool(mailer.password(slug)), gmail_account=gmail_account,
+                      has_password=has_password, gmail_account=gmail_account,
                       gmail_local_error=gmail_local_error,
                       google_configured=gmail.configured(), preview_number=preview_number,
                       number_format_error=number_format_error, due_days_error=due_days_error,
-                      update_checks=updates.enabled(), background=_background(),
-                      ai_providers=ai.PROVIDERS.values(), ai_connection=_ai())
+                      update_checks=updates.enabled(), background=background,
+                      ai_providers=ai.PROVIDERS.values(), ai_connection=connected_ai)
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -1807,12 +1839,12 @@ async def logo_upload(request: Request):
     form = await request.form()
     upload = form.get("file")
     if not upload or isinstance(upload, str) or not upload.filename:
-        return redirect("/nastavenia", err="Vyber súbor s logom")
+        return redirect("/nastavenia?cast=vzhlad", err="Vyber súbor s logom")
     data = await upload.read(logo.MAX_BYTES + 1)
     try:
         logo.save(data)
     except ValueError as e:
-        return redirect("/nastavenia", err=str(e))
+        return redirect("/nastavenia?cast=vzhlad", err=str(e))
     return redirect("/nastavenia", msg="Logo bolo uložené")
 
 
@@ -1871,7 +1903,7 @@ async def settings_background_check(request: Request):
         elif _background()["enabled"]:
             await run_in_threadpool(schedule.disable)
     except schedule.ScheduleError as exc:
-        return redirect("/nastavenia", err=str(exc))
+        return redirect("/nastavenia?cast=kontrola", err=str(exc))
     return redirect("/nastavenia", msg=f"Kontrola prijatých faktúr na pozadí je {'zapnutá' if on else 'vypnutá'}")
 
 
@@ -1922,7 +1954,7 @@ async def gmail_app_password(request: Request):
         await run_in_threadpool(mailer.connect_gmail, db.current_path().stem,
                                 str(form.get("gmail_email", "")), str(form.get("gmail_app_password", "")))
     except ValueError as exc:
-        return redirect("/nastavenia", err=str(exc))
+        return redirect("/nastavenia?cast=email", err=str(exc))
     db.save_settings({"email_provider": "gmail"})
     return redirect("/nastavenia", msg="Účet Google bol pripojený")
 
@@ -1934,7 +1966,7 @@ def gmail_connect(request: Request):
         path = _prefix() + _GMAIL_SETTINGS
         url, state = gmail.start_authorization(db.current_path().stem, origin + path + "/callback")
     except gmail.GmailError as exc:
-        return redirect("/nastavenia", err=str(exc))
+        return redirect("/nastavenia?cast=email", err=str(exc))
     response = RedirectResponse(url, status_code=303, headers={"Cache-Control": "no-store"})
     response.set_cookie(_GMAIL_STATE_COOKIE, state, max_age=gmail.AUTH_TIMEOUT, httponly=True, path=path)
     return response
@@ -1950,7 +1982,7 @@ def gmail_callback(request: Request, state: str = "", code: str = ""):
         db.save_settings({"email_provider": "gmail"})
         response = redirect("/nastavenia", msg="Účet Google bol pripojený")
     except gmail.GmailError as exc:
-        response = redirect("/nastavenia", err=str(exc))
+        response = redirect("/nastavenia?cast=email", err=str(exc))
     if state and state == browser_state:
         response.delete_cookie(_GMAIL_STATE_COOKIE, path=path)
     response.headers["Cache-Control"] = "no-store"
@@ -1964,9 +1996,9 @@ def gmail_disconnect(request: Request):
         _gmail_origin(request)
         gmail.disconnect(db.current_path().stem)
     except gmail.GmailError as exc:
-        return redirect("/nastavenia", err=str(exc))
+        return redirect("/nastavenia?cast=email", err=str(exc))
     except OSError:
-        return redirect("/nastavenia", err="Účet Google sa nepodarilo odpojiť.")
+        return redirect("/nastavenia?cast=email", err="Účet Google sa nepodarilo odpojiť.")
     response = redirect("/nastavenia", msg="Účet Google bol odpojený z aplikácie")
     response.delete_cookie(_GMAIL_STATE_COOKIE, path=_prefix() + _GMAIL_SETTINGS)
     return response
@@ -1982,7 +2014,7 @@ def _bank_path(connector_id: str) -> str:
 def _bank_error(connector_id: str, message: str) -> RedirectResponse:
     """Back to the settings of that bank, which stay open and show the message."""
     query = urlencode({"banka": connector_id, "err": message})
-    return redirect(f"/nastavenia?{query}#banka")
+    return redirect(f"/nastavenia?{query}#platby")
 
 
 @app.post("/nastavenia/banka/{connector_id}/pripojit")
