@@ -194,3 +194,18 @@ def test_trip_to_monthly_close(local_app, page, monkeypatch):
     assert page.locator("details.setting[open]").count() == 0
     page.locator("#toggle-rows").click()
     assert page.locator("details.setting:not([open])").count() == 0
+
+
+def test_wrong_year_is_stopped_in_the_form(local_app, page):
+    page.goto(f"{local_app}/nova")
+    ending, back = page.locator("[name=ends_at]"), page.locator("[name=abroad_to]")
+    valid = "input => input.checkValidity()"
+    ending.fill("0226-12-10T12:00")
+    assert not ending.evaluate(valid)
+    ending.fill("2026-12-10T12:00")
+    assert ending.evaluate(valid)
+    page.locator("[name=foreign]").check()
+    back.fill("0226-12-10T12:00")
+    assert not back.evaluate(valid)
+    page.locator("[name=foreign]").uncheck()
+    assert back.is_disabled() and back.evaluate(valid)  # hidden, must not block saving

@@ -513,11 +513,20 @@ def _warnings(trip: Trip) -> list[str]:
     return found
 
 
+MOMENT_YEARS = (2000, 2099)  # anything else is a typo such as 0226
+
+
+def _shown(moment: datetime) -> str:
+    return f"{moment.day}. {moment.month}. {moment.year:04} {moment:%H:%M}"
+
+
 def _moment(form, key: str, label: str) -> datetime:
     try:
         moment = datetime.fromisoformat(form.get(key) or "")
     except ValueError as e:
         raise ValueError(f"{label}: zadaj dátum a čas.") from e
+    if not MOMENT_YEARS[0] <= moment.year <= MOMENT_YEARS[1]:
+        raise ValueError(f"{label}: skontroluj rok, zadané je {_shown(moment)}.")
     return moment.replace(second=0, microsecond=0, tzinfo=None)
 
 
@@ -614,8 +623,12 @@ def _drive_values(form, crew: list[int], known: dict) -> dict:
 
 def _abroad_values(form, start: datetime, end: datetime) -> dict:
     crossed, returned = _moment(form, "abroad_from", "Odchod zo SR"), _moment(form, "abroad_to", "Návrat do SR")
-    if not start <= crossed < returned <= end:
-        raise ValueError("Odchod zo SR a návrat musia byť v čase cesty a v správnom poradí.")
+    if crossed < start:
+        raise ValueError(f"Odchod zo SR ({_shown(crossed)}) nemôže byť pred začiatkom cesty ({_shown(start)}).")
+    if returned <= crossed:
+        raise ValueError(f"Návrat do SR ({_shown(returned)}) musí byť po odchode zo SR ({_shown(crossed)}).")
+    if returned > end:
+        raise ValueError(f"Návrat do SR ({_shown(returned)}) nemôže byť po konci cesty ({_shown(end)}).")
     try:
         pocket = dec(form.get("pocket_percent"))
     except ValueError as e:

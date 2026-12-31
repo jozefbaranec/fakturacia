@@ -343,7 +343,12 @@ def test_trip_belongs_to_the_month_of_its_end(jana, peter):
 
 @pytest.mark.parametrize("changes, error", [
     ({"ends_at": "2026-12-10T08:00"}, "po jej začiatku"), ({"starts_at": "2025-11-30T08:00", "ends_at": "2025-11-30T09:00"}, "Sadzby"),
-    ({"foreign": "1", "abroad_from": "2026-12-10T07:00", "abroad_to": "2026-12-10T12:00"}, "v čase cesty"),
+    ({"foreign": "1", "abroad_from": "2026-12-10T07:00", "abroad_to": "2026-12-10T12:00"},
+     r"Odchod zo SR \(10\. 12\. 2026 07:00\) nemôže byť pred začiatkom cesty"),
+    ({"foreign": "1", "abroad_from": "2026-12-10T12:00", "abroad_to": "2026-12-10T09:00"}, r"Návrat do SR \(10\. 12\. 2026 09:00\) musí byť po odchode"),
+    ({"foreign": "1", "abroad_from": "2026-12-10T09:00", "abroad_to": "2026-12-11T09:00"}, r"Návrat do SR \(11\. 12\. 2026 09:00\) nemôže byť po konci"),
+    ({"foreign": "1", "abroad_from": "2026-12-10T09:00", "abroad_to": "0226-12-10T12:00"}, r"Návrat do SR: skontroluj rok, zadané je 10\. 12\. 0226 12:00"),
+    ({"ends_at": "0226-12-10T16:00"}, "Koniec cesty: skontroluj rok"),
     ({"foreign": "1", "abroad_from": "2026-12-10T09:00", "abroad_to": "2026-12-10T12:00", "pocket_percent": "41"}, "40 %"),
 ])
 def test_invalid_trips(jana, changes, error):
