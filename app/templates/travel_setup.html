@@ -86,17 +86,6 @@
       <label class="span2">Doklad <input type="file" name="refuel_file" accept=".pdf,.jpg,.jpeg,.png,.webp"></label>
       <div class="actions-bar"><button class="btn">Pridať tankovanie</button></div></form></details>{% endif %}
 </section>
-<section class="travel-card card" id="ai"><h2>Čítanie bločkov pomocou AI</h2>
-  <details class="travel-row" {{ 'open' if request.query_params.ai }}><summary>{% if ai_connection %}<b>{{ ai_connection.provider.label }}</b> <span class="muted">{{ ai_connection.provider.models[ai_connection.model] }}</span>{% else %}Pripojiť vlastnú AI{% endif %}</summary>
-    <p class="muted">Potrebuješ API kľúč, ktorý sa platí zvlášť podľa spotreby. Bežné predplatné Claude alebo ChatGPT nestačí. Kľúč vytvoríš na stránke
-      {% for p in ai_providers %}<a href="{{ p.keys_url }}" target="_blank" rel="noopener noreferrer">{{ p.company }}</a>{{ ' alebo ' if not loop.last }}{% endfor %}. Nastav si tam aj mesačný limit.</p>
-    <p class="muted">Službe sa pošle iba bloček, ktorý nahráš alebo odfotíš. Môže si ho uchovať približne 30 dní. Kľúč ostane v tomto počítači a do záloh sa neukladá.</p>
-    <form method="post" action="{{ P }}/cesty/ai/pripojit" class="grid4" autocomplete="off">{% include "_csrf.html" %}
-      <label class="span2">Služba <select name="service">{% for p in ai_providers %}<optgroup label="{{ p.label }}">{% for model, label in p.models.items() %}<option value="{{ p.id }}:{{ model }}" {{ 'selected' if ai_connection and ai_connection.model == model }}>{{ p.label }}: {{ label }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
-      <label class="span2">API kľúč <input type="password" name="key" autocomplete="new-password" placeholder="{{ 'uložený' if ai_connection else 'sk-…' }}"></label>
-      <div class="actions-bar"><button class="btn">{{ 'Uložiť' if ai_connection else 'Pripojiť' }}</button>
-        {% if ai_connection %}<button class="btn ghost" formaction="{{ P }}/cesty/ai/odpojit">Odpojiť v aplikácii</button>{% endif %}</div></form></details>
-</section>
 <section class="travel-card card" id="sadzby"><h2>Zákonné sadzby</h2>
   <div class="travel-table" tabindex="0"><table class="list"><thead><tr><th>Platia od</th><th class="r">5 až 12 h</th><th class="r">nad 12 do 18 h</th><th class="r">nad 18 h</th><th class="r">Auto za km</th><th class="r">Motocykel za km</th><th>Predpis</th><th></th></tr></thead><tbody>
   {% for r in rates|reverse %}<tr><td>{{ r.valid_from|d }}</td>{% for m in r.meals %}<td class="r">{{ m|money }}</td>{% endfor %}<td class="r">{{ r.car|unit_price }}</td><td class="r">{{ r.motorcycle|unit_price }}</td><td>{{ r.source }}</td><td class="r">{% if r.id %}{{ remove('/cesty/sadzby/' ~ r.id ~ '/zmazat') }}{% endif %}</td></tr>{% endfor %}

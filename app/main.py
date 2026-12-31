@@ -1187,7 +1187,7 @@ def travel_summary_details(month: str):
 @app.get("/cesty/udaje", response_class=HTMLResponse)
 def travel_setup(request: Request):
     """People, vehicles and rates."""
-    return render(request, "travel_setup.html", ai_providers=ai.PROVIDERS.values(), ai_connection=_ai(), people=travel.people(), vehicles=travel.vehicles(), rates=travel.rates(),
+    return render(request, "travel_setup.html", people=travel.people(), vehicles=travel.vehicles(), rates=travel.rates(),
                   refuels=travel.refuels(), routes=travel.routes(), cars=logbook.cars())
 
 
@@ -1611,27 +1611,6 @@ def receipt_delete(receipt_id: int):
     return _travel_action("/cesty/blocky", "Bloček bol zmazaný", receipts.delete, receipt_id)
 
 
-@app.post("/cesty/ai/pripojit")
-async def ai_connect(request: Request):
-    form = await request.form()
-    try:
-        _local_origin(request, ai.AIError, "AI")
-        await run_in_threadpool(ai.connect, db.current_path().stem, str(form.get("service") or ""), str(form.get("key") or ""))
-    except ai.AIError as e:
-        return redirect("/cesty/udaje?ai=1&" + urlencode({"err": str(e)}) + "#ai")
-    return redirect("/cesty/blocky", msg="AI je pripojená, môžeš nahrať bločky")
-
-
-@app.post("/cesty/ai/odpojit")
-def ai_disconnect(request: Request):
-    try:
-        _local_origin(request, ai.AIError, "AI")
-        ai.disconnect(db.current_path().stem)
-    except (ai.AIError, OSError) as e:
-        return redirect("/cesty/udaje", err=str(e) if isinstance(e, ai.AIError) else "AI sa nepodarilo odpojiť.")
-    return redirect("/cesty/udaje", msg="Kľúč bol z aplikácie odstránený")
-
-
 @app.get("/cesty/nova", response_class=HTMLResponse)
 def trip_new(request: Request, mesiac: str = "", kopia: int | None = None, blocky: str = ""):
     """blocky: ids of waiting receipts, the trip is proposed from them"""
@@ -1772,7 +1751,8 @@ def _render_settings(request: Request, settings: dict, *, preview_number: str = 
                       gmail_local_error=gmail_local_error,
                       google_configured=gmail.configured(), preview_number=preview_number,
                       number_format_error=number_format_error, due_days_error=due_days_error,
-                      update_checks=updates.enabled(), background=_background())
+                      update_checks=updates.enabled(), background=_background(),
+                      ai_providers=ai.PROVIDERS.values(), ai_connection=_ai())
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -2069,6 +2049,31 @@ def _peppol_origin(request: Request) -> str:
 def _peppol_result(msg: str = "", err: str = "") -> RedirectResponse:
     """Back to the settings with the Peppol part open; an error is shown there."""
     return redirect("/nastavenia?" + urlencode({"peppol": 1} | ({"err": err} if err else {"msg": msg})) + "#peppol")
+
+
+def _ai_page(msg: str = "", err: str = ""):
+    return redirect("/nastavenia?" + urlencode({"ai": 1} | ({"err": err} if err else {"msg": msg})) + "#ai")
+
+
+@app.post("/nastavenia/ai/pripojit")
+async def ai_connect(request: Request):
+    form = await request.form()
+    try:
+        _local_origin(request, ai.AIError, "AI")
+        await run_in_threadpool(ai.connect, db.current_path().stem, str(form.get("service") or ""), str(form.get("key") or ""))
+    except ai.AIError as e:
+        return _ai_page(err=str(e))
+    return _ai_page("AI je pripojená")
+
+
+@app.post("/nastavenia/ai/odpojit")
+def ai_disconnect(request: Request):
+    try:
+        _local_origin(request, ai.AIError, "AI")
+        ai.disconnect(db.current_path().stem)
+    except (ai.AIError, OSError) as e:
+        return _ai_page(err=str(e) if isinstance(e, ai.AIError) else "AI sa nepodarilo odpojiť.")
+    return _ai_page("Kľúč bol z aplikácie odstránený")
 
 
 @app.post("/nastavenia/peppol/pripojit")

@@ -1,0 +1,23 @@
+{# Names of pages and buttons are the ones in the Claude Console. After a change there, fix them and the date below. #}
+{% from "bank_guides/_macros.html" import link %}
+<ol>
+  <li>
+    <h4>Založ si účet</h4>
+    <p>Prihlás sa alebo zaregistruj na {{ link('https://platform.claude.com/', 'platform.claude.com') }}. Je to iná stránka než claude.ai, kde sa s Claude rozprávaš.</p>
+  </li>
+  <li>
+    <h4>Dobi kredit</h4>
+    <p>Na stránke {{ link('https://platform.claude.com/spending/billing', 'Billing') }} klikni na <b>Buy credits</b>. Najmenej je to 5 USD, kredit platí rok a nevracia sa.</p>
+    <p>S predplatným Max, Ultra alebo Team máš mesačný kredit v cene. {{ link('https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers', 'Ako ho získať') }}</p>
+  </li>
+  <li>
+    <h4>Vytvor kľúč</h4>
+    <p>Na stránke {{ link(p.keys_url, 'API keys') }} klikni na <b>Create key</b>. Ak ti najprv ponúkne iné spôsoby pripojenia, vyber <b>Somewhere else</b>.</p>
+    <p>V <b>Scope</b> vyber konkrétny workspace, nie <b>Organization</b>. V <b>Expires</b> určíš, dokedy bude kľúč platiť, neskôr sa to zmeniť nedá.</p>
+  </li>
+  <li>
+    <h4>Pripoj AI</h4>
+    <p>Celý kľúč sa zobrazí iba raz. Hneď ho skopíruj, vlož do poľa nižšie a klikni na <b>Pripojiť</b>.</p>
+  </li>
+</ol>
+<p class="muted">Podľa {{ link('https://platform.claude.com/docs/en/get-api-key', 'návodu Anthropic') }} (po anglicky) z 31.12.2026.</p>
