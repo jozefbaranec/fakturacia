@@ -402,7 +402,7 @@ Bločky môžeš vybrať aj ručne: označ tie, ktoré k ceste patria, a klikni 
 - **Skener:** na Macu tlačidlo **Skenovať** použije skener pripojený káblom alebo cez sieť. Bločky polož na sklo vedľa seba alebo vlož do podávača. Na Windows a Linuxe sken nahraj ako súbor.
 - **Orezanie:** AI na fotke nájde okraje bločku a k ceste sa uloží iba bloček, bez pozadia. Orezanie pred potvrdením skontroluj, dá sa upraviť. Ak je na fotke viac bločkov a AI ich nerozdelila, pri orezávaní každý ďalší vyznač a klikni na **Uložiť ako nový bloček**. Celá fotka sa po potvrdení zahodí. Službe AI sa však posiela ešte neorezaná, iba z ručne rozdelenej fotky dostane len vyznačenú časť. PDF sa neorezáva.
 - **QR kód:** na fotkách slúži na odhalenie bločku nahratého dvakrát, kamera taký bloček odmietne. Bežne je v ňom iba identifikátor, nie suma ani položky. Z PDF sa nečíta.
-- **Iná mena:** sumu prepočítaj na eurá.
+- **Iná mena:** sumu v českých korunách a ďalších menách, pre ktoré Európska centrálna banka vyhlasuje kurz, aplikácia prepočíta na eurá. Použije kurz platný k prvému dňu mesiaca, v ktorom bol bloček zaplatený. Zákon takto určuje kurz pre výdavky pri vyslaní (§ 29 ods. 2), pre bežnú cestu ho neurčuje, preto si postup over s účtovníkom. Pôvodná suma a kurz zostanú v poznámke dokladu. Ak opravíš dátum alebo sa kurz nenačítal, klikni na **Prepočítať podľa dátumu**. Sumu môžeš prepísať, napríklad podľa výpisu z karty. Hromadne sa takéto bločky nepotvrdzujú.
 
 ## Firmy a dáta
 

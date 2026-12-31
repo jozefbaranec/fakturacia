@@ -2,6 +2,7 @@ import io
 import json
 import os
 import subprocess
+from decimal import Decimal as D
 
 import anthropic
 import httpx2
@@ -11,7 +12,7 @@ from lxml import html
 from PIL import Image
 from starlette.datastructures import FormData
 
-from app import ai, db, receipts, scanner, travel
+from app import ai, db, exchange_rates, receipts, scanner, travel
 from app.main import app
 from tests.test_travel import by_car, car, firm, form, jana, peter  # noqa: F401 (fixtures)
 from tests.web_client import FormClient
@@ -290,9 +291,53 @@ def test_answers_of_ai_are_checked(jana):
 
 
 def test_foreign_currency_is_not_taken_as_euro(jana):
+    """The rate is not available, see conftest."""
     add(total="250", currency="CZK")
     [r] = receipts.waiting()
-    assert r.form["amount"] == "" and "250.00 CZK" in r.notes[0] and "250.00 CZK" in r.form["note"]
+    assert r.form["amount"] == "" and "250,00 CZK" in r.notes[0] and "250,00 CZK" in r.form["note"]
+    with pytest.raises(ValueError, match="nepodarilo načítať"):
+        receipts.convert(r.row["id"], FormData(r.form | {"refuel_trips": ""}))
+
+
+@pytest.fixture
+def rates(monkeypatch):
+    monkeypatch.setattr(exchange_rates, "for_trip", lambda currency, day: {("CZK", 12): D("25"), ("CZK", 11): D("20")}[currency, day.month])
+
+
+def test_foreign_currency_is_converted(jana, rates):
+    trip = travel.save(None, form(jana))
+    add(total="250", currency="CZK", payer=jana)
+    [r] = receipts.waiting()
+    assert r.form["amount"] == "10.00" and "250,00 CZK, kurz 25 (ECB k 01.12.2026)" in r.notes[0]
+    assert not r.ready  # the user looks at it first
+    confirm(r)
+    [d] = travel.load(trip).documents
+    assert d["amount"] == "10.00" and d["note"].endswith("250,00 CZK, kurz 25")
+
+
+def test_fuel_in_another_currency(jana, car, rates):
+    add(found(**FUEL | {"currency": "CZK", "fuel_unit_price": "38.90", "total": "1560.67"}), payer=jana)
+    add(found(**FUEL | {"currency": "CZK", "fuel_unit_price": "138.90", "total": "5572.67"}), data=b"%PDF-2", payer=jana)
+    assert [r.form["refuel_price"] for r in receipts.waiting()] == ["1.5560", "5.5560"]
+
+
+def test_conversion_follows_the_corrected_day(jana, rates):
+    client = FormClient(app, base_url="http://127.0.0.1")
+    [receipt_id] = add(total="250", currency="CZK", issued_on=None)
+    [r] = receipts.waiting()
+    assert r.form["amount"] == ""
+    values = {k: v for k, v in r.form.items() if k != "refuel_trips"} | {"issued_on": "2026-11-30", "note": "Moja, 250,00 CZK"}
+    page = client.post(f"/p/firma/cesty/blocky/{receipt_id}/kurz", data=values).text
+    assert 'value="12,50"' in page and 'value="Moja, 250,00 CZK, kurz 20"' in page and "Prepočítať podľa dátumu" in page
+    assert receipts.waiting()[0].form["amount"] == "12.50"
+    assert "vyplň dátum" in client.post(f"/p/firma/cesty/blocky/{receipt_id}/kurz", data=values | {"issued_on": ""}).text
+
+
+def test_same_foreign_receipt_twice(jana, rates):
+    add(total="250", currency="CZK")
+    add(found(total="250", currency="CZK"), data=b"%PDF-2")
+    add(found(total="250"), data=b"%PDF-3")
+    assert [r.repeated for r in receipts.waiting()] == [False, True, False]
 
 
 # ---------- refuelling ----------

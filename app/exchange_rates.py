@@ -1,10 +1,12 @@
-"""Reference exchange rates of the European Central Bank for meal allowances set in another currency.
-The act takes the rate valid on the first day of the month in which the trip started (§ 36 ods. 6)."""
+"""Reference exchange rates of the European Central Bank for meal allowances and receipts in another currency.
+For allowances the act takes the rate valid on the first day of the month in which the trip started (§ 36 ods. 6). For
+expenses of an ordinary trip it sets none, so receipts take the rule for postings: the month of the payment (§ 29 ods. 2)."""
 
 from __future__ import annotations
 
 import csv
 import io
+import re
 import threading
 import urllib.request
 from datetime import date, timedelta
@@ -37,7 +39,9 @@ def _download(currency: str, first: date, last: date) -> str:
 
 
 def for_trip(currency: str, start: date) -> Decimal:
-    """Units of the currency for 1 EUR. On a weekend or a holiday the last published rate is still valid."""
+    """Units of the currency for 1 EUR on the first day of the month. On a weekend or a holiday the last published rate is still valid."""
+    if not re.fullmatch("[A-Z]{3}", currency):  # read by AI, it goes to the address
+        raise ExchangeError(f"Menu {currency} aplikácia nepozná. Sumu prepočítaj ručne.")
     day = start.replace(day=1)
     with _lock:
         if found := _cache.get((currency, day)):
