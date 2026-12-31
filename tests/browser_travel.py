@@ -160,6 +160,21 @@ def test_trip_to_monthly_close(local_app, page, monkeypatch):
 
     logbook.save_car(None, dict(name="Vozidlo", plate="TT999TT", started_on="2026-11-01", started_km="10000"))
     bulk = "/kniha-jazd/doplnit?auto=1&mesiac=2026-11"
+    waiting = logbook.trips_without_rides("2026-11")[0]
+    page.goto(f"{base}/{waiting.id}")
+    states = lambda: [i.input_value() for i in page.locator("[data-km_there]").all()]  # noqa: E731
+    page.locator("[data-km_start]").fill("44000")
+    page.locator("[data-km_end]").fill("44500")
+    assert states() == ["44250"]
+    page.locator("[data-add-stop]").click()
+    assert states() == ["44250", "44375"]
+    page.locator("[data-km_there]").first.fill("44100")
+    assert states() == ["44100", "44300"]
+    page.locator("[data-km_end]").fill("44700")
+    assert states() == ["44100", "44400"]
+    page.locator("[data-remove-stop]").first.click()
+    assert states() == ["44350"] and not page.locator("[data-remove-stop]").first.is_visible()
+
     page.goto(base + bulk)
     for key, value in dict(km_start="10000", arrived="09:00", km_there="10045", left="15:00", km_end="10090").items():
         page.locator(f"[data-{key}]").first.fill(value)

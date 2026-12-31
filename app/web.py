@@ -68,7 +68,7 @@ def _static(name: str) -> str:
     return f"/static/{name}?v={v}"
 
 
-templates.filters["dt"] = lambda s: datetime.fromisoformat(s).strftime("%d.%m.%Y %H:%M")
+templates.filters["dt"] = lambda s: datetime.fromisoformat(s).strftime("%d.%m.%Y %H:%M" if len(s) > 10 else "%d.%m.%Y")
 templates.globals["payment_key"] = lambda: token_hex(16)
 templates.globals["travel"] = travel
 templates.globals["travel_rules"] = travel_rules

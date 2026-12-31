@@ -1350,7 +1350,7 @@ async def trip_rides_add(request: Request, trip_id: int):
     try:
         logbook.add_trip_rides(trip, form)
     except ValueError as e:
-        return _trip_page(request, trip, ride=dict(form), err=str(e))
+        return _trip_page(request, trip, ride=dict(form), stops=logbook.stops(form), err=str(e))
     return redirect(f"/cesty/{trip_id}", msg="Jazdy sú v knihe jázd")
 
 
