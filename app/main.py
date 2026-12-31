@@ -1629,6 +1629,17 @@ async def receipt_assign(request: Request, receipt_id: int):
     return redirect("/cesty/blocky", msg=done)
 
 
+@app.post("/cesty/blocky/{receipt_id}/kurz")
+async def receipt_convert(request: Request, receipt_id: int):
+    """Convert to euros by the day in the form, the other values stay as they were written."""
+    form = await request.form()
+    try:
+        values, err = await run_in_threadpool(receipts.convert, receipt_id, form), ""
+    except ValueError as e:
+        values, err = receipts.submitted_values(form), str(e)
+    return _receipts_page(request, receipts.with_submitted(receipt_id, values), opened=True, err=err)
+
+
 @app.post("/cesty/blocky/{receipt_id}/zmazat")
 def receipt_delete(receipt_id: int):
     return _travel_action("/cesty/blocky", "Bloček bol zmazaný", receipts.delete, receipt_id)
