@@ -169,6 +169,68 @@ def test_only_the_receipt_is_kept(jana):
     assert receipts.file(second.row["id"])["data"] == receipts.file(second.row["id"], whole=True)["data"]
 
 
+def test_photo_split_by_hand(jana):
+    """Each receipt has its own part, code and hash, and AI sees only that part."""
+    trip = travel.save(None, form(jana))
+    [first], _ = receipts.upload([("sken.png", photo(CODE, OTHER))], str(jana))
+    second = receipts.add_part(first, "0,500,900,1000")
+    assert [r.notes for r in receipts.waiting()] == [[], []]
+    with pytest.raises(ValueError, match="Najprv cez Orezať"):
+        receipts.read(FakeAI(found()), first)
+    receipts.set_crop(first, "0,0,900,500")
+
+    class Seen(FakeAI):
+        def ask(self, instructions, mime, data, schema):
+            assert Image.open(io.BytesIO(data)).size == (900, 500)
+            return super().ask(instructions, mime, data, schema)
+    assert receipts.read(Seen(found(box=[100, 100, 300, 300])), first) == [first]
+    receipts.read(Seen(found(total="1.00")), second)
+    a, b = receipts.waiting()
+    assert (a.found["qr"], b.found["qr"]) == (CODE, OTHER) and (a.row["crop"], b.row["crop"]) == ("0,0,900,500", "0,500,900,1000")
+    assert a.row["person_id"] == b.row["person_id"] == jana and b.row["filename"].startswith("sken (2).")
+    confirm(b)
+    third = receipts.add_part(first, "0,0,400,400")
+    assert receipts.waiting([third])[0].row["filename"].startswith("sken (3).")  # not the number of the confirmed one
+    assert receipts.waiting([receipts.add_part(third, "0,0,300,300")])[0].row["filename"].startswith("sken (4).")
+    confirm(receipts.waiting([first])[0])
+    assert len(travel.load(trip).documents) == 2 and travel.load(trip).warnings == []
+
+
+def test_part_marked_by_hand_is_one_receipt(jana):
+    [first], _ = receipts.upload([("sken.png", photo(CODE, OTHER))], "company")
+    second = receipts.add_part(first, "0,0,900,1000")
+    assert receipts.read(FakeAI(found(), found()), second) == [second]
+    [r] = receipts.waiting([second])
+    assert r.row["state"] == "failed" and "viac bločkov" in r.row["error"] and receipts.count() == 2
+    with pytest.raises(ValueError, match="väčšiu"):
+        receipts.add_part(first, "")
+    [pdf], _ = receipts.upload([("a.pdf", b"%PDF-1")], "company")
+    with pytest.raises(ValueError, match="iba uložená fotka"):
+        receipts.add_part(pdf, "0,0,100,100")
+
+
+def test_split_while_ai_reads(jana):
+    [first], _ = receipts.upload([("sken.png", photo(CODE, OTHER))], "company")
+
+    class Delayed:
+        def ask(self, *args):
+            receipts.add_part(first, "0,500,900,1000")
+            return {"documents": [found(), found()]}
+    with pytest.raises(ValueError, match="medzitým"):
+        receipts.read(Delayed(), first)
+    assert receipts.count() == 2
+
+
+def test_new_receipt_from_the_crop_window(jana):
+    [first], _ = receipts.upload([("sken.png", photo(CODE, OTHER))], "company")
+    client = FormClient(app)
+    r = client.post(f"/p/firma/cesty/blocky/{first}/orezat?novy=1", data={"crop": "0,500,900,1000"})
+    [card] = html.fromstring(f"<div>{r.text}</div>").xpath("//*[@data-receipt]")
+    assert r.status_code == 200 and card.xpath(".//*[@data-crop]/@data-crop") == ["0,500,900,1000"]
+    assert client.post(f"/p/firma/cesty/blocky/{first}/orezat?novy=1", data={"crop": ""}).status_code == 409
+    assert receipts.count() == 2
+
+
 def test_box_of_a_photo_made_smaller_for_ai(jana):
     class Seen(FakeAI):
         def ask(self, instructions, mime, data, schema):
