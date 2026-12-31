@@ -92,7 +92,7 @@ def test_overlap_within_the_list(jana):
     ({"last": "2026-11-01"}, "po jeho začiatku"), ({"last": "2028-01-01"}, "najviac rok"), ({"weekdays": ""}, "Dni v týždni"),
     ({"purpose": ""}, "Účel"), ({"leaves_at": ""}, "Odchod"), ({"returns_at": "06:00"}, "Koniec cesty"), ({"nights": "-1"}, "nocí"),
     ({"transport": ""}, "Doprava"), ({"transport": "private_car"}, "Vozidlo"), ({"country": "Rakúsko", "border_back": "14:00"}, "Odchod zo SR"),
-    ({"country": "Rakúsko", "border_out": "06:00", "border_back": "14:00"}, "v čase cesty"),
+    ({"country": "Rakúsko", "border_out": "06:00", "border_back": "14:00"}, "pred začiatkom cesty"),
 ])
 def test_wrong_settings(jana, values, error):
     with pytest.raises(ValueError, match=error):

@@ -87,7 +87,8 @@ def test_trip_through_more_countries(jana):
 
 
 @pytest.mark.parametrize("changes, error", [
-    ({"back": "2026-12-12T21:00"}, "v čase cesty"), ({"back": "2026-12-12T13:00"}, "v čase cesty"), ({"back": ""}, "Návrat do SR"),
+    ({"back": "2026-12-12T21:00"}, r"\(12\. 12\. 2026 21:00\) nemôže byť po konci"), ({"back": "2026-12-12T13:00"}, r"\(12\. 12\. 2026 13:00\) musí byť po vstupe do krajiny Česko"),
+    ({"back": "0226-12-12T19:20"}, "Návrat do SR: skontroluj rok"), ({"back": ""}, "Návrat do SR"),
     ({"pocket": "41"}, "40 %"), ({"country": "Poľsko"}, "chýba cieľ Poľsko"),
 ])
 def test_wrong_countries(jana, changes, error):
@@ -96,7 +97,8 @@ def test_wrong_countries(jana, changes, error):
 
 
 @pytest.mark.parametrize("stays, error", [
-    ([("Rakúsko", "2026-12-10T07:00")], "v čase cesty"), ([("Rakúsko", "")], "Rakúsko, vstup"), ([("Rakúsko", "2026-12-10T09:00", "")], "Rakúsko, stravné"),
+    ([("Rakúsko", "2026-12-10T07:00")], r"Rakúsko: vstup do krajiny \(10\. 12\. 2026 07:00\) nemôže byť pred začiatkom"),
+    ([("Rakúsko", "0226-12-10T09:00")], "Rakúsko, vstup do krajiny: skontroluj rok"), ([("Rakúsko", "")], "Rakúsko, vstup"), ([("Rakúsko", "2026-12-10T09:00", "")], "Rakúsko, stravné"),
     ([("Česko", "2026-12-10T09:00", "600", "CZK", "")], "Česko, kurz CZK"),
     ([("Rakúsko", "2026-12-10T09:00"), ("Česko", "2026-12-10T09:00", *CZ)], "v rovnakom čase"),
     ([("Rakúsko", "2026-12-10T09:00"), ("Česko", "2026-12-10T10:00", *CZ), ("Rakúsko", "2026-12-10T11:00", "46")], "rovnaké"),

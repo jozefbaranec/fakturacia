@@ -524,11 +524,20 @@ def _warnings(trip: Trip) -> list[str]:
     return found
 
 
+MOMENT_YEARS = (2000, 2099)  # anything else is a typo such as 0226
+
+
+def _shown(moment: datetime) -> str:
+    return f"{moment.day}. {moment.month}. {moment.year:04} {moment:%H:%M}"
+
+
 def _moment(form, key: str, label: str) -> datetime:
     try:
         moment = datetime.fromisoformat(form.get(key) or "")
     except ValueError as e:
         raise ValueError(f"{label}: zadaj dátum a čas.") from e
+    if not MOMENT_YEARS[0] <= moment.year <= MOMENT_YEARS[1]:
+        raise ValueError(f"{label}: skontroluj rok, zadané je {_shown(moment)}.")
     return moment.replace(second=0, microsecond=0, tzinfo=None)
 
 
@@ -659,17 +668,21 @@ def _abroad_values(form, start: datetime, end: datetime) -> dict:
     country, stays = _text(form, "country"), sorted((_stay_values(r) for r in stay_rows(form)), key=lambda s: s["entered"])
     if country not in {s["country"] for s in stays}:
         raise ValueError(f"Krajiny na ceste: chýba cieľ {country}.")
-    returned = _moment(form, "abroad_to", "Návrat do SR").isoformat(timespec="minutes")
-    times = [s["entered"] for s in stays]
-    if not (start.isoformat(timespec="minutes") <= times[0] and times[-1] < returned <= end.isoformat(timespec="minutes")):
-        raise ValueError("Vstup do krajín a návrat do SR musia byť v čase cesty a návrat ako posledný.")
+    returned = _moment(form, "abroad_to", "Návrat do SR")
+    times = [datetime.fromisoformat(s["entered"]) for s in stays]
+    if times[0] < start:
+        raise ValueError(f"{stays[0]['country']}: vstup do krajiny ({_shown(times[0])}) nemôže byť pred začiatkom cesty ({_shown(start)}).")
+    if returned <= times[-1]:
+        raise ValueError(f"Návrat do SR ({_shown(returned)}) musí byť po vstupe do krajiny {stays[-1]['country']} ({_shown(times[-1])}).")
+    if returned > end:
+        raise ValueError(f"Návrat do SR ({_shown(returned)}) nemôže byť po konci cesty ({_shown(end)}).")
     if len(set(times)) < len(times):
         raise ValueError("Do dvoch krajín sa nedá vstúpiť v rovnakom čase.")
     rate_of = {}
     for s in stays:
         if rate_of.setdefault(s["country"], (dec(s["rate"]), s["currency"], dec(s["exchange"]))) != (dec(s["rate"]), s["currency"], dec(s["exchange"])):
             raise ValueError(f"{s['country']}: sadzba a kurz musia byť pri každom vstupe rovnaké.")
-    return {"country": country, "stays_json": db.dumps(stays), "abroad_to": returned, "pocket_percent": percent(form.get("pocket_percent"))}
+    return {"country": country, "stays_json": db.dumps(stays), "abroad_to": returned.isoformat(timespec="minutes"), "pocket_percent": percent(form.get("pocket_percent"))}
 
 
 def _current_trip(trip: Trip) -> Trip:

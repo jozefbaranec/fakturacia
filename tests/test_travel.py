@@ -354,6 +354,7 @@ def test_trip_belongs_to_the_month_of_its_end(jana, peter):
 
 @pytest.mark.parametrize("changes, error", [
     ({"ends_at": "2026-12-10T08:00"}, "po jej začiatku"), ({"starts_at": "2025-11-30T08:00", "ends_at": "2025-11-30T09:00"}, "Sadzby"),
+    ({"ends_at": "0226-12-10T16:00"}, "Koniec cesty: skontroluj rok"),
 ])
 def test_invalid_trips(jana, changes, error):
     with pytest.raises(ValueError, match=error):
