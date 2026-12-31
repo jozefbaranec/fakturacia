@@ -45,7 +45,7 @@
   </summary>
   <div class="month-body">
   {% if m.trips %}
-  <table class="list">
+  <div class="travel-table" tabindex="0"><table class="list">
   <thead><tr><th>Termín</th><th>Cesta</th><th>Doprava</th><th>Posádka</th><th class="r">Náhrady</th><th></th></tr></thead>
   <tbody>
   {% for t in m.trips %}
@@ -59,25 +59,26 @@
   </tr>
   {% endfor %}
   </tbody>
-</table>
+</table></div>
 <h3>Výkazy na úhradu</h3>
-<table class="list">
-  <thead><tr><th>Meno</th><th class="r">Stravné</th><th class="r">Vreckové</th><th class="r">Náhrada za km</th><th class="r">Palivo</th><th class="r">Výdavky</th><th class="r">Spolu</th><th></th></tr></thead>
+<div class="travel-table" tabindex="0"><table class="list">
+  <thead><tr><th>Meno</th><th class="r">Stravné</th><th class="r">Vreckové</th><th class="r">Náhrada za km</th><th class="r">Palivo</th><th class="r">Výdavky</th><th class="r">Zaokrúhlenie</th><th class="r">Spolu</th><th></th></tr></thead>
   <tbody>
   {% for s in m.statements %}
   <tr>
-    <td><b>{{ s.person.name }}</b></td><td class="r">{{ s.meals|money }}</td><td class="r">{{ s.pocket|money }}</td><td class="r">{{ s.basic|money }}</td>
-    <td class="r">{{ s.fuel|money }}</td><td class="r">{{ s.expenses|money }}</td><td class="r"><b>{{ s.total|money }}</b></td>
+    <td><b>{{ s.person.name }}</b></td><td class="r">{{ s.meals|unit_price }}</td><td class="r">{{ s.pocket|unit_price }}</td><td class="r">{{ s.basic|money }}</td>
+    <td class="r">{{ s.fuel|money }}</td><td class="r">{{ s.expenses|money }}</td><td class="r">{{ s.rounding|unit_price }}</td><td class="r"><b>{{ s.total|money }}</b></td>
     <td class="r actions"><a class="btn small" href="{{ P }}/cesty/vykaz/{{ m.month }}/{{ s.person.id }}" target="_blank">PDF</a></td>
   </tr>
   {% endfor %}
   </tbody>
-</table>
+</table></div>
   {% else %}<p class="muted">V tomto mesiaci nie sú žiadne cesty.</p>{% endif %}
   <div class="month-actions">
     {% if m.trips %}<a class="btn small" href="{{ P }}/cesty/suhrn/{{ m.month }}" target="_blank" title="Koľko dostane každá osoba, pre účtovníka">Súhrn všetkých osôb (PDF)</a>
     <a class="btn small" href="{{ P }}/cesty/suhrn/{{ m.month }}/priloha">Príloha s detailmi (Excel)</a>{% endif %}
     {% if m.closed %}
+    {% if m.trips and m.trips[0].daily_rounding %}<span class="flash warn">Po otvorení sa zmení denné zaokrúhľovanie na zaokrúhľovanie za cestu. Najprv si ulož pôvodný výkaz.</span>{% endif %}
     <form method="post" action="{{ P }}/cesty/mesiac/{{ m.month }}/otvorit" class="inline">{% include "_csrf.html" %}<button class="btn small">Otvoriť na úpravy</button></form>
     {% else %}
     <a class="btn small" href="{{ P }}/cesty/nova?mesiac={{ m.month }}">+ Cesta v tomto mesiaci</a>

@@ -71,12 +71,12 @@
 </section>
 <section class="travel-card card" id="tankovania"><h2>Tankovania súkromných vozidiel</h2>
   <p class="muted">Jedno tankovanie môže patriť k viacerým cestám. Vyberieš ho pri ceste a použije sa z neho cena paliva.</p>
-  {% if refuels %}<table class="list"><thead><tr><th>Dátum</th><th>Vozidlo</th><th>Množstvo</th><th>Cena</th><th>Doklad</th><th>Cesty</th><th></th></tr></thead><tbody>
+  {% if refuels %}<div class="travel-table" tabindex="0"><table class="list"><thead><tr><th>Dátum</th><th>Vozidlo</th><th>Množstvo</th><th>Cena</th><th>Doklad</th><th>Cesty</th><th></th></tr></thead><tbody>
   {% for r in refuels %}<tr><td>{{ r.fueled_on|d }}</td><td>{{ r.vehicle }}, {{ r.plate }}</td><td>{{ r.quantity|num }} {{ travel_rules.FUELS[r.fuel][1] }}</td><td>{{ r.price|unit_price }}</td>
     <td>{% if r.size %}<a href="{{ P }}/cesty/tankovania/{{ r.id }}" target="_blank">{{ r.filename }}</a>{% elif r.filename %}{{ r.filename }} <span class="badge bad">Súbor v zálohe chýbal</span>{% else %}<span class="badge partial">chýba</span>{% endif %}</td>
     <td>{% for x in r.trips %}<a href="{{ P }}/cesty/{{ x.id }}">{{ x.destination }} {{ x.starts_at|d }}</a>{{ ', ' if not loop.last }}{% else %}<span class="muted">zatiaľ žiadna</span>{% endfor %}</td>
     <td class="r">{% if not r.trips %}{{ remove('/cesty/tankovania/' ~ r.id ~ '/zmazat') }}{% endif %}</td></tr>{% endfor %}
-  </tbody></table>{% endif %}
+  </tbody></table></div>{% endif %}
   {% if vehicles %}<details class="travel-row"><summary>Pridať tankovanie</summary>
     <form method="post" action="{{ P }}/cesty/tankovania" enctype="multipart/form-data" class="grid4">{% include "_csrf.html" %}
       <label class="span2">Vozidlo <select name="vehicle_id">{% for v in vehicles if not v.archived %}<option value="{{ v.id }}">{{ v.name }}, {{ v.plate }}</option>{% endfor %}</select></label>
@@ -98,9 +98,9 @@
         {% if ai_connection %}<button class="btn ghost" formaction="{{ P }}/cesty/ai/odpojit">Odpojiť v aplikácii</button>{% endif %}</div></form></details>
 </section>
 <section class="travel-card card" id="sadzby"><h2>Zákonné sadzby</h2>
-  <table class="list"><thead><tr><th>Platia od</th><th class="r">5 až 12 h</th><th class="r">nad 12 do 18 h</th><th class="r">nad 18 h</th><th class="r">Auto za km</th><th class="r">Motocykel za km</th><th>Predpis</th><th></th></tr></thead><tbody>
+  <div class="travel-table" tabindex="0"><table class="list"><thead><tr><th>Platia od</th><th class="r">5 až 12 h</th><th class="r">nad 12 do 18 h</th><th class="r">nad 18 h</th><th class="r">Auto za km</th><th class="r">Motocykel za km</th><th>Predpis</th><th></th></tr></thead><tbody>
   {% for r in rates|reverse %}<tr><td>{{ r.valid_from|d }}</td>{% for m in r.meals %}<td class="r">{{ m|money }}</td>{% endfor %}<td class="r">{{ r.car|unit_price }}</td><td class="r">{{ r.motorcycle|unit_price }}</td><td>{{ r.source }}</td><td class="r">{% if r.id %}{{ remove('/cesty/sadzby/' ~ r.id ~ '/zmazat') }}{% endif %}</td></tr>{% endfor %}
-  </tbody></table>
+  </tbody></table></div>
   <details class="travel-row"><summary>Pridať novšie sadzby</summary>
     <p class="muted">Keď ministerstvo práce vyhlási nové sumy skôr, než vyjde nová verzia aplikácie.</p>
     <form method="post" action="{{ P }}/cesty/sadzby" class="grid4">{% include "_csrf.html" %}

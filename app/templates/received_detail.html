@@ -106,6 +106,7 @@
   {% endfor %}
   <div class="payment-actions">
     <form method="post" action="{{ url }}/uhrady" class="inline payment-entry">
+      <input type="hidden" name="payment_key" value="{{ payment_key() }}">
       {% include "_csrf.html" %}
       <label>Dátum úhrady <input type="date" name="payment_date" value="{{ today }}" required></label>
       <label>Suma ({{ doc.currency }}) <input name="amount" inputmode="decimal" required></label>

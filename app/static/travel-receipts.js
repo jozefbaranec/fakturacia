@@ -52,8 +52,9 @@ const travelReceipts = (() => {
     return cards;
   }
 
-  async function readNew() {
-    const ids = [...list.querySelectorAll('[data-state="new"]')].map((card) => card.dataset.receipt);
+  async function readNew(batch) {
+    const ids = [...list.querySelectorAll('[data-state="new"]')].map((card) => card.dataset.receipt)
+      .filter((id) => batch.has(id));
     let done = 0;
     let problem = "";
     progress.hidden = !ids.length;
@@ -112,9 +113,10 @@ const travelReceipts = (() => {
   updateAll();
   const url = new URL(window.location);
   if (url.searchParams.has("citat")) {
+    const batch = new Set(url.searchParams.get("citat").split(","));
     url.searchParams.delete("citat");
     window.history.replaceState(null, "", url);
-    readNew();
+    readNew(batch);
   }
   return { upload, read, tidy };
 })();

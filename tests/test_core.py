@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sqlite3
+import secrets
 from datetime import date
 from decimal import Decimal
 from email import policy
@@ -461,7 +462,7 @@ def test_invoice_turnover_uses_gross_amounts_by_issue_year_and_currency(data_dir
         }
         assert client.post(f"{invoice_url}/nova", data=form, follow_redirects=False).status_code == 303
 
-    payment = client.post(f"{url}/1/uhrady", data={"amount": "30", "payment_date": "2022-01-03"},
+    payment = client.post(f"{url}/1/uhrady", data={"payment_key": secrets.token_hex(16), "amount": "30", "payment_date": "2022-01-03"},
                           follow_redirects=False)
     assert "msg=" in payment.headers["location"]
     payment = client.post(f"{url}/2/uhrada", data={"paid_date": "2022-02-02"}, follow_redirects=False)
@@ -520,7 +521,7 @@ def test_invoice_payment_history_and_settlement(data_dir):
     token = db.use(profile.path)
     try:
         for amount, day in (("300,00", "2022-01-10"), ("200", "2022-01-20")):
-            response = client.post(history, data={"amount": amount, "payment_date": day},
+            response = client.post(history, data={"payment_key": secrets.token_hex(16), "amount": amount, "payment_date": day},
                                    follow_redirects=False)
             assert response.status_code == 303 and "?msg=" in response.headers["location"]
 
@@ -533,7 +534,7 @@ def test_invoice_payment_history_and_settlement(data_dir):
         assert "1\u00a0500,00\u00a0€" in client.get(f"{P}/faktury?status=unpaid&year=").text
 
         for amount, day in (("NaN", "2022-01-20"), ("2,001", "2022-01-20"), ("50", "2022-02-31")):
-            response = client.post(history, data={"amount": amount, "payment_date": day},
+            response = client.post(history, data={"payment_key": secrets.token_hex(16), "amount": amount, "payment_date": day},
                                    follow_redirects=False)
             assert "?err=" in response.headers["location"]
         assert client.post(f"{P}/faktury/2/uhrady/{second.id}/zmazat").status_code == 404
@@ -571,7 +572,7 @@ def test_credit_note_stays_unpaid_until_refunded(data_dir):
         assert "<b>DOBROPIS</b>" in client.get(f"{P}/faktury?status=unpaid&year=").text
         assert "Vyrovnaná" not in client.get(url).text
 
-        client.post(f"{url}/uhrady", data={"amount": "23", "payment_date": "2026-12-01"})
+        client.post(f"{url}/uhrady", data={"payment_key": secrets.token_hex(16), "amount": "23", "payment_date": "2026-12-01"})
         inv = invoices.load(1)
         assert inv.is_partially_paid and inv.balance == -100
 

@@ -62,14 +62,14 @@
     <input type="hidden" name="shown" value="{{ shown }}">
     <h2>Dni</h2>
     <p>Nechaj označené iba dni, keď sa cesta naozaj uskutočnila alebo je naplánovaná.{% if found.with_receipts %} Uvedené bločky sa k ceste priradia hneď.{% endif %}</p>
-    <table class="list plan-days"><tbody>
+    <div class="travel-table" tabindex="0"><table class="list plan-days"><tbody>
     {% for d in days %}<tr><td><label class="check"><input type="checkbox" name="days" value="{{ d.id }}" {{ 'disabled' if d.skipped else ('checked' if d.id in chosen) }}> {{ d.day|d }} <span class="muted">{{ d.weekday }}</span></label></td>
       {% if found.with_receipts %}<td>{% if d.conflict %}<span class="badge partial">{{ d.conflict }}</span>{% elif d.receipts %}{{ names(d.receipts) }}<input type="hidden" name="seen_{{ d.id }}" value="{{ d.ids }}">
         {%- elif not d.skipped and not d.to_check %}<span class="muted">bez bločku</span>{% endif %}
         {% for r in d.to_check %}<a href="{{ P }}/cesty/blocky#blocek-{{ r.row.id }}" target="_blank">Skontroluj: {{ r.found.merchant or r.row.filename }}</a> {% endfor %}</td>{% endif %}
       <td>{% if d.skipped %}<span class="muted">{{ d.skipped }}</span>{% elif d.receipt_price %}<span class="muted">Cena paliva z bločku {{ d.price }} €</span>
         {%- elif t.transport == travel.PRIVATE_CAR %}<label class="plan-price">Cena paliva <input name="price_{{ d.id }}" value="{{ given['price_' ~ d.id] or d.price }}" inputmode="decimal" placeholder="1,549"></label>{% if d.note %}<span class="muted">{{ d.note }}</span>{% endif %}{% endif %}</td></tr>{% endfor %}
-    </tbody></table>
+    </tbody></table></div>
     {% if found.extras %}<h2>Ďalšie cesty podľa bločkov</h2>
     <p>Bločky z iných dní alebo miest. Označ tie, ktoré boli pracovné, doplň účel a oprav časy, sú iba odhadnuté. Zahraničnú cestu otvor cez Upraviť podrobne.</p>
     {% for e in found.extras %}{% set v, s = e['values'], e.suggestion %}<div class="suggestion plan-extra"><div>

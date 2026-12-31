@@ -27,7 +27,7 @@
   <nav><a href="/firmy" class="on">Firmy</a></nav>
   {% endif %}
 </header>
-<main>
+<main{% if route.startswith('/cesty') %} class="travel-page"{% endif %}>
   {% if update_result %}
   <div class="flash {{ 'ok' if update_result.ok else 'err' }} update">
     <span>{% if update_result.ok %}Aplikácia je aktualizovaná na {{ update_result.tag }}. <a href="{{ P }}/aktualizacia/novinky">Čo je nové</a>

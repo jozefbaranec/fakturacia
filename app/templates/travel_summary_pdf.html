@@ -24,12 +24,12 @@
 {% if not m.closed %}<p><b>Predbežný súhrn.</b> Mesiac nie je uzavretý, sumy sa ešte môžu zmeniť.</p>{% endif %}
 {% if m.to_check %}<p>Cesty s upozornením na kontrolu: {{ m.to_check }}</p>{% endif %}
 <table>
-  <thead><tr><th>Meno</th><th>Vzťah k firme</th><th>IBAN</th><th class="r">Cesty</th><th class="r">Stravné</th><th class="r">Vreckové</th><th class="r">Náhrada za km</th><th class="r">Palivo</th><th class="r">Výdavky</th><th class="r">Na úhradu</th></tr></thead>
+  <thead><tr><th>Meno</th><th>Vzťah k firme</th><th>IBAN</th><th class="r">Cesty</th><th class="r">Stravné</th><th class="r">Vreckové</th><th class="r">Náhrada za km</th><th class="r">Palivo</th><th class="r">Výdavky</th><th class="r">Zaokrúhlenie</th><th class="r">Na úhradu</th></tr></thead>
   <tbody>
   {% for s in m.statements %}<tr><th scope="row"><b>{{ s.person.name }}</b></th><td>{{ 'Konateľ, člen orgánu' if s.person.role == 'director' else travel.ROLES[s.person.role] }}</td><td class="iban">{{ s.person.iban|iban if s.person.iban else 'neuvedený' }}</td><td class="r">{{ s.shares|length }}</td>
-    <td class="r">{{ s.meals|money }}</td><td class="r">{{ s.pocket|money }}</td><td class="r">{{ s.basic|money }}</td><td class="r">{{ s.fuel|money }}</td><td class="r">{{ s.expenses|money }}</td><td class="r pay">{{ s.total|money }}</td></tr>
+    <td class="r">{{ s.meals|unit_price }}</td><td class="r">{{ s.pocket|unit_price }}</td><td class="r">{{ s.basic|money }}</td><td class="r">{{ s.fuel|money }}</td><td class="r">{{ s.expenses|money }}</td><td class="r">{{ s.rounding|unit_price }}</td><td class="r pay">{{ s.total|money }}</td></tr>
   {% endfor %}
-  <tr class="grand"><th scope="row" colspan="4">Spolu</th>{% for key in ('meals', 'pocket', 'basic', 'fuel', 'expenses', 'total') %}<td class="r">{{ m.sum(key)|money }}</td>{% endfor %}</tr>
+  <tr class="grand"><th scope="row" colspan="4">Spolu</th>{% for key in ('meals', 'pocket', 'basic', 'fuel', 'expenses', 'rounding', 'total') %}<td class="r">{{ m.sum(key)|unit_price }}</td>{% endfor %}</tr>
   </tbody>
 </table>
 <p class="muted">Náhrady podľa zákona č. 283/2002 Z. z. o cestovných náhradách. Cesta patrí do mesiaca, v ktorom sa skončila. Podkladom je príloha {{ attachment }}.</p>

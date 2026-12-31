@@ -102,3 +102,9 @@ jobs:
 
       - name: Create PDF invoices
         run: uv run --locked python -m pytest -q tests/test_pango.py tests/test_pdf_accessibility.py
+
+      - name: Business travel, receipts, logbook and exports
+        run: >-
+          uv run --locked python -m pytest -q
+          tests/test_travel.py tests/test_travel_plans.py tests/test_travel_summary.py
+          tests/test_travel_stability.py tests/test_receipts.py tests/test_logbook.py tests/test_fuel_prices.py

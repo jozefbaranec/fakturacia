@@ -466,7 +466,8 @@ def _insert_payment(c, invoice_id: int, amount: Decimal, payment_date: str) -> N
     )
 
 
-def save_payment(invoice_id: int, amount: str, payment_date: str, payment_id: int | None = None) -> None:
+def save_payment(invoice_id: int, amount: str, payment_date: str, payment_id: int | None = None,
+                 *, submission: str | None = None) -> None:
     paid = parse_amount(amount, "Úhrada")
     if not paid:
         raise ValueError("Suma úhrady musí byť väčšia ako nula.")
@@ -476,6 +477,7 @@ def save_payment(invoice_id: int, amount: str, payment_date: str, payment_id: in
         if not c.execute("SELECT 1 FROM invoices WHERE id = ?", (invoice_id,)).fetchone():
             raise LookupError("Faktúra neexistuje")
         if payment_id is None:
+            db.claim_payment(c, submission)
             _insert_payment(c, invoice_id, paid, paid_on)
         elif c.execute(
             "SELECT 1 FROM invoice_payments WHERE invoice_id = ? AND id = ? AND bank_transaction_id IS NOT NULL",

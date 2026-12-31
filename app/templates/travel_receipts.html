@@ -86,7 +86,7 @@
   <a class="btn primary">Nová cesta z vybraných</a> <button type="button" class="btn ghost">Zrušiť výber</button></div>{% endif %}
 {% if opened %}<p><a href="{{ P }}/cesty/blocky">Späť na všetky bločky</a></p>
 {% elif rok %}
-{% if assigned %}<table class="list">
+{% if assigned %}<div class="travel-table" tabindex="0"><table class="list">
   <thead><tr><th>Dátum</th><th>Bloček</th><th>Cesta</th><th class="r">Suma</th></tr></thead>
   {% for month, documents in assigned %}<tbody><tr class="receipt-group"><th colspan="4">{{ month }} <span class="muted">{{ documents|length }}</span></th></tr>
   {% for d in documents %}<tr>
@@ -95,7 +95,7 @@
       {% if d.note or d.size %}<span class="muted">{{ d.label }}</span>{% endif %}</td>
     <td>{% for t in d.trips %}<a href="{{ P }}/cesty/{{ t.id }}">{{ t.destination }}</a>{{ ', ' if not loop.last }}{% else %}<span class="muted">{{ d.car or 'zatiaľ žiadna' }}</span>{% endfor %}</td>
     <td class="r">{{ d.amount|money }}</td></tr>{% endfor %}</tbody>{% endfor %}
-</table>
+</table></div>
 {% else %}<p class="empty">V tomto roku nie sú pri cestách žiadne bločky.</p>{% endif %}
 {% endif %}
 <p class="empty" data-empty {{ 'hidden' if waiting_count or rok or opened }}>Žiadne bločky nečakajú na priradenie.</p>

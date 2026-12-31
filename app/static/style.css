@@ -399,3 +399,31 @@ form[data-upload] .actions-bar { flex-wrap: wrap; grid-column: 1 / -1; }
 .suggestion { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
 .suggestion > div { flex: 1 1 300px; min-width: 0; overflow-wrap: anywhere; }
 .plan-extra .grid4 { margin-top: 8px; }
+
+/* Only the wide table scrolls. Its actions and the form below stay in view. */
+.travel-table { overflow-x: auto; }
+.travel-page .grid4 > *, .travel-page .head-row > * { min-width: 0; }
+.travel-page .toolbar, .travel-page .actions-bar { flex-wrap: wrap; }
+.travel-page select, .travel-page .totals { max-width: 100%; }
+.travel-page select { overflow: hidden; text-overflow: ellipsis; }
+.travel-page .grid4 .actions-bar { grid-column: 1 / -1; }
+@media (max-width: 960px) {
+  .top { flex-wrap: wrap; gap: 8px; padding: 8px 12px; position: static; }
+  .top nav { order: 1; flex: 1 0 100%; flex-wrap: wrap; }
+  .top > .btn { margin-left: auto; }
+  .travel-page { padding: 16px 12px 40px; }
+  .travel-page .grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .travel-page .grid4 > :is(.span3, .span4) { grid-column: 1 / -1; }
+  .travel-page .btn { max-width: 100%; white-space: normal; }
+  .travel-page details.month { scroll-margin-top: 8px; }
+}
+@media (max-width: 640px) {
+  .top nav a { flex: 1 0 33.333%; text-align: center; padding: 8px 3px; }
+  .travel-page .head-row { display: block; }
+  .travel-page .btns { margin: 10px 0 16px; justify-content: flex-start; }
+  .travel-page .travel-card { padding: 12px; }
+  .travel-page .grid4 { grid-template-columns: minmax(0, 1fr); }
+  .travel-page .grid4 > * { grid-column: 1 / -1; }
+  .travel-page .month-crew { flex-basis: 100%; order: 1; overflow-wrap: anywhere; }
+  .travel-page .tabs { flex-wrap: wrap; }
+}

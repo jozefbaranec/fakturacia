@@ -590,7 +590,10 @@ def test_payment_forms(postman, client):
     assert r.headers["location"].startswith("/p/firma/prijate?status=unpaid&msg=")
     payment = received.load(i).payments[0]
     client.post(f"/p/firma/prijate/{i}/uhrady/{payment.id}/zmazat")
-    client.post(f"/p/firma/prijate/{i}/uhrady", data={"amount": "3,50", "payment_date": TODAY})
+    url = f"/p/firma/prijate/{i}"
+    key = html.fromstring(client.get(url).text).xpath('//input[@name="payment_key"]/@value')[0]
+    for _ in range(2):
+        client.post(url + "/uhrady", data={"payment_key": key, "amount": "3,50", "payment_date": TODAY})
     assert received.load(i).paid_amount == Decimal("3.50")
     assert client.post("/p/firma/prijate/99/uhrada", data={"paid_date": TODAY}).status_code == 404
 

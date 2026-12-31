@@ -80,6 +80,7 @@ def ride(ride_id: int) -> dict | None:
     return next(iter(travel.rows("SELECT * FROM travel_rides WHERE id = ?", (ride_id,))), None)
 
 
+@db.atomic()
 def save_ride(ride_id: int | None, form) -> dict:
     values = _ride_values(form)
     if ride_id is not None:
@@ -91,6 +92,7 @@ def save_ride(ride_id: int | None, form) -> dict:
     return values
 
 
+@db.atomic()
 def delete_ride(ride_id: int) -> None:
     if old := ride(ride_id):
         travel.check_open(old["starts_at"][:7])
@@ -99,6 +101,11 @@ def delete_ride(ride_id: int) -> None:
 
 def _trip_ride_values(trip: travel.Trip, form) -> list[dict]:
     """There and back as two rides. Without the way back only the first one, the others are added in the logbook."""
+    travel.check_open(trip.month)
+    if trip.transport != COMPANY_CAR or form.get("driver_id") not in {str(p["id"]) for p in trip.crew}:
+        raise ValueError("Vyber vodiča z posádky cesty služobným vozidlom.")
+    if trip_rides(trip.id):
+        raise ValueError("Cesta už má jazdy v knihe jázd.")
     same = {"car_id": form.get("car_id"), "driver_id": form.get("driver_id"), "purpose": trip.purpose}
     rides = [_ride_values(same | {"starts_at": trip.starts_at, "ends_at": form.get("arrived_at"), "origin": trip.origin,
                                   "destination": trip.destination, "km_start": form.get("km_start"), "km_end": form.get("km_there")})]
@@ -118,8 +125,9 @@ def _insert_rides(found: list[dict]) -> None:
             travel.insert(c, "travel_rides", values)
 
 
+@db.atomic()
 def add_trip_rides(trip: travel.Trip, form) -> None:
-    _insert_rides(_trip_ride_values(trip, form))
+    _insert_rides(_trip_ride_values(travel._current_trip(trip), form))
 
 
 def trips_without_rides(name: str) -> list[travel.Trip]:
@@ -133,6 +141,7 @@ def trips_without_rides(name: str) -> list[travel.Trip]:
 BULK = ("km_start", "arrived", "km_there", "left", "km_end")
 
 
+@db.atomic()
 def add_many(car_id: int, name: str, form) -> int:
     """Fields are named <column>_<trip>, times are on the first and the last day of the trip. Rows without
     the odometer are left for later, the page can fill the times into all of them. Nothing is saved when one of the others is wrong."""
@@ -200,6 +209,7 @@ def cost_values(form, stored: dict) -> dict:
             **travel.car_values(form, kind, amount), "note": travel._text(form, "note")} | stored
 
 
+@db.atomic()
 def add_cost(form, file: tuple[str, bytes] = ("", b"")) -> None:
     values = cost_values(form, travel.file_values(*file))
     if values.get("sha256") and travel.rows("SELECT 1 FROM travel_car_costs WHERE sha256 = ?", (values["sha256"],)):
@@ -207,6 +217,7 @@ def add_cost(form, file: tuple[str, bytes] = ("", b"")) -> None:
     travel.write("travel_car_costs", None, values)
 
 
+@db.atomic()
 def delete_cost(cost_id: int) -> None:
     for r in travel.rows("SELECT bought_on FROM travel_car_costs WHERE id = ?", (cost_id,)):
         travel.check_open(r["bought_on"][:7])
