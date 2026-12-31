@@ -7,7 +7,10 @@
 
   function update() {
     form.querySelector("[data-private-car]").hidden = transport.value !== "private_car";
-    form.querySelector("[data-abroad]").hidden = !foreign.checked;
+    const abroad = form.querySelector("[data-abroad]");
+    abroad.hidden = !foreign.checked;
+    // a hidden field with a wrong date would block saving without any message
+    abroad.querySelectorAll("input[type=datetime-local]").forEach((input) => { input.disabled = !foreign.checked; });
     if (!vehicle) return;
     const label = vehicle.selectedOptions[0].dataset.special;
     special.hidden = !label;

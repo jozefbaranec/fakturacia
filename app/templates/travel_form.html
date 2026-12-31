@@ -1,13 +1,14 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Upraviť cestu' if trip_id else 'Nová cesta' }}{% endblock %}
 {% block content %}
+{% set moment_limits = 'min="%d-01-01T00:00" max="%d-12-31T23:59"'|format(*travel.MOMENT_YEARS)|safe %}
 <h1>{{ 'Upraviť cestu' if trip_id else 'Nová cesta' }}</h1>
 <form method="post" action="{{ P }}{{ '/cesty/' ~ trip_id ~ '/upravit' if trip_id else '/cesty/nova' }}" enctype="multipart/form-data" data-draft data-travel>
   {% include "_csrf.html" %}
   <section class="travel-card card grid4">
     {% include "_travel_route_select.html" %}
-    <label class="span2">Začiatok cesty <input type="datetime-local" name="starts_at" value="{{ t.starts_at }}" required></label>
-    <label class="span2">Koniec cesty <input type="datetime-local" name="ends_at" value="{{ t.ends_at }}" required></label>
+    <label class="span2">Začiatok cesty <input type="datetime-local" {{ moment_limits }} name="starts_at" value="{{ t.starts_at }}" required></label>
+    <label class="span2">Koniec cesty <input type="datetime-local" {{ moment_limits }} name="ends_at" value="{{ t.ends_at }}" required></label>
     <label class="span2">Odkiaľ <input name="origin" value="{{ t.origin }}" required></label>
     <label class="span2">Kam <input name="destination" value="{{ t.destination }}" required></label>
     <label class="span2">Účel cesty <input name="purpose" value="{{ t.purpose }}" required placeholder="napr. rokovanie s klientom"></label>
@@ -61,8 +62,8 @@
       <label class="span2">Krajina <input name="country" value="{{ t.country }}"></label>
       <label>Stravné na deň v eurách <input name="abroad_rate" value="{{ (t.abroad_rate or '')|replace('.', ',') }}" inputmode="decimal"></label>
       <label>Vreckové v % (najviac 40) <input name="pocket_percent" value="{{ (t.pocket_percent or '0')|replace('.', ',') }}" inputmode="decimal"></label>
-      <label class="span2">Odchod zo SR <input type="datetime-local" name="abroad_from" value="{{ t.abroad_from }}"></label>
-      <label class="span2">Návrat do SR <input type="datetime-local" name="abroad_to" value="{{ t.abroad_to }}"></label>
+      <label class="span2">Odchod zo SR <input type="datetime-local" {{ moment_limits }} name="abroad_from" value="{{ t.abroad_from }}"></label>
+      <label class="span2">Návrat do SR <input type="datetime-local" {{ moment_limits }} name="abroad_to" value="{{ t.abroad_to }}"></label>
       <p class="span4 muted">Prechod hranice, pri lietadle odlet zo SR a prílet do SR, v slovenskom čase. Základnú sadzbu krajiny nájdeš v opatrení
         Ministerstva financií č. 401/2012 Z. z. v aktuálnom znení. Sadzbu v inej mene prepočítaj na eurá.</p>
     </div>
