@@ -27,7 +27,7 @@
 <div class="flash warn">
   <b>{{ 'Doklad je podľa odberateľa pre inú firmu.' if buyer.foreign else 'Údaje odberateľa na doklade nesedia s tvojou firmou.' }}</b>
   <ul>{% for p in buyer.problems %}<li>{{ p }}</li>{% endfor %}</ul>
-  {% if not buyer.foreign %}Ak sú správne <a href="{{ P }}/nastavenia">údaje v Nastaveniach</a>, požiadaj dodávateľa o opravu.{% endif %}
+  {% if not buyer.foreign %}Ak sú správne <a href="{{ P }}/nastavenia#firma">údaje v Nastaveniach</a>, požiadaj dodávateľa o opravu.{% endif %}
 </div>
 {% endif %}
 {% for other, changes in same %}

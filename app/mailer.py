@@ -179,7 +179,7 @@ def send(*, settings: dict, slug: str, subject: str, body: str,
             raise ValueError(SMTP_SETUP_ERROR)
         sender = settings.get("smtp_from") or settings.get("smtp_user")
     if not sender:
-        raise ValueError("Chýba adresa odosielateľa (Nastavenia → E-mail)")
+        raise ValueError("Chýba adresa odosielateľa (Nastavenia → E-mailový účet)")
 
     name, addr = parseaddr(sender)
     if to_self:

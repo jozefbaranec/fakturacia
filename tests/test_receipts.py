@@ -363,7 +363,7 @@ def test_settings_explain_how_to_get_a_key(firm, monkeypatch):
     client = FormClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 1))
 
     def section():
-        return html.fromstring(client.get("/p/firma/nastavenia").text).xpath("//h2[@id='ai']/following-sibling::section[1]")[0]
+        return html.fromstring(client.get("/p/firma/nastavenia").text).xpath("//details[@id='ai']/div")[0]
 
     guides = section().xpath(".//details[@class='bank-guide']")
     for provider, guide in zip(ai.PROVIDERS.values(), guides, strict=True):

@@ -197,7 +197,7 @@ PDF môže byť po slovensky, nemecky alebo anglicky. Predvolený jazyk nastaví
 
 ## Odosielanie e-mailov
 
-V nastaveniach firmy otvor **E-mail** a vyber spôsob odosielania. Gmail pripojíš priamo v nastaveniach. Pri ostatných spôsoboch ulož prihlasovacie údaje do súboru `.env`, ktorý vytvoríš skopírovaním `.env.example`, a po jeho zmene reštartuj aplikáciu.
+V nastaveniach firmy rozbaľ **E-mailový účet** a vyber spôsob odosielania. Gmail pripojíš priamo v nastaveniach. Pri ostatných spôsoboch ulož prihlasovacie údaje do súboru `.env`, ktorý vytvoríš skopírovaním `.env.example`, a po jeho zmene reštartuj aplikáciu.
 
 - **Gmail s heslom aplikácie.** V účte Google zapni dvojstupňové overenie a na stránke [Heslá aplikácií](https://myaccount.google.com/apppasswords) vytvor heslo. Otvor aplikáciu cez lokálnu adresu `http://127.0.0.1:8765`, vyber **Gmail**, zadaj adresu a heslo aplikácie a klikni na **Pripojiť Gmail**. Heslo sa uloží, až keď ho Google prijme. Ak stránka s heslami nie je dostupná, napríklad ju zakázal správca firemného účtu, použi Google OAuth.
 - **Vlastný SMTP.** Vyplň server, port, zabezpečenie a podľa potreby používateľa a odosielateľa. Heslo ulož ako `FAKTURACIA_SMTP_PASSWORD_<SKRATKA>` alebo použi spoločné `FAKTURACIA_SMTP_PASSWORD`. Skratku napíš veľkými písmenami a pomlčky nahraď znakom `_`, napríklad `FAKTURACIA_SMTP_PASSWORD_MOJA_FIRMA`.
@@ -440,7 +440,7 @@ Všetko podstatné je v priečinku `data/` a v súbore `.env`:
 
 Jednu firmu môžeš zálohovať aj za behu cez **Firmy → Exportovať**.
 
-Zálohu firmy e-mailom odošleš hneď cez **Nastavenia → Zálohovať teraz**, aj keď sa údaje nezmenili. Má rovnaký obsah ako [automatická záloha](#automatické-zálohy-e-mailom) a potrebuje nastavené odosielanie e-mailov.
+Zálohu firmy e-mailom odošleš hneď cez **Nastavenia → Zálohovanie → Zálohovať teraz**, aj keď sa údaje nezmenili. Má rovnaký obsah ako [automatická záloha](#automatické-zálohy-e-mailom) a potrebuje nastavené odosielanie e-mailov.
 
 ### Obnova
 

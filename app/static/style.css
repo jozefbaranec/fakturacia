@@ -189,6 +189,39 @@ iframe.preview { width: 100%; height: 1100px; border: 1px solid var(--line); bor
 .vies-result .vies-data { margin: 4px 0; }
 .vies-result .btn { margin-top: 6px; }
 
+/* settings: groups of collapsible rows */
+.setting-group { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.setting { scroll-margin-top: 70px; }
+.setting + .setting { border-top: 1px solid var(--line); }
+.setting > summary { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 10px 16px; cursor: pointer;
+  list-style: none; border-radius: var(--radius); }
+.setting > summary::-webkit-details-marker { display: none; }
+.setting > summary::before { content: "▸"; flex: none; width: 12px; font-size: 18px; line-height: 1; color: var(--muted); }
+.setting[open] > summary::before { content: "▾"; }
+.setting > summary:hover { background: #fafafb; }
+.setting > summary > b { flex: 0 0 210px; }
+.setting > summary .badge { flex: none; }
+.setting-summary { flex: 1; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.setting-body { padding: 8px 16px 18px 40px; }
+.setting-body > p:first-child { margin-top: 0; }
+.setting-body .logo-card { margin-bottom: 16px; }
+.badge.warn { background: var(--warn-bg); }
+.badge.err { background: var(--bad-bg); color: var(--bad); }
+.badge.unsaved { background: #e4edfb; color: #084aab; }
+#save-bar > span { flex: 1 1 240px; }
+#backup-result, #update-check-result { margin: 10px 0 0; }
+@media (max-width: 700px) {
+  .setting > summary { flex-wrap: wrap; gap: 2px 10px; }
+  .setting > summary > b { flex: 1; }
+  .setting-summary { order: 1; flex: 0 0 100%; padding-left: 22px; }
+  .setting-body { padding-left: 16px; }
+  .setting-body .grid4 { grid-template-columns: minmax(0, 1fr); }
+  .setting-body .grid4 > * { grid-column: 1 / -1; min-width: 0; }
+  .setting-body .logo-card { flex-direction: column; align-items: stretch; }
+  .setting-body .logo-preview { flex-basis: 90px; }
+  .setting-body .actions-bar { flex-wrap: wrap; }
+}
+
 /* company logo (settings) */
 .logo-card { display: flex; gap: 20px; align-items: center; }
 .logo-preview { flex: 0 0 220px; height: 90px; display: flex; align-items: center; justify-content: center;
@@ -222,14 +255,9 @@ iframe.preview { width: 100%; height: 1100px; border: 1px solid var(--line); bor
 .bank-suggestion { padding: 12px 0; border-top: 1px solid var(--line); }
 .bank-suggestion p { margin: 0 0 8px; }
 td .sub { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-#banka, #peppol, #ai { scroll-margin-top: 70px; }
 .bank-choice { display: grid; gap: 14px; align-content: start; }
-.bank-connection { padding-top: 14px; border-top: 1px solid var(--line); }
-.peppol-connection, .ai-connection { padding-top: 0; border-top: 0; }
-.ai-connection + p { margin: 14px 0 0; }
-.bank-connection > summary { cursor: pointer; }
-.bank-connection > summary .muted { margin-left: 6px; }
-.bank-connection[open] > summary { margin-bottom: 14px; }
+.bank-connection + .bank-connection:not([hidden]) { margin-top: 18px; }
+.bank-connection h3 { margin: 0 0 10px; font-size: 14px; }
 .bank-environments, .peppol-environments { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 14px; }
 .bank-guide { margin: 0 0 16px; padding: 12px 14px; border-radius: 8px; background: var(--bg); line-height: 1.5; }
 .bank-guide summary { cursor: pointer; font-weight: 600; }

@@ -1,20 +1,27 @@
 {% extends "base.html" %}
 {% block title %}Nastavenia{% endblock %}
+{# One collapsible row; its summary and state come from settings_rows.py. #}
+{% macro row(id, title) %}
+<details class="setting" id="{{ id }}" {{ 'open' if rows[id].open or id in open_rows }} {{ 'data-unsaved' if id in unsaved_rows }}>
+  <summary><b>{{ title }}</b> <span class="setting-summary">{{ rows[id].summary }}</span>
+    {% if rows[id].badge %}<span class="badge {{ rows[id].level }}">{{ rows[id].badge }}</span>{% endif %}
+    <span class="badge unsaved" hidden>Neuložené</span></summary>
+  <div class="setting-body">
+{{ caller() }}
+  </div>
+</details>
+{% endmacro %}
 {% block content %}
 <div class="head-row">
   <h1>Nastavenia</h1>
-  <div class="head-actions">
-    <button type="submit" form="update-check-form" class="btn" id="update-check"
-      {% if app_copy.is_dev %}disabled title="Vývojová kópia nové vydania nekontroluje"{% else %}title="Zistí na GitHube, či vyšlo nové vydanie"{% endif %}>Skontrolovať aktualizácie</button>
-    <button type="submit" form="backup-form" class="btn" id="backup-now"
-      title="Pošle databázu a faktúry firmy na adresu odosielateľa">Zálohovať teraz</button>
-  </div>
+  <button type="button" class="btn" id="toggle-rows">Rozbaliť všetko</button>
 </div>
-<div role="status"><p id="update-check-result" hidden></p><p id="backup-result" hidden></p></div>
 <form method="post" action="{{ P }}/nastavenia" id="settings-form">
   {% include "_csrf.html" %}
-  <h2>Moja firma (dodávateľ)</h2>
-  <section class="card grid4">
+  <h2>Firma a banka</h2>
+  <section class="setting-group">
+  {% call row("firma", "Údaje firmy") %}
+  <div class="grid4">
     <label class="span4">Obchodné meno <input name="company_name" value="{{ s.company_name }}"></label>
     <label class="span2">Ulica a číslo <input name="company_street" value="{{ s.company_street }}"></label>
     <label>PSČ <input name="company_zip" value="{{ s.company_zip }}"></label>
@@ -32,11 +39,11 @@
     <label>E-mail <input name="company_email" value="{{ s.company_email }}"></label>
     <label>Telefón <input name="company_phone" value="{{ s.company_phone }}"></label>
     <label>Web <input name="company_web" value="{{ s.company_web }}"></label>
-    <label>Vystavil <input name="issued_by" value="{{ s.issued_by }}"></label>
-  </section>
-
-  <h2 id="banka">Bankové spojenie</h2>
-  <section class="card grid4">
+  </div>
+  {% endcall %}
+  {% call row("banka", "Bankový účet") %}
+  <p class="muted">Účet sa tlačí na faktúre aj v QR kóde na platbu.</p>
+  <div class="grid4">
     <div class="bank-choice">
       <label>Banka
         <select id="bank-select">
@@ -48,14 +55,18 @@
     </div>
     <label class="span2">IBAN <input name="iban" value="{{ s.iban }}"></label>
     <label>BIC / SWIFT <input name="bic" value="{{ s.bic }}"></label>
-    {% for bank, options in bank_connectors.items() %}{% include "_bank_connection.html" %}{% endfor %}
+  </div>
+  {% endcall %}
+  {% call row("platby", "Načítanie platieb") %}
+  <p class="muted">Aplikácia načíta prijaté platby z banky a navrhne, ku ktorej faktúre patria.</p>
+  <p id="bank-unsupported" hidden>Automaticky sa dajú načítať platby z týchto bánk: {{ bank_connectors|join(", ") }}. Svoju banku vyber v časti <a href="#banka">Bankový účet</a>. Pri ostatných nahraj výpis na stránke <a href="{{ P }}/banka">Banka</a>.</p>
+  {% for bank, options in bank_connectors.items() %}{% include "_bank_connection.html" %}{% endfor %}
+  {% endcall %}
   </section>
-
-  <h2 id="peppol">Peppol</h2>
-  <section class="card">{% include "_peppol_connection.html" %}</section>
-
   <h2>Faktúry</h2>
-  <section class="card grid4">
+  <section class="setting-group">
+  {% call row("cislovanie", "Číslovanie a splatnosť") %}
+  <div class="grid4">
     <label>Formát čísla <input name="number_format" value="{{ s.number_format }}" required
       {% if number_format_error %}aria-invalid="true" aria-describedby="number-format-error"{% endif %}>
       <small>{RRRR} rok, {RR} rok 2-miestne, {MM} mesiac, {C:4} poradie.
@@ -66,13 +77,35 @@
       {% if due_days_error %}<small class="field-error" id="due-days-error">{{ due_days_error }}</small>{% endif %}</label>
     <label>Predvolená sadzba DPH
       <select name="default_vat_rate">{% for r in VAT_RATES %}<option {{ 'selected' if s.default_vat_rate == r }}>{{ r }}</option>{% endfor %}</select></label>
-    <span></span>
+  </div>
+  {% endcall %}
+  {% call row("vzhlad", "Logo a texty na faktúre") %}
+  <div class="logo-card">
+    <div class="logo-preview">
+      {% if logo_version %}<img src="{{ P }}/nastavenia/logo?v={{ logo_version|urlencode }}" alt="Logo firmy">
+      {% else %}<span class="muted">Bez loga</span>{% endif %}
+    </div>
+    <div class="logo-actions">
+      <label>Logo na faktúre <input type="file" name="file" form="logo-form" accept=".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml" required></label>
+      <div class="btns">
+        <button type="submit" form="logo-form" class="btn">{{ 'Nahradiť logo' if logo_version else 'Nahrať logo' }}</button>
+        {% if logo_version %}<button type="submit" form="logo-delete-form" class="btn ghost danger">Odstrániť logo</button>{% endif %}
+      </div>
+      <small class="muted">PNG, JPG alebo SVG, najviac 500 kB. Na faktúre sa zobrazí vľavo hore, vysoké najviac 18 mm.
+        Platí pre všetky faktúry firmy, aj už vystavené.</small>
+    </div>
+  </div>
+  <div class="grid4">
+    <label class="span4">Vystavil <input name="issued_by" value="{{ s.issued_by }}"></label>
     <label class="span2">Predvolená poznámka <textarea name="default_note" rows="2">{{ s.default_note }}</textarea></label>
     <label class="span2">Predvolený text v pätičke <textarea name="default_footer" rows="2">{{ s.default_footer }}</textarea></label>
+  </div>
+  {% endcall %}
   </section>
-
-  <h2 id="email">E-mail</h2>
-  <section class="card grid4">
+  <h2>Odosielanie a príjem</h2>
+  <section class="setting-group">
+  {% call row("email", "E-mailový účet") %}
+  <div class="grid4">
     <label class="span4">Spôsob odosielania
       <select name="email_provider" id="email-provider">
         <option value="smtp" {{ 'selected' if s.email_provider != 'gmail' }}>Vlastný SMTP</option>
@@ -125,6 +158,15 @@
       <input disabled value="{{ 'nastavené v súbore .env' if has_password else 'nie je nastavené – doplň ' ~ password_env ~ ' (alebo spoločné FAKTURACIA_SMTP_PASSWORD) do súboru .env' }}"></label>
     <label class="span2" data-email-provider="smtp">Odosielateľ <input name="smtp_from" value="{{ s.smtp_from }}" placeholder="Firma s.r.o. <faktury@firma.sk>"></label>
     <label class="span2">Skrytá kópia sebe (Bcc) <input name="smtp_bcc" value="{{ s.smtp_bcc }}"></label>
+    <div class="span4">
+      <button type="button" class="btn" id="test-email-open" aria-haspopup="dialog"
+        data-gmail-email="{{ gmail_account.email if gmail_account }}">Odoslať testovací e-mail</button>
+      <div role="status"><p id="test-email-result" hidden></p></div>
+    </div>
+  </div>
+  {% endcall %}
+  {% call row("sprava", "Text e-mailu") %}
+  <div class="grid4">
     <label class="span4">Predmet <input name="email_subject" value="{{ s.email_subject }}"></label>
     <label class="span4">Text správy <textarea name="email_body" rows="6">{{ s.email_body }}</textarea>
       <small>Premenné: {cislo} {suma} {splatnost} {vs} {firma} {odberatel}</small></label>
@@ -137,70 +179,51 @@
       </div>
     </details>
     {% endfor %}
-    <div class="span4">
-      <button type="button" class="btn" id="test-email-open" aria-haspopup="dialog"
-        data-gmail-email="{{ gmail_account.email if gmail_account }}">Odoslať testovací e-mail</button>
-      <div role="status"><p id="test-email-result" hidden></p></div>
-    </div>
-  </section>
-
-  <div class="actions-bar"><button class="btn primary">Uložiť nastavenia</button></div>
-</form>
-<h2 id="ai">Umelá inteligencia (AI)</h2>
-<section class="card">{% include "_ai_connection.html" %}</section>
-<h2>Logo na faktúre</h2>
-<section class="card logo-card">
-  <div class="logo-preview">
-    {% if logo_version %}<img src="{{ P }}/nastavenia/logo?v={{ logo_version|urlencode }}" alt="Logo firmy">
-    {% else %}<span class="muted">Bez loga</span>{% endif %}
   </div>
-  <div class="logo-actions">
-    <form method="post" action="{{ P }}/nastavenia/logo" enctype="multipart/form-data" class="inline">
-      {% include "_csrf.html" %}
-      <input type="file" name="file" accept=".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml" required>
-      <button class="btn">{{ 'Nahradiť logo' if logo_version else 'Nahrať logo' }}</button>
-    </form>
-    {% if logo_version %}
-    <form method="post" action="{{ P }}/nastavenia/logo/zmazat" class="inline"
-          onsubmit="return confirm('Odstrániť logo? Zmizne aj z PDF už vystavených faktúr.')">
-      {% include "_csrf.html" %}
-      <button class="btn ghost danger">Odstrániť logo</button>
-    </form>
-    {% endif %}
-    <small class="muted">PNG, JPG alebo SVG, najviac 500 kB. Na faktúre sa zobrazí vľavo hore, vysoké najviac 18 mm.
-      Platí pre všetky faktúry firmy, aj už vystavené.</small>
-  </div>
-</section>
-{% if background.supported %}
-<h2 id="kontrola">Prijaté faktúry na pozadí</h2>
-<section class="card logo-actions">
-  <form method="post" action="{{ P }}/nastavenia/kontrola">
-    {% include "_csrf.html" %}
-    <input type="hidden" name="enabled" value="{{ '0' if background.enabled else '1' }}">
-    <span>Kontrola pri zavretej aplikácii je {{ 'zapnutá' if background.enabled else 'vypnutá' }}.</span>
-    <button class="btn small">{{ 'Vypnúť' if background.enabled else 'Zapnúť' }}</button>
-  </form>
+  {% endcall %}
+  {% call row("peppol", "Digitálny poštár (Peppol)") %}
+  {% include "_peppol_connection.html" %}
+  {% endcall %}
+  {% if background.supported %}
+  {% call row("kontrola", "Prijaté faktúry na pozadí") %}
+  <p>Kontrola pri zavretej aplikácii je {{ 'zapnutá' if background.enabled else 'vypnutá' }}.</p>
   {% if background.other %}
   <div class="flash warn">Kontrola je zapnutá v inej kópii aplikácie: {{ background.other }}. Faktúry sa ukladajú tam. Zapnutím ju presunieš sem.</div>
   {% endif %}
-  <small class="muted">Platí pre všetky firmy pripojené k poštárovi. Počítač ich skontroluje každé 4 hodiny, zmeškanú kontrolu po zapnutí doplní a nové doklady oznámi.
-    Pri vypnutom počítači sa nestiahne nič, preto maj v portáli poštára zapnutý aj archív.</small>
-</section>
-{% endif %}
-<h2 id="aktualizacie">Aktualizácie</h2>
-<section class="card logo-actions">
-  {% if app_copy.is_dev %}
-  <span class="muted">Vývojová kópia nové vydania nekontroluje.</span>
-  {% else %}
-  <form method="post" action="{{ P }}/nastavenia/aktualizacie">
-    {% include "_csrf.html" %}
-    <input type="hidden" name="enabled" value="{{ '0' if update_checks else '1' }}">
-    <span>Denná kontrola nových vydaní je {{ 'zapnutá' if update_checks else 'vypnutá' }}.</span>
-    <button class="btn small">{{ 'Vypnúť' if update_checks else 'Zapnúť' }}</button>
-  </form>
-  <small class="muted">Platí pre všetky firmy. Číslo posledného vydania sa zisťuje na GitHube, údaje o firme ani faktúrach sa neposielajú.</small>
+  <p class="muted">Platí pre všetky firmy pripojené k poštárovi. Počítač ich skontroluje každé 4 hodiny, zmeškanú kontrolu po zapnutí doplní a nové doklady oznámi.
+    Pri vypnutom počítači sa nestiahne nič, preto maj v portáli poštára zapnutý aj archív.</p>
+  <button type="submit" form="background-form" class="btn">{{ 'Vypnúť' if background.enabled else 'Zapnúť' }}</button>
+  {% endcall %}
   {% endif %}
-</section>
+  </section>
+</form>
+  <h2>Aplikácia</h2>
+  <section class="setting-group">
+  {% call row("ai", "Vlastná AI") %}
+  {% include "_ai_connection.html" %}
+  {% endcall %}
+  {% call row("zaloha", "Zálohovanie") %}
+  <p class="muted">Databáza a faktúry firmy chodia e-mailom na adresu odosielateľa. Automaticky raz za deň, ak sa niečo zmenilo.</p>
+  <button type="submit" form="backup-form" class="btn" id="backup-now">Zálohovať teraz</button>
+  <div role="status"><p id="backup-result" hidden></p></div>
+  {% endcall %}
+  {% call row("aktualizacie", "Aktualizácie") %}
+  {% if app_copy.is_dev %}<p class="muted">Vývojová kópia nové vydania nekontroluje.</p>
+  {% else %}<p>Denná kontrola nových vydaní je {{ 'zapnutá' if update_checks else 'vypnutá' }}.</p>
+  <p class="muted">Platí pre všetky firmy. Číslo posledného vydania sa zisťuje na GitHube, údaje o firme ani faktúrach sa neposielajú.</p>{% endif %}
+  <div class="actions-bar">
+    <button type="submit" form="update-check-form" class="btn" id="update-check" {{ 'disabled' if app_copy.is_dev }}>Skontrolovať aktualizácie</button>
+    {% if not app_copy.is_dev %}<button type="submit" form="update-daily-form" class="btn ghost">{{ 'Vypnúť dennú kontrolu' if update_checks else 'Zapnúť dennú kontrolu' }}</button>{% endif %}
+  </div>
+  <div role="status"><p id="update-check-result" hidden></p></div>
+  {% endcall %}
+  </section>
+<div class="pick-bar" id="save-bar" role="status" hidden>
+  <span><b>Neuložené zmeny:</b> <span id="unsaved-names"></span></span>
+  <a class="btn ghost" id="discard" href="{{ P }}/nastavenia">Zahodiť</a>
+  <button class="btn primary" form="settings-form">Uložiť nastavenia</button>
+</div>
+<noscript><button class="btn primary" form="settings-form">Uložiť nastavenia</button></noscript>
 <form id="update-check-form" method="post" action="{{ P }}/nastavenia/aktualizacie/skontrolovat">
   {% include "_csrf.html" %}
 </form>
@@ -214,6 +237,21 @@
 {% endfor %}{% endfor %}
 <form id="peppol-form" class="bank-form" method="post" action="{{ P }}/nastavenia/peppol/pripojit">
   {% include "_csrf.html" %}
+</form>
+<form id="logo-form" method="post" action="{{ P }}/nastavenia/logo" enctype="multipart/form-data">
+  {% include "_csrf.html" %}
+</form>
+<form id="logo-delete-form" method="post" action="{{ P }}/nastavenia/logo/zmazat"
+  onsubmit="return confirm('Odstrániť logo? Zmizne aj z PDF už vystavených faktúr.')">
+  {% include "_csrf.html" %}
+</form>
+<form id="background-form" method="post" action="{{ P }}/nastavenia/kontrola">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="enabled" value="{{ '0' if background.enabled else '1' }}">
+</form>
+<form id="update-daily-form" method="post" action="{{ P }}/nastavenia/aktualizacie">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="enabled" value="{{ '0' if update_checks else '1' }}">
 </form>
 <form id="gmail-connection" method="post">
   {% include "_csrf.html" %}
@@ -237,4 +275,5 @@
 <script src="{{ static('email-settings.js') }}"></script>
 <script src="{{ static('copy.js') }}"></script>
 <script src="{{ static('bank-settings.js') }}"></script>
+<script src="{{ static('settings.js') }}"></script>
 {% endblock %}

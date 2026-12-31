@@ -1,7 +1,7 @@
 {# Result of app.validate for the invoice XML. `check` is a Result or an error string. #}
 {% if missing_ids %}
 <div class="flash warn">XML nemá platnú elektronickú adresu pre Peppol.
-  {% if 'supplier' in missing_ids %}Tvojej firme chýba DIČ alebo IČ DPH, doplň ho v <a href="{{ P }}/nastavenia">Nastaveniach</a>.{% endif %}
+  {% if 'supplier' in missing_ids %}Tvojej firme chýba DIČ alebo IČ DPH, doplň ho v <a href="{{ P }}/nastavenia#firma">Nastaveniach</a>.{% endif %}
   {% if 'buyer' in missing_ids %}Odberateľovi chýba DIČ (slovenská firma) alebo IČ DPH (zahraničná firma), doplň ho {% if inv.partner_id %}<a href="{{ P }}/partneri/{{ inv.partner_id }}">na karte partnera</a>{% else %}na karte partnera{% endif %}.{% endif %}
   Potom faktúru uprav a zaškrtni <b>Aktualizovať údaje dodávateľa a odberateľa</b>.</div>
 {% endif %}
