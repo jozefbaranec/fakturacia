@@ -53,7 +53,7 @@ def test_each_saved_field_is_in_its_row(client):
     for row, keys in _SETTINGS_ROWS.items():
         for key in keys:
             assert found[row].xpath(f".//*[@name='{key}']"), key
-    assert {k for keys in _SETTINGS_ROWS.values() for k in keys} == set(db.DEFAULT_SETTINGS) - {"license_notice_hidden"}
+    assert {k for keys in _SETTINGS_ROWS.values() for k in keys} == set(db.DEFAULT_SETTINGS) - {"license_notice_hidden", "travel_pocket_percent"}
 
 
 def test_refused_form_opens_and_marks_only_the_changed_rows(client):

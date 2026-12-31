@@ -1,0 +1,7 @@
+{#- Imported without context, only globals are available. -#}
+{%- macro options(selected) %}
+      {% if selected and selected not in travel.COUNTRIES %}<option value="{{ selected }}" data-rate="" data-currency="EUR" selected>{{ selected }}</option>{% endif %}
+      {% for name, rate in travel.COUNTRIES.items() %}<option value="{{ name }}" data-rate="{{ rate.amount|num }}" data-currency="{{ rate.currency }}" {{ 'selected' if name == selected }}>{{ name }}</option>{% endfor %}
+{% endmacro -%}
+{%- macro destination(selected) %}<label class="span2">Krajina <select name="country"><option value="">Slovensko</option>{{ options(selected) }}</select></label>{% endmacro -%}
+{%- macro overview(t) %}{% for s in t.stays %}{{ s.country }} od {{ s.entered|dt }} ({{ s.rate|num }} {{ '€' if s.currency == 'EUR' else s.currency }} na deň{% if s.currency != 'EUR' %}, čo je {{ s.eur|unit_price }} pri kurze {{ s.exchange|num }}{% endif %}), {% endfor %}návrat do SR {{ t.abroad_to|dt }}{% endmacro -%}

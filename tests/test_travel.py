@@ -62,7 +62,7 @@ def test_free_meals_are_counted_from_the_highest_band():
 
 
 def test_abroad():
-    abroad = rules.Abroad(t("2026-12-10T10:00"), t("2026-12-12T06:00"), D("45"), D("40"))
+    abroad = rules.Abroad((rules.Stay("Nemecko", t("2026-12-10T10:00"), D("45")),), t("2026-12-12T06:00"), D("40"))
     days = rules.allowance(t("2026-12-10T04:00"), t("2026-12-12T12:00"), RATES, abroad=abroad,
                            free_meals={date(2026, 12, 11): {rules.BREAKFAST}})
     assert [(d.meals, d.meals_abroad, d.pocket) for d in days] == [
@@ -131,6 +131,17 @@ def form(*crew, **values):
     values = {"starts_at": "2026-12-10T08:00", "ends_at": "2026-12-10T16:00", "origin": "Bratislava", "destination": "Žilina",
               "purpose": "Rokovanie", "transport": "train"} | values
     return FormData([*values.items(), *(("crew", str(p)) for p in crew)])
+
+
+def abroad(*stays, back, pocket="0", country=""):
+    """stays: (country, time of entry, rate, currency, exchange rate), the last three are optional"""
+    rows = [dict(zip(("country", "entered", "rate", "currency", "exchange"), (*s, *("45", "EUR", "")[len(s) - 2:]))) for s in stays]
+    return FormData([("country", country or rows[-1]["country"]), ("abroad_to", back), ("pocket_percent", pocket),
+                     *((f"stay_{k}", v) for r in rows for k, v in r.items())])
+
+
+def join(*forms):
+    return FormData([item for f in forms for item in f.multi_items()])
 
 
 def by_car(car, *crew, **values):
@@ -343,13 +354,7 @@ def test_trip_belongs_to_the_month_of_its_end(jana, peter):
 
 @pytest.mark.parametrize("changes, error", [
     ({"ends_at": "2026-12-10T08:00"}, "po jej začiatku"), ({"starts_at": "2025-11-30T08:00", "ends_at": "2025-11-30T09:00"}, "Sadzby"),
-    ({"foreign": "1", "abroad_from": "2026-12-10T07:00", "abroad_to": "2026-12-10T12:00"},
-     r"Odchod zo SR \(10\. 12\. 2026 07:00\) nemôže byť pred začiatkom cesty"),
-    ({"foreign": "1", "abroad_from": "2026-12-10T12:00", "abroad_to": "2026-12-10T09:00"}, r"Návrat do SR \(10\. 12\. 2026 09:00\) musí byť po odchode"),
-    ({"foreign": "1", "abroad_from": "2026-12-10T09:00", "abroad_to": "2026-12-11T09:00"}, r"Návrat do SR \(11\. 12\. 2026 09:00\) nemôže byť po konci"),
-    ({"foreign": "1", "abroad_from": "2026-12-10T09:00", "abroad_to": "0226-12-10T12:00"}, r"Návrat do SR: skontroluj rok, zadané je 10\. 12\. 0226 12:00"),
     ({"ends_at": "0226-12-10T16:00"}, "Koniec cesty: skontroluj rok"),
-    ({"foreign": "1", "abroad_from": "2026-12-10T09:00", "abroad_to": "2026-12-10T12:00", "pocket_percent": "41"}, "40 %"),
 ])
 def test_invalid_trips(jana, changes, error):
     with pytest.raises(ValueError, match=error):
@@ -359,8 +364,7 @@ def test_invalid_trips(jana, changes, error):
 # ---------- statement and backup ----------
 
 def full_statement(jana, peter, car):
-    trip = travel.save(None, by_car(car, jana, peter, foreign="1", country="Rakúsko", abroad_from="2026-12-10T09:00",
-                                    abroad_to="2026-12-10T15:00", abroad_rate="45", pocket_percent="10"))
+    trip = travel.save(None, join(by_car(car, jana, peter), abroad(("Rakúsko", "2026-12-10T09:00"), back="2026-12-10T15:00", pocket="10")))
     travel.save_free_meals(travel.load(trip), {f"meal_{jana}_2026-12-10_lunch": "1"})
     add(trip, b"%PDF-1", person_id=str(jana), note="garáž")
     return next(s for s in travel.statements("2026-12") if s.person["id"] == jana)

@@ -75,7 +75,7 @@ def test_attachment_agrees_with_the_summary(jana, peter, car):
         assert D(summary[name][-1]) == s.total
         mine = [r for r in found["Cesty"][1:] if r[1] == name]
         assert sum(D(r[found["Cesty"][0].index("Spolu")]) for r in mine) == s.total and len(mine) == len(s.shares)
-        assert sum(D(r[7]) + D(r[8]) for r in found["Stravné"][1:] if r[1] == name) == s.meals
+        assert sum(D(r[8]) + D(r[9]) for r in found["Stravné"][1:] if r[1] == name) == s.meals
     assert D(found["Súhrn"][-1][-1]) == sum(s.total for s in statements.values())
     assert [r[0] for r in found["Cesty"][1:]] == ["1", "1", "2"]
     [document] = found["Doklady"][1:]

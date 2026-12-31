@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_travel_countries.html" as countries %}
 {% block title %}{{ t.destination }}{% endblock %}
 {% block content %}
 <div class="head-row">
@@ -19,7 +20,8 @@
   {% include "_csrf.html" %}
   <h2>Stravné</h2>
   {% if t.daily_rounding %}<p class="flash warn">Tento mesiac bol uzavretý s pôvodným denným zaokrúhľovaním. Po otvorení sa sumy prepočítajú za celú cestu.</p>
-  {% elif t.country %}<p class="muted">Zahraničné stravné a vreckové sa počítajú bez priebežného zaokrúhľovania. Až celková suma za osobu a cestu sa zaokrúhli nahor na cent.</p>
+  {% elif t.country %}<p>{{ countries.overview(t) }}.</p>
+  <p class="muted">Za každý deň sa použije sadzba krajiny s najväčším počtom hodín. Zahraničné stravné a vreckové sa počítajú bez priebežného zaokrúhľovania. Až celková suma za osobu a cestu sa zaokrúhli nahor na cent.</p>
   {% elif (t.end - t.start).total_seconds() < 5 * 3600 or (t.end.date() != t.start.date() and t.shares and not t.shares[0][1].meals) %}
   <p class="muted">Krátke cesty sa posudzujú samostatne. Pri povolaní s častou zmenou pracoviska skontroluj nárok podľa § 5 ods. 4 osobitne.</p>{% endif %}
   <p class="muted">Zaškrtni jedlá, ktoré boli zadarmo, aj raňajky v cene ubytovania. Stravné sa o ne zníži. Ak sa jedlo nedalo využiť bez vlastnej viny, nezaškrtávaj ho.</p>
@@ -28,7 +30,7 @@
     <tbody>
     {% for person, share in t.shares %}{% for d in share.days %}
     <tr><td>{% if loop.first %}<b>{{ person.name }}</b>{% endif %}</td><td>{{ d.day|d }}</td>
-      <td class="r">{{ d.hours.quantize(travel_rules.CENT)|num }}</td>{% if t.country %}<td class="r">{{ d.hours_abroad.quantize(travel_rules.CENT)|num }}</td>{% endif %}
+      <td class="r">{{ d.hours.quantize(travel_rules.CENT)|num }}</td>{% if t.country %}<td class="r">{{ d.hours_abroad.quantize(travel_rules.CENT)|num }}{% if d.country %}<br><span class="muted">{{ d.country }}</span>{% endif %}</td>{% endif %}
       <td class="free-meals">{% for key, label in travel_rules.MEALS.items() %}<label class="check"><input type="checkbox" name="meal_{{ person.id }}_{{ d.day }}_{{ key }}" value="1"
         {{ 'checked' if key in t.free_meals.get(person.id, {}).get(d.day, ()) }} {{ 'disabled' if closed }}> {{ label }}</label>{% endfor %}</td>
       <td class="r">{{ (d.meals + d.meals_abroad)|unit_price }}</td>{% if t.country %}<td class="r">{{ d.pocket|unit_price }}</td>{% endif %}</tr>

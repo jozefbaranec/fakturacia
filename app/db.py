@@ -634,6 +634,25 @@ def _m14_stable_ids(c: sqlite3.Connection) -> None:
     c.execute("CREATE TABLE payment_submissions (token TEXT PRIMARY KEY) WITHOUT ROWID")
 
 
+def _m15_travel_countries(c: sqlite3.Connection) -> None:
+    """Trips abroad through more countries, each with its rate."""
+    # [{country, entered, rate, currency, exchange}] in order, exchange: units of the currency for 1 EUR.
+    # travel_trips.country stays as the country of the destination, abroad_to as the return to Slovakia.
+    c.execute("ALTER TABLE travel_trips ADD COLUMN stays_json TEXT NOT NULL DEFAULT '[]'")
+    for r in c.execute("SELECT id, country, abroad_from, abroad_rate FROM travel_trips WHERE country != ''").fetchall():
+        c.execute("UPDATE travel_trips SET stays_json = ? WHERE id = ?", (json.dumps(
+            [{"country": r[1], "entered": r[2], "rate": r[3], "currency": "EUR", "exchange": "1"}], ensure_ascii=False), r[0]))
+    c.execute("ALTER TABLE travel_trips DROP COLUMN abroad_from")
+    c.execute("ALTER TABLE travel_trips DROP COLUMN abroad_rate")
+    c.execute("ALTER TABLE travel_routes ADD COLUMN country TEXT NOT NULL DEFAULT ''")  # of the destination
+    for r in c.execute("SELECT id, settings_json FROM travel_plans").fetchall():
+        values = json.loads(r[1])
+        if values.pop("foreign", "") != "1":
+            values["country"] = ""
+        values["abroad_rate"] = ""  # was in EUR, now it is in the currency of the country and filled in
+        c.execute("UPDATE travel_plans SET settings_json = ? WHERE id = ?", (json.dumps(values, ensure_ascii=False), r[0]))
+
+
 def claim_payment(c: sqlite3.Connection, token: str | None) -> None:
     """Claim the form in the same transaction as the manual payment, even if later deleted."""
     if token is None:  # internal calls without a browser
@@ -646,7 +665,7 @@ def claim_payment(c: sqlite3.Connection, token: str | None) -> None:
 
 MIGRATIONS = [_m1_base_schema, _m2_profiles, _m3_one_profile_per_file, _m4_invoice_payments, _m5_assets,
               _m6_deleted_numbers, _m7_vat_regime, _m8_bank_transactions, _m9_peppol_documents, _m10_received_documents,
-              _m11_pdf_language, _m12_qr_code, _m13_travel, _m14_stable_ids]
+              _m11_pdf_language, _m12_qr_code, _m13_travel, _m14_stable_ids, _m15_travel_countries]
 
 
 def _backup(path: Path) -> Path:
@@ -749,6 +768,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "smtp_security": "starttls",  # starttls | ssl | none
     "smtp_from": "",
     "smtp_bcc": "",
+    "travel_pocket_percent": "0",  # offered for a new trip abroad
     "license_notice_hidden": "",  # year whose turnover notice the user has hidden
 }
 

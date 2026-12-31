@@ -329,8 +329,10 @@ form.pdf-language { margin-bottom: 10px; }
 /* business trips */
 fieldset.crew { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 0; border: 0; }
 fieldset.crew legend { padding: 0; margin-bottom: 5px; font-size: 12.5px; color: var(--muted); }
-.abroad { margin-top: 14px; }
-.abroad p { margin: 0; }
+fieldset.abroad { min-width: 0; margin-inline: 0; }
+.abroad [role=status]:empty { display: none; }
+.abroad .actions-bar { margin-bottom: 14px; }
+@media (min-width: 700px) { .abroad .fill-row { grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); } }
 .warnings { margin: 4px 0 0; padding-left: 18px; }
 .free-meals label { display: inline-flex; margin-right: 12px; }
 .document-form { margin: 16px 0; align-items: end; }

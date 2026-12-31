@@ -13,7 +13,7 @@ from datetime import date, datetime, time, timedelta
 
 from starlette.datastructures import FormData
 
-from . import db, fuel_prices, holidays, logbook, receipts, travel
+from . import db, exchange_rates, fuel_prices, holidays, logbook, receipts, travel
 from .invoices import _iso_date
 from .receipts import Receipt, Suggestion
 from .travel import FUEL, PRIVATE_CAR, PROOF
@@ -22,7 +22,7 @@ WEEKDAYS = ("pondelok", "utorok", "streda", "štvrtok", "piatok", "sobota", "ned
 MAX_DAYS = 366
 MAX_NIGHTS = 30
 _TEXTS = ("origin", "destination", "purpose", "transport", "note", "vehicle_id", "km", "special_km", "trailer", "leaves_at", "returns_at",
-          "nights", "foreign", "country", "abroad_rate", "pocket_percent", "border_out", "border_back")
+          "nights", "country", "abroad_rate", "pocket_percent", "border_out", "border_back")
 _LISTS = ("crew", "weekdays", "holidays")
 
 
@@ -137,8 +137,13 @@ def _trip_values(form, day: date) -> FormData:
         return datetime.combine(on, _clock(form, key, label)).isoformat(timespec="minutes")
     values = settings(form) | {"starts_at": moment(day, "leaves_at", "Odchod"), "ends_at": moment(back, "returns_at", "Návrat"),
                                "fuel_source": "statistics"}
-    if form.get("foreign") == "1":
-        values |= {"abroad_from": moment(day, "border_out", "Odchod zo SR"), "abroad_to": moment(back, "border_back", "Návrat do SR")}
+    if country := values["country"]:
+        known = travel.COUNTRIES.get(country)
+        currency = known.currency if known else "EUR"
+        values |= {"stay_country": country, "stay_entered": moment(day, "border_out", "Odchod zo SR"), "stay_currency": currency,
+                   "stay_rate": values["abroad_rate"] or (str(known.amount) if known else ""),
+                   "stay_exchange": "" if currency == "EUR" else str(exchange_rates.for_trip(currency, day)),
+                   "abroad_to": moment(back, "border_back", "Návrat do SR")}
     crew = values.pop("crew")
     return FormData([*((k, v) for k, v in values.items() if isinstance(v, str)), *(("crew", c) for c in crew)])
 
@@ -280,6 +285,8 @@ def _extra(suggestion: Suggestion, form) -> Extra:
     extra = Extra(suggestion, values, sorted(crew or form.getlist("crew")), holidays.rest(suggestion.day, form.getlist("holidays")))
     if not values["transport"]:
         extra.problem = "Doprava nie je známa."
+    elif values.get("country"):
+        extra.problem = "Pri zahraničnej ceste doplň vstup do krajiny cez Upraviť podrobne."
     elif notes := [n for r in found for n in r.notes]:
         extra.problem = notes[0]
     elif private and any(r.form["vehicle_id"] != values["vehicle_id"] or not r.form["refuel_quantity"] or not r.form["refuel_price"] for r in fuel):

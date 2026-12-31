@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_travel_countries.html" as countries %}
 {% block title %}{{ 'Upraviť cestu' if trip_id else 'Nová cesta' }}{% endblock %}
 {% block content %}
 {% set moment_limits = 'min="%d-01-01T00:00" max="%d-12-31T23:59"'|format(*travel.MOMENT_YEARS)|safe %}
@@ -11,6 +12,7 @@
     <label class="span2">Koniec cesty <input type="datetime-local" {{ moment_limits }} name="ends_at" value="{{ t.ends_at }}" required></label>
     <label class="span2">Odkiaľ <input name="origin" value="{{ t.origin }}" required></label>
     <label class="span2">Kam <input name="destination" value="{{ t.destination }}" required></label>
+    {{ countries.destination(t.country) }}
     <label class="span2">Účel cesty <input name="purpose" value="{{ t.purpose }}" required placeholder="napr. rokovanie s klientom"></label>
     <label class="span2">Doprava <select name="transport" required>{% if not t.transport %}<option value="">Vyber</option>{% endif %}
       {% for key, label in travel.TRANSPORT.items() %}<option value="{{ key }}" {{ 'selected' if t.transport == key }}>{{ label }}</option>{% endfor %}</select></label>
@@ -56,20 +58,28 @@
     </div>
     {% else %}<p>Zatiaľ nemáš žiadne vozidlo. <a href="{{ P }}/cesty/udaje#vozidla">Pridať vozidlo</a></p>{% endif %}
   </section>
-  <section class="travel-card card">
-    <label class="check"><input type="checkbox" name="foreign" value="1" {{ 'checked' if t.foreign == '1' }}> Zahraničná cesta</label>
-    <div class="grid4 abroad" data-abroad>
-      <label class="span2">Krajina <input name="country" value="{{ t.country }}"></label>
-      <label>Stravné na deň v eurách <input name="abroad_rate" value="{{ (t.abroad_rate or '')|replace('.', ',') }}" inputmode="decimal"></label>
-      <label>Vreckové v % (najviac 40) <input name="pocket_percent" value="{{ (t.pocket_percent or '0')|replace('.', ',') }}" inputmode="decimal"></label>
-      <label class="span2">Odchod zo SR <input type="datetime-local" {{ moment_limits }} name="abroad_from" value="{{ t.abroad_from }}"></label>
-      <label class="span2">Návrat do SR <input type="datetime-local" {{ moment_limits }} name="abroad_to" value="{{ t.abroad_to }}"></label>
-      <p class="span4 muted">Prechod hranice, pri lietadle odlet zo SR a prílet do SR, v slovenskom čase. Základnú sadzbu krajiny nájdeš v opatrení
-        Ministerstva financií č. 401/2012 Z. z. v aktuálnom znení. Sadzbu v inej mene prepočítaj na eurá.</p>
+  <fieldset class="travel-card card abroad" data-abroad {{ 'hidden disabled' if not t.country }}>
+    <h2>Krajiny na ceste</h2>
+    <p class="muted">Zapíš každú krajinu, cez ktorú cesta viedla, aj tranzit. Čas je prechod hranice v slovenskom čase. Pri lietadle je to odlet do krajiny a pri návrate prílet do SR.
+      Za každý deň sa použije sadzba krajiny, v ktorej bolo najviac hodín.</p>
+    <div data-stays data-exchange-url="{{ P }}/cesty/kurz">
+    {% for s in stays or [{'country': t.country}] %}<div class="fill-row" data-stay>
+      <label><span>Krajina</span> <select name="stay_country" required><option value="">Vyber</option>{{ countries.options(s.country) }}</select></label>
+      <label><span>Vstup do krajiny</span> <input type="datetime-local" {{ moment_limits }} name="stay_entered" value="{{ s.entered }}" required></label>
+      <label><span data-rate-label>Stravné na deň</span> <input name="stay_rate" value="{{ (s.rate or '')|replace('.', ',') }}" inputmode="decimal" required></label>
+      <input type="hidden" name="stay_currency" value="{{ s.currency }}">
+      <label data-exchange hidden><span>Kurz za 1 €</span> <input name="stay_exchange" value="{{ (s.exchange or '')|replace('.', ',') }}" inputmode="decimal"></label>
+      <button type="button" class="btn small ghost danger" data-remove-stay hidden>Odobrať krajinu</button>
+      <p class="muted" role="status"></p></div>{% endfor %}
     </div>
-  </section>
+    <div class="actions-bar"><button type="button" class="btn small" data-add-stay>Pridať ďalšiu krajinu</button></div>
+    <div class="grid4">
+      <label class="span2">Návrat do SR <input type="datetime-local" {{ moment_limits }} name="abroad_to" value="{{ t.abroad_to }}" required></label>
+      <label class="span2">Vreckové v % (nepovinné, najviac 40) <input name="pocket_percent" value="{{ ((t.pocket_percent if t.country) or pocket_percent)|replace('.', ',') }}" inputmode="decimal"></label>
+    </div>
+  </fieldset>
   <div class="actions-bar"><button class="btn primary">Uložiť</button>
     <a class="btn ghost" href="{{ P }}/cesty{{ '/' ~ trip_id if trip_id }}">Zrušiť</a></div>
 </form>
 {% endblock %}
-{% block scripts %}<script src="{{ static('draft.js') }}"></script><script src="{{ static('travel-route.js') }}"></script><script src="{{ static('travel.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ static('draft.js') }}"></script><script src="{{ static('travel-route.js') }}"></script><script src="{{ static('travel-countries.js') }}"></script><script src="{{ static('travel.js') }}"></script>{% endblock %}
