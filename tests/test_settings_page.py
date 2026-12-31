@@ -1,7 +1,7 @@
 """Collapsible rows of the settings page."""
 
 import pytest
-from lxml import html
+from lxml import etree, html
 
 from app import db, profiles, settings_rows
 from app.main import _SETTINGS_ROWS, app
@@ -95,3 +95,18 @@ def test_tab_title_names_the_open_company(client):
 
     assert title(URL) == "Nastavenia · Firma s. r. o. · Fakturácia"
     assert title("/firmy") == "Firmy · Fakturácia"
+
+
+@pytest.mark.parametrize("name, letter", [("Firma s. r. o.", "F"), ("„žltý kôň“ s. r. o.", "Ž"), ("", "F")])
+def test_tab_icon_shows_the_letter_of_the_open_company(client, name, letter):
+    db.save_settings({"company_name": name})
+    [url] = html.fromstring(client.get(URL).text).xpath("//head/link[@rel='icon']/@href")
+    icon = client.get(url, follow_redirects=False)
+    assert icon.status_code == 200
+    assert icon.headers["content-type"].startswith("image/svg+xml")
+    assert etree.fromstring(icon.content).findtext("{*}text") == letter
+
+
+def test_tab_icon_takes_only_a_letter_from_the_address(client):
+    icon = client.get("/favicon.svg", params={"pismeno": "<script>"})
+    assert etree.fromstring(icon.content).findtext("{*}text") == "S"

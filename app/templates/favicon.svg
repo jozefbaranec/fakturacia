@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 824 824">
+  {#- Same drawing as static/icon.png without its margin, with the company's letter in place of the green box. #}
+  {%- set background = "#d25b0a" if app_copy.is_dev else "#0a5bd2" %}
+  <rect width="824" height="824" rx="184" fill="{{ background }}"/>
+  <rect x="200" y="120" width="424" height="584" rx="36" fill="#fff"/>
+  <rect x="260" y="190" width="200" height="40" rx="20" fill="{{ background }}"/>
+  <path d="M273 323h278M273 393h278M273 463h278" stroke="#becce4" stroke-width="26" stroke-linecap="round"/>
+  <rect x="304" y="284" width="520" height="540" rx="130" fill="#ffd60a"/>
+  <text x="564" y="738" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="450" text-anchor="middle" fill="#111">{{ letter }}</text>
+</svg>

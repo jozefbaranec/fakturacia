@@ -29,7 +29,7 @@ from .autoexit import SOCKET_PATH
 from .sapi import PeppolError
 from .security import (LocalHostMiddleware, allowed_hosts, csrf_cookie, protect_forms, same_origin_socket,
                        set_csrf_cookie)
-from .web import BASE, ui
+from .web import BASE, initial, templates, ui
 
 
 def _load_env() -> None:
@@ -47,7 +47,7 @@ profiles.migrate_legacy()
 
 _PROFILE_URL = re.compile(r"^/p/([^/]+)(/.*)?$")
 # Paths that do not belong to a single company.
-_GLOBAL_PATHS = ("/firmy", "/static", "/aktualizacia", "/podnety", "/favicon.ico")
+_GLOBAL_PATHS = ("/firmy", "/static", "/aktualizacia", "/podnety", "/favicon.ico", "/favicon.svg")
 
 
 class ProfileMiddleware:
@@ -114,6 +114,13 @@ app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 def favicon():
     """Browsers ask for it on their own where no page links to an icon, e.g. for an open PDF."""
     return FileResponse(BASE / "static" / version.CURRENT.favicon, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/favicon.svg", include_in_schema=False)
+def company_favicon(pismeno: str = ""):
+    """The icon with a company's letter, so that tabs of several companies can be told apart."""
+    svg = templates.get_template("favicon.svg").render(letter=initial(pismeno))
+    return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "no-cache"})
 
 
 def _auto_exit() -> bool:
