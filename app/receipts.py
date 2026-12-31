@@ -22,10 +22,9 @@ from starlette.datastructures import FormData
 
 from . import ai, db, exchange_rates, holidays, logbook, travel
 from . import travel_rules as rules
-from .calc import dec, money
+from .calc import dec, fmt_num, money
 from .travel import DOCUMENT_KINDS, FUEL, PROOF
 
-TO_CONVERT = "Sumu prepočítaj na eurá."
 NEAR_DAYS = 60  # tickets and hotels are often paid long before the trip
 
 # what AI chooses from -> kind of the document
@@ -280,6 +279,11 @@ def _read(connection: ai.Connection | None, receipt_id: int) -> list[int]:
     except ai.AIError as e:
         error = str(e)
     _match_codes(documents, json.loads(row["codes_json"]))
+    for found in documents:
+        try:
+            _set_exchange(found)
+        except exchange_rates.ExchangeError:
+            pass  # the user can ask for it again
     changes = []
     for found, crop in zip(documents, crops) if documents else [({}, "")]:
         problem = error
@@ -300,6 +304,63 @@ def _read(connection: ai.Connection | None, receipt_id: int) -> list[int]:
             ids.append(travel.insert(c, "travel_receipts", copied | values | {
                 "filename": f"{stem} ({n}).{extension}", "sha256": f"{row['sha256']}#{n}"}))
     return ids
+
+
+def _set_exchange(found: dict) -> None:
+    """Units of the currency for 1 EUR in the month of the payment."""
+    found.pop("exchange", None)
+    if found["currency"] != "EUR" and found["issued_on"]:
+        found["exchange"] = str(exchange_rates.for_trip(found["currency"], date.fromisoformat(found["issued_on"])))
+
+
+def _in_eur(found: dict) -> dict:
+    """Amounts for the form, empty when the exchange rate is not known."""
+    total, price = found.get("total", ""), found.get("fuel_unit_price", "")
+    if found.get("currency", "EUR") == "EUR":
+        return {"amount": total, "refuel_price": price}
+    if not found.get("exchange"):
+        return {"amount": "", "refuel_price": ""}
+    exchange = dec(found["exchange"])
+    return {"amount": str(money(dec(total) / exchange)) if total else "",
+            "refuel_price": str(rules.in_eur(dec(price), exchange)) if price else ""}
+
+
+def _original(found: dict) -> str:
+    """The amount in another currency and its rate, kept in the note of the document."""
+    if not found.get("total") or found.get("currency", "EUR") == "EUR":
+        return ""
+    text = f"{found['total'].replace('.', ',')} {found['currency']}"
+    return f"{text}, kurz {fmt_num(dec(found['exchange']))}" if found.get("exchange") else text
+
+
+def _exchange_note(found: dict) -> str:
+    if not found.get("exchange"):
+        return f"Na doklade je {_original(found)}. Kurz nie je načítaný. Prepočítaj ju v Bločkoch podľa dátumu alebo zadaj sumu v eurách."
+    first = date.fromisoformat(found["issued_on"]).replace(day=1)
+    return f"Prepočítané na eurá: na doklade je {_original(found)} (ECB k {first:%d.%m.%Y}). Skontroluj sumu."
+
+
+def convert(receipt_id: int, form) -> dict:
+    """Load the exchange rate for the day in the form, after it failed or the day was corrected. Returns values of the form."""
+    row = next(iter(travel.rows("SELECT found_json FROM travel_receipts WHERE id = ?", (receipt_id,))), None)
+    if not row:
+        raise ValueError("Tento bloček je už priradený alebo zmazaný.")
+    old = json.loads(row["found_json"])
+    if old.get("currency", "EUR") == "EUR":
+        raise ValueError("Na bločku nie je suma v inej mene.")
+    day = _day(form.get("issued_on"))
+    if not day:
+        raise ValueError("Najprv vyplň dátum, podľa neho sa vyberie kurz.")
+    found = old | {"issued_on": day}
+    _set_exchange(found)
+    with db.tx() as c:
+        if not c.execute("UPDATE travel_receipts SET found_json = ? WHERE id = ? AND found_json = ?",
+                         (db.dumps(found), receipt_id, row["found_json"])).rowcount:
+            raise ValueError("Bloček bol medzitým zmazaný alebo zmenený.")
+    values = submitted_values(form) | {k: v for k, v in _in_eur(found).items() if v}
+    if before := _original(old):
+        values["note"] = values["note"].replace(before, _original(found))
+    return values
 
 
 def _match_codes(documents: list[dict], codes: list[str]) -> None:
@@ -339,6 +400,7 @@ def _clean(raw: dict) -> dict:
     except (TypeError, ValueError):
         issued_at = ""
     total = _number(raw.get("total"), 1_000_000)
+    currency = text("currency").upper() or "EUR"
     unsure = raw.get("unsure") if isinstance(raw.get("unsure"), list) else []
     issued_on = _day(raw.get("issued_on"))
     if issued_on > date.today().isoformat():  # nothing is paid in the future, a digit was misread
@@ -346,9 +408,9 @@ def _clean(raw: dict) -> dict:
     return {
         "qr": "", "uid": text("uid").upper(), "kind": _KINDS.get(raw.get("kind"), "other"), "merchant": text("merchant"), "city": text("city"),
         "issued_on": issued_on, "issued_at": issued_at, "travel_on": _day(raw.get("travel_on")), "travel_to": text("travel_to"),
-        "total": str(money(dec(total))) if total else "", "currency": text("currency").upper() or "EUR",
+        "total": str(money(dec(total))) if total else "", "currency": currency,
         "fuel": _FUELS.get(raw.get("fuel"), ""), "fuel_quantity": _number(raw.get("fuel_quantity"), 10_000),
-        "fuel_unit_price": _number(raw.get("fuel_unit_price"), 100), "plate": re.sub(r"[^A-Z0-9]", "", text("plate").upper()),
+        "fuel_unit_price": _number(raw.get("fuel_unit_price"), 100 if currency == "EUR" else 100_000), "plate": re.sub(r"[^A-Z0-9]", "", text("plate").upper()),
         "unsure": [key for key in UNSURE if key in unsure],
     }
 
@@ -475,7 +537,7 @@ def _code(row: dict, found: dict) -> str:
     return found.get("qr") or (codes[0] if len(codes) == 1 and row["parts"] in (1, BY_HAND) else "")
 
 
-def _similar(receipt_id: int, form: dict, qr: str) -> str:
+def _similar(receipt_id: int, found: dict, form: dict, qr: str) -> str:
     """The same receipt photographed twice has another hash, but the same code, or at least the same day and amount."""
     if qr:
         for d in travel.rows("SELECT t.destination FROM travel_documents d JOIN travel_trips t ON t.id = d.trip_id WHERE d.qr = ?", (qr,)):
@@ -499,10 +561,10 @@ def _similar(receipt_id: int, form: dict, qr: str) -> str:
         for r in travel.rows("SELECT quantity FROM travel_refuels WHERE fueled_on = ?", (form["issued_on"],)):
             if dec(r["quantity"]) == dec(form["refuel_quantity"]):
                 return "Tankovanie s rovnakým dátumom a množstvom je už uložené. Nie je to to isté?"
-    if form["amount"]:
+    if found.get("total"):
         for other in travel.rows("SELECT filename, found_json FROM travel_receipts WHERE id < ? AND state = 'read'", (receipt_id,)):
             same = json.loads(other["found_json"])
-            if (same.get("issued_on"), same.get("total")) == (form["issued_on"], form["amount"]):
+            if all(same.get(k) == found.get(k) for k in ("issued_on", "total", "currency")):
                 return f"Rovnaký dátum a sumu má aj {same.get('merchant') or other['filename']}. Nie je to ten istý bloček?"
     return ""
 
@@ -511,21 +573,20 @@ def _build(row: dict, vehicles: list[dict], submitted: dict | None) -> Receipt:
     """submitted: refused values of the form, shown again"""
     found = json.loads(row["found_json"])
     payer = str(row["person_id"] or "")
-    euro = found.get("currency", "EUR") == "EUR"
     label = ", ".join(x for x in (found.get("merchant"), found.get("city")) if x)
-    foreign = f"{found['total']} {found['currency']}" if found.get("total") and not euro else ""
+    foreign, euro = _original(found), _in_eur(found)
     form = {
         "kind": found.get("kind", "other"), "issued_on": found.get("issued_on", ""),
-        "amount": found.get("total", "") if euro else "", "person_id": payer, "note": ", ".join(x for x in (label, foreign) if x),
+        "amount": euro["amount"], "person_id": payer, "note": ", ".join(x for x in (label, foreign) if x),
         "vehicle_id": _vehicle(found, vehicles, payer) if found.get("kind") == FUEL else "",
-        "refuel_quantity": found.get("fuel_quantity", ""), "refuel_price": found.get("fuel_unit_price", "") if euro else "",
+        "refuel_quantity": found.get("fuel_quantity", ""), "refuel_price": euro["refuel_price"],
     }
     notes = [f"Skontroluj podľa dokladu: {', '.join(UNSURE[k] for k in found['unsure'])}."] if found.get("unsure") else []
     if foreign:
-        notes.append(f"Na doklade je {foreign}. {TO_CONVERT}")
+        notes.append(_exchange_note(found))
     if found and not form["issued_on"]:
         notes.append("Dátum sa nepodarilo prečítať.")
-    similar = _similar(row["id"], form, _code(row, found))
+    similar = _similar(row["id"], found, form, _code(row, found))
     if similar:
         notes.append(similar)
     if submitted is not None:
@@ -827,8 +888,7 @@ def offer(ids: list[int], home: str, first: str = "", last: str = "", whole: boo
     else:
         found = chosen
     values |= {f"amount_{r.row['id']}": r.form["amount"] for r in found}
-    if found:
-        values |= _converted(found, date.fromisoformat(first))
+    values |= _converted(found)
     return Offer(found, {str(r.row["id"]) for r in chosen}, values, crew, refuels, _seen(chosen, home))
 
 
@@ -849,26 +909,23 @@ def _add_stored_refuels(values: dict, crew: set[int], first: str, last: str, tic
     return chosen
 
 
-def _converted(found: list[Receipt], start: date) -> dict:
-    """Amounts and fuel prices in EUR for receipts in another currency, by the same rate as the allowances of the trip."""
-    values, known = {}, {}
+def _converted(found: list[Receipt]) -> dict:
+    """Amounts and fuel prices in EUR for receipts in another currency, also for those read when the rate was not available."""
+    values, failed = {}, set()
     for r in found:
-        currency = r.found.get("currency") or "EUR"
-        if currency == "EUR" or not re.fullmatch(r"[A-Z]{3}", currency):
+        currency = r.found.get("currency", "EUR")
+        if currency == "EUR":
             continue
-        if currency not in known:
+        known = dict(r.found)
+        if not known.get("exchange") and currency not in failed:
             try:
-                known[currency] = exchange_rates.for_trip(currency, start)
+                _set_exchange(known)
             except exchange_rates.ExchangeError:
-                known[currency] = None  # the note on the receipt asks for the amount
-        if not (rate := known[currency]):
-            continue
-        if r.found.get("total"):
-            values[f"amount_{r.row['id']}"] = str(money(dec(r.found["total"]) / rate))
-        if r.form["kind"] == FUEL and r.found.get("fuel_unit_price"):
-            values[f"price_{r.row['id']}"] = str(round(dec(r.found["fuel_unit_price"]) / rate, 3))
-        text = f"Prepočítané kurzom ECB {str(rate).replace('.', ',')} {currency} za 1 € k prvému dňu mesiaca cesty."
-        r.notes = [n.replace(TO_CONVERT, text) for n in r.notes]
+                failed.add(currency)  # do not wait for each of them, the note asks for the amount
+            else:
+                r.notes = [_exchange_note(known) if n == _exchange_note(r.found) else n for n in r.notes]
+        euro = _in_eur(known)
+        values |= {f"amount_{r.row['id']}": euro["amount"], f"price_{r.row['id']}": euro["refuel_price"]}
     return values
 
 

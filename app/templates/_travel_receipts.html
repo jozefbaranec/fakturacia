@@ -43,6 +43,7 @@
       <div class="actions-bar"><button class="btn primary">Potvrdiť</button>
         {% if f.issued_on %}<a class="btn" data-expense href="{{ P }}/cesty/nova?blocky={{ id }}">+ Nová cesta z bločku</a>{% endif %}
         {% if ai and r.row.size and r.row.parts < 2 %}<button class="btn ghost" formaction="{{ P }}/cesty/blocky/{{ id }}/precitat" formnovalidate>{{ 'Prečítať' if r.row.state == 'new' else 'Prečítať znova' }}</button>{% endif %}
+        {% if r.found.currency and r.found.currency != 'EUR' %}<button class="btn ghost" formaction="{{ P }}/cesty/blocky/{{ id }}/kurz" formnovalidate>Prepočítať podľa dátumu</button>{% endif %}
         <button class="btn ghost danger" formaction="{{ P }}/cesty/blocky/{{ id }}/zmazat" formnovalidate data-confirm="Naozaj zmazať bloček?">Zmazať</button></div>
     </form>
   </div>

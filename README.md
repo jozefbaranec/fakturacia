@@ -397,14 +397,14 @@ Ak k bločkom nesedí žiadna uložená cesta, stránka ich zoskupí do **Navrhn
 
 Bločky môžeš vybrať aj ručne: označ tie, ktoré k ceste patria, a klikni na **Nová cesta z vybraných**. Aplikácia predvyplní dni, cieľ, posádku a pri tankovaní aj vozidlo. Časy sú iba odhad, preto ich oprav podľa skutočnosti a doplň účel a kilometre. Bločky sa priradia, až keď cestu uložíš.
 
-Formulár novej cesty ponúka aj ostatné čakajúce bločky z dní cesty a z dňa pred ňou a po nej. Keď niektorý označíš alebo odznačíš, dni, cieľ a vozidlo sa upravia, tvoje vlastné zmeny zostanú. Tankovania uložené pri vozidle sa v dňoch cesty označia samy. Suma a cena paliva v cudzej mene sa prepočíta kurzom Európskej centrálnej banky k prvému dňu mesiaca, v ktorom sa cesta začala, a dá sa opraviť.
+Formulár novej cesty ponúka aj ostatné čakajúce bločky z dní cesty a z dňa pred ňou a po nej. Keď niektorý označíš alebo odznačíš, dni, cieľ a vozidlo sa upravia, tvoje vlastné zmeny zostanú. Tankovania uložené pri vozidle sa v dňoch cesty označia samy. Prepočítanú sumu a cenu paliva v inej mene môžeš opraviť aj tu.
 
 - **AI:** údaje z bločkov prečíta tvoj vlastný účet Claude alebo ChatGPT. Pripojíš ho API kľúčom v **Nastavenia → Vlastná AI**, kde je aj návod, ako kľúč získať. Platí sa podľa spotreby, zvlášť od bežného predplatného. Bez AI údaje vyplníš ručne. Ak vlastnú AI nemáš a máš záujem o pomoc, napíš cez **Nahlásiť chybu alebo navrhnúť funkciu**. AI sa môže pomýliť, preto sumu a dátum pred potvrdením skontroluj.
 - **Kamera:** po kliknutí na **Odfotiť kamerou** nechaj vyznačený rám chvíľu prázdny a potom doň prikladaj bločky. Fotka vznikne sama, keď je obraz pokojný a ostrý, alebo tlačidlom. Ukladá sa a AI dostane iba časť v ráme. Kamera funguje na adrese `127.0.0.1` alebo `localhost`.
 - **Skener:** na Macu tlačidlo **Skenovať** použije skener pripojený káblom alebo cez sieť. Bločky polož na sklo vedľa seba alebo vlož do podávača. Na Windows a Linuxe sken nahraj ako súbor.
 - **Orezanie:** AI na fotke nájde okraje bločku a k ceste sa uloží iba bloček, bez pozadia. Orezanie pred potvrdením skontroluj, dá sa upraviť. Ak je na fotke viac bločkov a AI ich nerozdelila, pri orezávaní každý ďalší vyznač a klikni na **Uložiť ako nový bloček**. Celá fotka sa po potvrdení zahodí. Službe AI sa však posiela ešte neorezaná, iba z ručne rozdelenej fotky dostane len vyznačenú časť. PDF sa neorezáva.
 - **QR kód:** na fotkách slúži na odhalenie bločku nahratého dvakrát, kamera taký bloček odmietne. Bežne je v ňom iba identifikátor, nie suma ani položky. Z PDF sa nečíta.
-- **Iná mena:** sumu prepočítaj na eurá.
+- **Iná mena:** sumu v českých korunách a ďalších menách, pre ktoré Európska centrálna banka vyhlasuje kurz, aplikácia prepočíta na eurá. Použije kurz platný k prvému dňu mesiaca, v ktorom bol bloček zaplatený. Zákon takto určuje kurz pre výdavky pri vyslaní (§ 29 ods. 2), pre bežnú cestu ho neurčuje, preto si postup over s účtovníkom. Pôvodná suma a kurz zostanú v poznámke dokladu. Ak opravíš dátum alebo sa kurz nenačítal, klikni na **Prepočítať podľa dátumu**. Sumu môžeš prepísať, napríklad podľa výpisu z karty. Hromadne sa takéto bločky nepotvrdzujú.
 
 ## Firmy a dáta
 
