@@ -1,6 +1,6 @@
 [project]
 name = "fakturacia"
-version = "2.8.0"
+version = "2.9.0"
 description = "Lokálna aplikácia na vystavovanie faktúr (PDF + PAY by square + UBL XML)"
 license = "LicenseRef-Fakturacia"
 license-files = ["LICENSE"]
