@@ -36,20 +36,26 @@ const travelReceipts = (() => {
 
   const updateAll = () => list.querySelectorAll("form").forEach(update);
 
+  // Puts cards sent by the server on the page, instead of the card of the given receipt or after it.
+  function show(source, id, replace) {
+    const part = document.createElement("template");
+    part.innerHTML = source;
+    const cards = [...part.content.querySelectorAll("[data-receipt]")];
+    const old = list.querySelector(`[data-receipt="${id}"]`);
+    if (!old) list.prepend(...cards);
+    else if (replace) old.replaceWith(...cards);
+    else old.after(...cards);
+    document.querySelector("[data-empty]").hidden = true;
+    cards.forEach((card) => update(card.querySelector("form")));
+    return cards;
+  }
+
   // Returns the cards of all receipts found on the file; throws a message for the user.
   async function read(id) {
     const body = new URLSearchParams({ _csrf: upload.elements._csrf.value });
     const r = await fetch(`${upload.action}/${id}/precitat?karta=1`, { method: "POST", body });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "Bloček sa nepodarilo prečítať.");
-    const part = document.createElement("template");
-    part.innerHTML = await r.text();
-    const cards = [...part.content.querySelectorAll("[data-receipt]")];
-    const old = list.querySelector(`[data-receipt="${id}"]`);
-    if (old) old.replaceWith(...cards);
-    else list.prepend(...cards);
-    document.querySelector("[data-empty]").hidden = true;
-    cards.forEach((card) => update(card.querySelector("form")));
-    return cards;
+    return show(await r.text(), id, true);
   }
 
   async function readNew(batch) {
@@ -118,5 +124,5 @@ const travelReceipts = (() => {
     window.history.replaceState(null, "", url);
     readNew(batch);
   }
-  return { upload, read, tidy };
+  return { upload, read, show, tidy };
 })();

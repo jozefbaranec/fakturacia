@@ -39,12 +39,13 @@
 </dialog>{% endif %}
 <dialog class="camera" data-cropper aria-labelledby="crop-title">
   <h2 id="crop-title">Orezať fotku</h2>
-  <p class="muted">Ťahaním vyznač bloček. Po potvrdení sa uloží iba vyznačená časť, zvyšok fotky sa zahodí.</p>
+  <p class="muted">Ťahaním vyznač bloček. Po potvrdení sa uloží iba vyznačená časť, zvyšok fotky sa zahodí. Ak je na fotke viac bločkov, každý ďalší vyznač a ulož ako nový.</p>
   <div class="crop-view" data-crop-view><img alt="Celá fotka" draggable="false"><div class="crop-area" hidden></div></div>
   <p class="camera-status" role="status" data-crop-status></p>
   <div class="camera-controls"><button type="button" class="btn primary" data-crop-save>Uložiť orezanie</button>
+    <button type="button" class="btn" data-crop-new>Uložiť ako nový bloček</button>
     <button type="button" class="btn" data-crop-whole>Nechať celú fotku</button>
-    <button type="button" class="btn ghost" data-crop-cancel>Zrušiť</button></div>
+    <button type="button" class="btn ghost" data-crop-cancel>Zavrieť</button></div>
 </dialog>
 {% if not opened %}<div class="toolbar">
   <div class="tabs"><a href="{{ P }}/cesty/blocky" class="{{ 'on' if not rok }}">Čakajú ({{ waiting_count }})</a>

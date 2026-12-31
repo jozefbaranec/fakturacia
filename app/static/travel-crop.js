@@ -2,14 +2,19 @@
 (() => {
   const dialog = document.querySelector("[data-cropper]");
   if (!travelReceipts || !dialog) return;
-  const { upload } = travelReceipts;
+  const { upload, show } = travelReceipts;
   const view = dialog.querySelector("[data-crop-view]");
   const image = view.querySelector("img");
   const area = view.querySelector(".crop-area");
   const status = dialog.querySelector("[data-crop-status]");
+  const buttons = dialog.querySelectorAll("button");
   let button = null;
   let start = null;
   let box = null; // left, top, right, bottom in pixels of the photo
+
+  const receipt = () => button.closest("[data-receipt]").dataset.receipt;
+  const address = () => `${upload.action}/${receipt()}`;
+  const marked = () => box?.join(",");
 
   function draw() {
     area.hidden = !box;
@@ -28,18 +33,44 @@
       Math.round(inside((e.clientY - r.top) / r.height) * image.naturalHeight)];
   }
 
+  async function send(crop, query = "") {
+    const body = new URLSearchParams({ _csrf: upload.elements._csrf.value, crop });
+    const r = await fetch(`${address()}/orezat${query}`, { method: "POST", body });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "Orezanie sa nepodarilo uložiť.");
+    return r;
+  }
+
   async function save(crop) {
-    const card = button.closest("[data-receipt]");
-    const address = `${upload.action}/${card.dataset.receipt}`;
+    await send(crop);
+    button.dataset.crop = crop;
+    button.textContent = crop ? "Upraviť orezanie" : "Orezať";
+    button.closest("[data-receipt]").querySelector(".receipt-file img").src = `${address()}?v=${crop}`;
+    dialog.close();
+  }
+
+  // The window stays open, there may be more receipts on the photo.
+  async function saveNew(crop) {
+    const r = await send(crop, "?novy=1");
+    const [card] = show(await r.text(), receipt(), false);
+    card.open = true;
+    box = null;
+    draw();
+    status.textContent = "Nový bloček je uložený. Vyznač ďalší, alebo vyznač pôvodný a ulož jeho orezanie.";
+  }
+
+  // One request at a time, a second click would save the same receipt again.
+  async function run(action, crop) {
+    if (crop === undefined) {
+      status.textContent = "Najprv ťahaním vyznač bloček.";
+      return;
+    }
+    buttons.forEach((b) => { b.disabled = true; });
     try {
-      const r = await fetch(`${address}/orezat`, { method: "POST", body: new URLSearchParams({ _csrf: upload.elements._csrf.value, crop }) });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "Orezanie sa nepodarilo uložiť.");
-      button.dataset.crop = crop;
-      button.textContent = crop ? "Upraviť orezanie" : "Orezať";
-      card.querySelector(".receipt-file img").src = `${address}?v=${crop}`;
-      dialog.close();
+      await action(crop);
     } catch (e) {
       status.textContent = e.message;
+    } finally {
+      buttons.forEach((b) => { b.disabled = false; });
     }
   }
 
@@ -50,7 +81,7 @@
     status.textContent = "";
     box = button.dataset.crop ? button.dataset.crop.split(",").map(Number) : null;
     area.hidden = true;
-    image.src = `${upload.action}/${button.closest("[data-receipt]").dataset.receipt}?cele=1`;
+    image.src = `${address()}?cele=1`;
     dialog.showModal();
     image.decode().then(draw, () => { status.textContent = "Fotku sa nepodarilo načítať."; });
   });
@@ -66,10 +97,8 @@
     draw();
   });
   ["pointerup", "pointercancel"].forEach((name) => view.addEventListener(name, () => { start = null; }));
-  dialog.querySelector("[data-crop-save]").addEventListener("click", () => {
-    if (box) save(box.join(","));
-    else status.textContent = "Najprv ťahaním vyznač bloček.";
-  });
-  dialog.querySelector("[data-crop-whole]").addEventListener("click", () => save(""));
+  dialog.querySelector("[data-crop-save]").addEventListener("click", () => run(save, marked()));
+  dialog.querySelector("[data-crop-new]").addEventListener("click", () => run(saveNew, marked()));
+  dialog.querySelector("[data-crop-whole]").addEventListener("click", () => run(save, ""));
   dialog.querySelector("[data-crop-cancel]").addEventListener("click", () => dialog.close());
 })();
