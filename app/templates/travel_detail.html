@@ -116,7 +116,7 @@
 <div class="totals">{% for person, share in t.shares %}<div><span>{{ person.name }}</span><span>{{ share.total|money }}</span></div>{% endfor %}
   <div class="grand"><span>Náhrady spolu</span><span>{{ t.total|money }}</span></div></div>
 {% if not closed %}
-<form method="post" action="{{ P }}/cesty/{{ t.id }}/zmazat" class="danger-zone" onsubmit="return confirm('Zmazať cestu aj s dokladmi?')">
+<form method="post" action="{{ P }}/cesty/{{ t.id }}/zmazat" class="danger-zone" onsubmit="return confirm('Zmazať cestu?{% if t.documents %} Doklady so súborom sa vrátia medzi čakajúce bločky, doklady bez súboru sa zmažú.{% endif %}')">
   {% include "_csrf.html" %}<button class="btn ghost danger">Zmazať cestu</button></form>
 {% endif %}
 {% endblock %}

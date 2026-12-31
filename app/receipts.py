@@ -1022,6 +1022,37 @@ def _take(c, receipt_id: int) -> None:
         raise ValueError("Tento bloček je už priradený alebo zmazaný.")
 
 
+@db.atomic()
+def delete_trip(trip: travel.Trip) -> int:
+    """Delete the trip, but not its receipts: documents with a file wait for another trip again. Returns how many."""
+    documents = travel.rows("SELECT * FROM travel_documents WHERE trip_id = ? AND sha256 <> '' ORDER BY id", (trip.id,))
+    travel.delete(trip)
+    for document in documents:
+        with db.tx() as c:
+            travel.insert(c, "travel_receipts", _waiting_again(trip, document))
+    return len(documents)
+
+
+def _waiting_again(trip: travel.Trip, document: dict) -> dict:
+    """Columns of a waiting receipt. What the user confirmed is kept instead of what AI read, so the amount is in EUR."""
+    first, last = trip.starts_at[:10], trip.ends_at[:10]
+    plate = next((c["plate"] for c in logbook.cars() if c["id"] == document["car_id"]), "")
+    found = {
+        "qr": document["qr"], "uid": "", "kind": document["kind"], "merchant": document["note"], "city": "",
+        "issued_on": document["issued_on"], "issued_at": "",
+        # keeps the receipts of the trip together, also those paid long before it
+        "travel_on": "" if first <= document["issued_on"] <= last else first, "travel_to": trip.destination,
+        "total": document["amount"] if dec(document["amount"]) else "", "currency": "EUR",
+        "fuel": "", "fuel_quantity": document["quantity"], "fuel_unit_price": "", "plate": re.sub(r"[^A-Z0-9]", "", plate.upper()), "unsure": []}
+    # the same file can already be waiting, documents added at a trip are not compared with it
+    whole = document["sha256"].partition("#")[0]
+    used = {r["sha256"] for r in travel.rows("SELECT sha256 FROM travel_receipts WHERE substr(sha256, 1, 64) = ?", (whole,))}
+    sha = next(s for s in (document["sha256"], *(f"{whole}#{n}" for n in range(2, len(used) + 3))) if s not in used)
+    return {k: document[k] for k in ("person_id", "filename", "mime", "data")} | {
+        "sha256": sha, "state": "read", "found_json": db.dumps(found), "codes_json": db.dumps([document["qr"]] if document["qr"] else []),
+        "parts": 2}  # already split, reading it again could add its neighbours from the same file twice
+
+
 def _assign_refuel(receipt_id: int, form, stored: dict) -> str:
     vehicle = next((v for v in travel.vehicles() if str(v["id"]) == form["vehicle_id"]), None)
     if not vehicle:
