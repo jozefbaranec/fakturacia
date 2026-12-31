@@ -69,7 +69,7 @@ def _object(text: str) -> dict:
 
 class Claude(Provider):
     id, label, company = "claude", "Claude", "Anthropic"
-    keys_url = "https://platform.claude.com/settings/keys"
+    keys_url = "https://platform.claude.com/keys/api-keys"
     models = {"claude-opus-5-6": "Opus 5.6 (najpresnejší)", "claude-sonnet-5-6": "Sonnet 5.6 (polovičná cena)"}
 
     def _client(self, key: str) -> anthropic.Anthropic:

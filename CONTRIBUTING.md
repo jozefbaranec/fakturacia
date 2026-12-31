@@ -39,6 +39,8 @@ Zmena štruktúry databázy potrebuje novú migráciu na konci zoznamu `MIGRATIO
 
 Ďalší digitálny poštár je nová trieda podľa `Postman` v `app/peppol.py`, doplnená do `connectors()`. Národné rozhranie SAPI-SK je spoločné v `app/sapi.py`, rozšírenia jedného poštára patria do jeho modulu, napríklad `app/verteco.py`. Návod je šablóna v `app/templates/peppol_guides/`.
 
+Ďalšia služba AI je nová trieda podľa `Provider` v `app/ai.py`, doplnená do `PROVIDERS`. Návod, ako získať kľúč, je šablóna v `app/templates/ai_guides/` pomenovaná podľa jej `id`.
+
 Výpis zo súboru číta `app/statement.py`. Do testov patria iba vymyslené výpisy.
 
 Ikony do karty prehliadača (`favicon.ico` a oranžová `favicon-dev.ico` pre vývojovú kópiu) vznikajú z `app/static/icon.png`. Po zmene ikony spusti `uv run python scripts/make_favicon.py`.

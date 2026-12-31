@@ -222,10 +222,11 @@ iframe.preview { width: 100%; height: 1100px; border: 1px solid var(--line); bor
 .bank-suggestion { padding: 12px 0; border-top: 1px solid var(--line); }
 .bank-suggestion p { margin: 0 0 8px; }
 td .sub { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-#banka, #peppol { scroll-margin-top: 70px; }
+#banka, #peppol, #ai { scroll-margin-top: 70px; }
 .bank-choice { display: grid; gap: 14px; align-content: start; }
 .bank-connection { padding-top: 14px; border-top: 1px solid var(--line); }
-.peppol-connection { padding-top: 0; border-top: 0; }
+.peppol-connection, .ai-connection { padding-top: 0; border-top: 0; }
+.ai-connection + p { margin: 14px 0 0; }
 .bank-connection > summary { cursor: pointer; }
 .bank-connection > summary .muted { margin-left: 6px; }
 .bank-connection[open] > summary { margin-bottom: 14px; }

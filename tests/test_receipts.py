@@ -6,6 +6,7 @@ import anthropic
 import httpx2
 import pytest
 import segno
+from lxml import html
 from PIL import Image
 from starlette.datastructures import FormData
 
@@ -342,17 +343,33 @@ def test_connection_is_outside_the_database(firm, monkeypatch):
     checked = []
     monkeypatch.setattr(ai.Claude, "check", lambda self, key, model: checked.append((key, model)))
     client = FormClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 1))
-    r = client.post("/p/firma/cesty/ai/pripojit", data={"service": "claude:claude-opus-5-6", "key": " sk-secret "})
+    r = client.post("/p/firma/nastavenia/ai/pripojit", data={"service": "claude:claude-opus-5-6", "key": " sk-secret "})
     assert "AI je pripojená" in r.text and checked == [("sk-secret", "claude-opus-5-6")]
     path = db.DATA_DIR / "ai" / "firma.json"
     assert path.stat().st_mode & 0o077 == 0
-    assert "sk-secret" not in client.get("/p/firma/cesty/udaje?ai=1").text and "sk-secret" not in repr(ai.connection("firma"))
-    client.post("/p/firma/cesty/ai/pripojit", data={"service": "claude:claude-sonnet-5-6", "key": ""})
+    assert "sk-secret" not in client.get("/p/firma/nastavenia?ai=1").text and "sk-secret" not in repr(ai.connection("firma"))
+    client.post("/p/firma/nastavenia/ai/pripojit", data={"service": "claude:claude-sonnet-5-6", "key": ""})
     assert ai.connection("firma").key == "sk-secret"
-    client.post("/p/firma/cesty/ai/pripojit", data={"service": "openai:gpt-6.2-sol", "key": ""})  # needs its own
+    client.post("/p/firma/nastavenia/ai/pripojit", data={"service": "openai:gpt-6.2-sol", "key": ""})  # needs its own
     assert ai.connection("firma").provider_id == "claude"
-    client.post("/p/firma/cesty/ai/odpojit")
+    client.post("/p/firma/nastavenia/ai/odpojit")
     assert not path.exists()
+
+
+def test_settings_explain_how_to_get_a_key(firm, monkeypatch):
+    client = FormClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 1))
+
+    def section():
+        return html.fromstring(client.get("/p/firma/nastavenia").text).xpath("//h2[@id='ai']/following-sibling::section[1]")[0]
+
+    guides = section().xpath(".//details[@class='bank-guide']")
+    for provider, guide in zip(ai.PROVIDERS.values(), guides, strict=True):
+        assert provider.keys_url in guide.xpath(".//a/@href")
+    help_link = "./p/a[@href='/p/firma/podnety#feedback']"
+    assert section().xpath(help_link)
+    monkeypatch.setattr(ai.Claude, "check", lambda self, key, model: None)
+    ai.connect("firma", "claude:claude-opus-5-6", "sk-secret")
+    assert not section().xpath(help_link)
 
 
 def test_page(jana, car, monkeypatch):

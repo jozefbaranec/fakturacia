@@ -13,8 +13,8 @@
       <button type="button" class="btn" data-camera-open hidden>Odfotiť kamerou</button>
       {% if scanner %}<button type="button" class="btn" data-scan-open>Skenovať</button>{% endif %}</div>
   </form>
-  {% if ai %}<p class="muted">Na jednej strane môže byť aj viac bločkov. Súbory sa pošlú službe {{ ai.provider.label }} ({{ ai.provider.company }}) cez tvoj účet. <a href="{{ P }}/cesty/udaje?ai=1#ai">Zmeniť</a></p>
-  {% else %}<p class="muted">Bez AI údaje vyplníš ručne. <a href="{{ P }}/cesty/udaje?ai=1#ai">Pripojiť vlastnú AI</a>, ktorá bločky prečíta.</p>{% endif %}
+  {% if ai %}<p class="muted">Na jednej strane môže byť aj viac bločkov. Súbory sa pošlú službe {{ ai.provider.label }} ({{ ai.provider.company }}) cez tvoj účet. <a href="{{ P }}/nastavenia?ai=1#ai">Zmeniť</a></p>
+  {% else %}<p class="muted">Bez AI údaje vyplníš ručne. <a href="{{ P }}/nastavenia?ai=1#ai">Pripojiť vlastnú AI</a>, ktorá bločky prečíta.</p>{% endif %}
   <p data-progress role="status" hidden></p>
 </section>
 <dialog class="camera" data-camera aria-labelledby="camera-title">
