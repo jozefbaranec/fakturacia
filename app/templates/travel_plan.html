@@ -61,10 +61,10 @@
     <input type="hidden" name="shown" value="{{ shown }}">
     <h2>Dni</h2>
     <p>Nechaj označené iba dni, keď sa cesta naozaj uskutočnila alebo je naplánovaná.</p>
-    <table class="list plan-days"><tbody>
+    <div class="travel-table" tabindex="0"><table class="list plan-days"><tbody>
     {% for d in days %}<tr><td><label class="check"><input type="checkbox" name="days" value="{{ d.id }}" {{ 'disabled' if d.skipped else ('checked' if d.id in chosen) }}> {{ d.day|d }} <span class="muted">{{ d.weekday }}</span></label></td>
       <td>{% if d.skipped %}<span class="muted">{{ d.skipped }}</span>{% elif t.transport == travel.PRIVATE_CAR %}<label class="plan-price">Cena paliva <input name="price_{{ d.id }}" value="{{ prices[d.id] or d.price }}" inputmode="decimal" placeholder="1,549"></label>{% if d.note %}<span class="muted">{{ d.note }}</span>{% endif %}{% endif %}</td></tr>{% endfor %}
-    </tbody></table>
+    </tbody></table></div>
     <div class="actions-bar"><button class="btn primary" name="akcia" value="vytvorit">Vytvoriť cesty (<span data-count>{{ chosen|length }}</span>)</button></div>
   </section>{% endif %}
 </form>

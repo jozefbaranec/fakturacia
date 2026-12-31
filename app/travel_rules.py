@@ -87,10 +87,13 @@ def days_between(start: datetime, end: datetime) -> list[date]:
     return [start.date() + timedelta(days=n) for n in range((last - start.date()).days + 1)]
 
 
-def _hours(start: datetime, end: datetime, day: date) -> Decimal:
+def _seconds(start: datetime, end: datetime, day: date) -> int:
     midnight = datetime.combine(day, time())
-    seconds = (min(end, midnight + timedelta(days=1)) - max(start, midnight)).total_seconds()
-    return Decimal(max(0, int(seconds))) / 3600
+    return max(0, int((min(end, midnight + timedelta(days=1)) - max(start, midnight)).total_seconds()))
+
+
+def _hours(seconds: int) -> Decimal:
+    return Decimal(seconds) / 3600
 
 
 def _domestic(hours: Decimal, rates: Rates) -> Decimal:
@@ -102,26 +105,35 @@ def _domestic(hours: Decimal, rates: Rates) -> Decimal:
 def _foreign(hours: Decimal, rate: Decimal) -> Decimal:
     if hours <= 0:
         return ZERO
-    return up(rate * (Decimal("0.25") if hours <= 6 else Decimal("0.50") if hours <= 12 else Decimal(1)))
+    return rate * (Decimal("0.25") if hours <= 6 else Decimal("0.50") if hours <= 12 else Decimal(1))
 
 
 def allowance(start: datetime, end: datetime, rates: list[Rates], *, abroad: Abroad | None = None,
-              free_meals: dict[date, set[str]] | None = None) -> list[Day]:
+              free_meals: dict[date, set[str]] | None = None, daily_rounding: bool = False) -> list[Day]:
     """Free meals reduce the allowance by a part of the highest one, whatever the hours were. On a day with
     both allowances they reduce the foreign one."""
     found = []
     for day in days_between(start, end):
-        outside = _hours(abroad.start, abroad.end, day) if abroad else Decimal(0)
-        inside = _hours(start, end, day) - outside
+        whole, away = _seconds(start, end, day), _seconds(abroad.start, abroad.end, day) if abroad else 0
+        # Subtract whole seconds: rounded hours may turn exactly 5 into 4.999…
+        inside, outside = _hours(whole - away), _hours(away)
+        if daily_rounding:
+            inside = _hours(whole) - outside
         current = rates_on(day.isoformat(), rates)
         domestic = _domestic(inside, current)
         foreign = _foreign(outside, abroad.rate) if abroad else ZERO
-        pocket = up(foreign * abroad.pocket_percent / 100) if abroad else ZERO  # of the unreduced allowance
+        # Keep fractions of a cent until settlement per person and trip (§ 36 ods. 13).
+        # Only previously closed months from schema 13 used daily rounding, and the hours above.
+        if daily_rounding:
+            foreign = up(foreign)
+        pocket = foreign * abroad.pocket_percent / 100 if abroad else ZERO
         part = sum((_REDUCTION[m] for m in (free_meals or {}).get(day, ())), Decimal(0))
         if foreign:
-            foreign = max(ZERO, up(foreign - part * abroad.rate))
+            foreign = max(ZERO, foreign - part * abroad.rate)
         elif domestic:
             domestic = max(ZERO, up(domestic - part * current.meals[2]))
+        if daily_rounding:
+            foreign, pocket = up(foreign), up(pocket)
         found.append(Day(day, inside, outside, domestic, foreign, pocket))
     return found
 
@@ -183,8 +195,9 @@ def whole_km(km: Decimal) -> int:
 
 
 def drive(vehicle: dict, *, day: str, km: int, special_km: int, prices: list[Decimal], trailer: bool,
-          rates: list[Rates]) -> Drive:
-    """vehicle: the kind, fuel, norm, consumption and consumption_special from travel_vehicles."""
+          rates: list[Rates], legacy: bool = False) -> Drive:
+    """vehicle: the kind, fuel, norm, consumption and consumption_special from travel_vehicles.
+    legacy: as in the months closed with schema 13, from the rounded average price."""
     norm = NORMS[vehicle["norm"]]
     current = rates_on(day, rates)
     rate = current.car if vehicle["kind"] == CAR else current.motorcycle
@@ -199,5 +212,7 @@ def drive(vehicle: dict, *, day: str, km: int, special_km: int, prices: list[Dec
     formula = " + ".join(f"{n} km{where} × {fmt_num(c)} {unit}/100 km × {fmt_num(f)}" for n, c, f, where in parts if n)
     used = sum((n * c * f / 100 for n, c, f, _ in parts), Decimal(0))
     shown = fmt_num(price.quantize(Decimal("0.0001")))
-    return Drive(km, rate, up(km * rate), price, up(used * price),
+    # Divided last, a rounded average of three prices could add a cent.
+    fuel = used * price if legacy else used * sum(prices) / len(prices)
+    return Drive(km, rate, up(km * rate), price, up(fuel),
                  f"({formula}) × {shown} €/{unit}")

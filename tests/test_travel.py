@@ -367,7 +367,7 @@ def test_statement_pdf(jana, peter, car, tmp_path):
     text = " ".join("".join(p.extract_text() for p in pypdf.PdfReader(io.BytesIO(data)).pages).split())
     for expected in ("Jana Vymyslená", "december 2026", "200 km × 0,313 €/km", "znížené o jedlo zadarmo: obed", "Parkovanie, mýto, garáž"):
         assert expected in text
-    assert statement.total == statement.meals + statement.pocket + D("62.60") + D("19.80") + 5
+    assert statement.total == statement.meals + statement.pocket + statement.rounding + D("62.60") + D("19.80") + 5
     if verapdf := shutil.which("verapdf"):
         (tmp_path / "vykaz.pdf").write_bytes(data)
         run = subprocess.run([verapdf, "-f", "ua1", "--format", "text", str(tmp_path / "vykaz.pdf")], capture_output=True, text=True, timeout=120)

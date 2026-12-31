@@ -241,7 +241,8 @@ def _payable(c, document_id: int) -> ReceivedDocument:
     return found
 
 
-def save_payment(document_id: int, amount: str, payment_date: str, payment_id: int | None = None) -> None:
+def save_payment(document_id: int, amount: str, payment_date: str, payment_id: int | None = None,
+                 *, submission: str | None = None) -> None:
     paid = parse_amount(amount, "Úhrada")
     if not paid:
         raise ValueError("Suma úhrady musí byť väčšia ako nula.")
@@ -250,6 +251,7 @@ def save_payment(document_id: int, amount: str, payment_date: str, payment_id: i
         c.execute("BEGIN IMMEDIATE")
         _payable(c, document_id)
         if payment_id is None:
+            db.claim_payment(c, submission)
             c.execute("INSERT INTO received_payments (document_id, amount, payment_date) VALUES (?, ?, ?)",
                       (document_id, str(paid), paid_on))
         elif not c.execute("UPDATE received_payments SET amount = ?, payment_date = ? WHERE document_id = ? AND id = ?",

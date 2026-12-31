@@ -71,7 +71,8 @@ def write(table: str, row_id: int | None, values: dict) -> int:
     with db.tx() as c:
         if row_id is None:
             return insert(c, table, values)
-        c.execute(f"UPDATE {table} SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ?", [*values.values(), row_id])
+        if not c.execute(f"UPDATE {table} SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ?", [*values.values(), row_id]).rowcount:
+            raise ValueError("Záznam už neexistuje. Obnov stránku.")  # deleted in another window
         return row_id
 
 
@@ -260,6 +261,7 @@ def _check_rates_open(valid_from: str) -> None:
         raise ValueError(f"Sadzby by zmenili uzavretý mesiac {month_label(closed)}. Najprv ho otvor.")
 
 
+@db.atomic()
 def add_rates(form) -> None:
     valid_from = _iso_date(form.get("valid_from"), "účinnosti")
     _check_rates_open(valid_from)
@@ -273,6 +275,7 @@ def add_rates(form) -> None:
         raise ValueError("Sadzby s týmto dátumom si už pridal.") from e
 
 
+@db.atomic()
 def delete_rates(rates_id: int) -> None:
     for r in rows("SELECT valid_from FROM travel_rates WHERE id = ?", (rates_id,)):
         _check_rates_open(r["valid_from"])
@@ -335,6 +338,7 @@ class Trip:
     refuels: list[dict]
     free_meals: dict[int, dict[date, set[str]]]
     rates: list[rules.Rates]
+    daily_rounding: bool = False
     warnings: list[str] = field(default_factory=list)
 
     def __getattr__(self, name):
@@ -374,7 +378,7 @@ class Trip:
         r = self.row
         return rules.drive(self.vehicle, day=r["starts_at"][:10], km=r["km"], special_km=r["special_km"],
                            prices=[dec(p) for p in r["fuel_prices"].split(";")], trailer=bool(r["trailer"]),
-                           rates=self.rates) if self.vehicle else None
+                           rates=self.rates, legacy=self.daily_rounding) if self.vehicle else None
 
     def is_refunded(self, document: dict) -> bool:
         """Fuel for a private vehicle is in the compensation per km."""
@@ -384,7 +388,7 @@ class Trip:
     def share(self, person_id: int) -> Share:
         mine = [d for d in self.documents if d["person_id"] == person_id and self.is_refunded(d)]
         return Share(self, rules.allowance(self.start, self.end, self.rates, abroad=self.abroad,
-                                           free_meals=self.free_meals.get(person_id)),
+                                           free_meals=self.free_meals.get(person_id), daily_rounding=self.daily_rounding),
                      self.drive if self.vehicle and self.vehicle["person_id"] == person_id else None, mine)
 
     @cached_property
@@ -417,8 +421,13 @@ class Share:
         return sum((dec(d["amount"]) for d in self.documents), ZERO)
 
     @property
+    def rounding(self) -> Decimal:
+        amount = self.meals + self.pocket
+        return rules.up(amount) - amount
+
+    @property
     def total(self) -> Decimal:
-        return self.meals + self.pocket + self.expenses + (self.drive.total if self.drive else ZERO)
+        return self.meals + self.pocket + self.rounding + self.expenses + (self.drive.total if self.drive else ZERO)
 
 
 _DOCUMENT_COLUMNS = ("d.id, d.trip_id, d.kind, d.issued_on, d.amount, d.person_id, d.car_id, d.quantity, d.note, d.filename, d.mime, d.sha256, "
@@ -443,8 +452,10 @@ def _load(where: str, args=()) -> list[Trip]:
         for r in c.execute(f"SELECT l.trip_id, r.* FROM travel_trip_refuels l JOIN ({_REFUEL_SELECT}) r ON r.id = l.refuel_id "
                            f"WHERE l.trip_id IN ({marks}) ORDER BY r.fueled_on, r.id", ids):
             fuel.setdefault(r["trip_id"], []).append(dict(r))
+        legacy = {r["month"] for r in c.execute("SELECT month FROM travel_closed_months WHERE daily_rounding = 1")}
     current = rates()
-    found = [Trip(t, crew.get(t["id"], []), documents.get(t["id"], []), fuel.get(t["id"], []), meals.get(t["id"], {}), current) for t in trips]
+    found = [Trip(t, crew.get(t["id"], []), documents.get(t["id"], []), fuel.get(t["id"], []),
+                  meals.get(t["id"], {}), current, daily_rounding=t["ends_at"][:7] in legacy) for t in trips]
     for trip in found:
         trip.warnings = _warnings(trip)
     return found
@@ -489,13 +500,13 @@ def _warnings(trip: Trip) -> list[str]:
     for d in trip.documents:
         if DOCUMENT_KINDS[d["kind"]].on_trip and not trip.starts_at[:10] <= d["issued_on"] <= trip.ends_at[:10]:
             found.append(f"{DOCUMENT_KINDS[d['kind']].label} z {date.fromisoformat(d['issued_on']):%d.%m.%Y} nie je z času cesty.")
-        if trip.is_refunded(d) and not d["filename"]:
+        if trip.is_refunded(d) and not d["size"]:
             found.append(f"{DOCUMENT_KINDS[d['kind']].label} z {date.fromisoformat(d['issued_on']):%d.%m.%Y} nemá priložený súbor.")
     if trip.vehicle and not (trip.vehicle["agreed_on"] and trip.vehicle["agreed_on"] <= trip.starts_at[:10]):
         found.append(f"Vozidlo {trip.vehicle['plate']} nemá pred cestou písomnú dohodu o používaní, ktorú žiada § 7 ods. 1.")
     for r in trip.refuels:
         day = date.fromisoformat(r["fueled_on"])
-        if not r["filename"]:
+        if not r["size"]:
             found.append(f"Tankovanie z {day:%d.%m.%Y} nemá priložený doklad.")
         if not trip.start.date() - timedelta(days=REFUEL_DAYS) <= day <= trip.end.date() + timedelta(days=REFUEL_DAYS):
             found.append(f"Tankovanie z {day:%d.%m.%Y} je od cesty vzdialené viac ako mesiac.")
@@ -512,12 +523,12 @@ def _moment(form, key: str, label: str) -> datetime:
 
 def _km(form, key: str, label: str) -> int:
     try:
-        km = rules.whole_km(dec(form.get(key)))
+        km = dec(form.get(key))
     except ValueError as e:
         raise ValueError(f"{label}: zadaj platné číslo.") from e
     if not 0 <= km <= 20000:
         raise ValueError(f"{label}: zadaj číslo od 0 do 20000.")
-    return km
+    return rules.whole_km(km)
 
 
 def check(trip_id: int | None, form, file: tuple[str, bytes] = ("", b""), more_refuels: list[dict] = ()) -> tuple[dict, list[int], list[int], list[dict]]:
@@ -554,6 +565,8 @@ def check(trip_id: int | None, form, file: tuple[str, bytes] = ("", b""), more_r
     if form.get("foreign") == "1":
         values |= _abroad_values(form, start, end)
     old = load(trip_id) if trip_id is not None else None
+    if trip_id is not None and not old:
+        raise ValueError("Cesta už neexistuje.")
     if old:
         check_open(old.month)
     check_open(values["ends_at"][:7])
@@ -562,6 +575,7 @@ def check(trip_id: int | None, form, file: tuple[str, bytes] = ("", b""), more_r
     return values, crew, [r["id"] for r in chosen], new_refuels
 
 
+@db.atomic()
 def save(trip_id: int | None, form, file: tuple[str, bytes] = ("", b""), more_refuels: list[dict] = ()) -> int:
     """form: a multi-dict, `crew` and `refuels` repeat. file: receipt of a new refuelling, its name and data.
     more_refuels: other new ones as from refuel_values."""
@@ -614,14 +628,31 @@ def _abroad_values(form, start: datetime, end: datetime) -> dict:
             "pocket_percent": str(pocket)}
 
 
+def _current_trip(trip: Trip) -> Trip:
+    actual = load(trip.id)
+    if not actual:
+        raise ValueError("Cesta už neexistuje.")
+    check_open(actual.month)
+    if actual.row != trip.row:
+        raise ValueError("Cesta sa medzitým zmenila. Obnov stránku.")
+    return actual
+
+
+@db.atomic()
 def delete(trip: Trip) -> None:
-    check_open(trip.month)
+    trip = _current_trip(trip)
+    for document in trip.documents:
+        if document["car_id"]:
+            check_open(document["issued_on"][:7])
+    for ride in rows("SELECT starts_at FROM travel_rides WHERE trip_id = ?", (trip.id,)):
+        check_open(ride["starts_at"][:7])
     remove("travel_trips", trip.id, "")
 
 
+@db.atomic()
 def save_free_meals(trip: Trip, form) -> None:
     """Fields are named meal_<person>_<day>_<meal>."""
-    check_open(trip.month)
+    trip = _current_trip(trip)
     chosen = [(trip.id, p["id"], day.isoformat(), meal) for p in trip.crew for day in rules.days_between(trip.start, trip.end)
               for meal in rules.MEALS if form.get(f"meal_{p['id']}_{day}_{meal}") == "1"]
     with db.tx() as c:
@@ -687,22 +718,29 @@ def document_values(trip: Trip, form) -> dict:
     if person and person not in {str(p["id"]) for p in trip.crew}:
         raise ValueError("Zaplatil: vyber niekoho z posádky alebo firmu.")
     amount, extra = document_amount(form, kind), {}
+    issued_on = _iso_date(form.get("issued_on"), "dokladu")
     if form.get("car_id"):
+        check_open(issued_on[:7])
         if trip.transport != "company_car":
             raise ValueError("Doklad k služobnému vozidlu patrí iba k ceste služobným vozidlom.")
         car = _choice(form, "car_id", {str(r["id"]) for r in rows("SELECT id FROM travel_cars")}, "Služobné vozidlo")
         extra = {"car_id": int(car)} | car_values(form, kind, dec(amount))
-    return {"trip_id": trip.id, "kind": kind, "issued_on": _iso_date(form.get("issued_on"), "dokladu"),
+    return {"trip_id": trip.id, "kind": kind, "issued_on": issued_on,
             "amount": amount, "person_id": int(person) if person else None,
             "note": _text(form, "note")} | extra
 
 
+@db.atomic()
 def add_document(trip: Trip, form, filename: str = "", data: bytes = b"") -> None:
-    write("travel_documents", None, document_values(trip, form) | file_values(filename, data))
+    write("travel_documents", None, document_values(_current_trip(trip), form) | file_values(filename, data))
 
 
+@db.atomic()
 def delete_document(trip: Trip, document_id: int) -> None:
-    check_open(trip.month)
+    trip = _current_trip(trip)
+    for document in trip.documents:
+        if document["id"] == document_id and document["car_id"]:
+            check_open(document["issued_on"][:7])
     with db.tx() as c:
         c.execute("DELETE FROM travel_documents WHERE id = ? AND trip_id = ?", (document_id, trip.id))
 
@@ -817,6 +855,10 @@ class Statement:
     @property
     def pocket(self) -> Decimal:
         return sum((s.pocket for s in self.shares), ZERO)
+
+    @property
+    def rounding(self) -> Decimal:
+        return sum((s.rounding for s in self.shares), ZERO)
 
     @property
     def basic(self) -> Decimal:

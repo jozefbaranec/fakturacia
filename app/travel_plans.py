@@ -181,9 +181,13 @@ def create(form) -> int:
         except ValueError as e:
             raise ValueError(f"{row.day:%d.%m.%Y}: {e}") from e
         trips.append(values)
-    for values in trips:
-        travel.save(None, values)
-    _remember(settings(form))
+    # Price lookup in propose() must finish before taking the write lock.
+    with db.atomic():
+        for values in trips:
+            if taken := _taken(values):
+                raise ValueError(taken)
+            travel.save(None, values)
+        _remember(settings(form))
     return len(trips)
 
 

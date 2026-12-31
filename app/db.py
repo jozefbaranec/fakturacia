@@ -108,8 +108,32 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     return conn
 
 
+# Synchronous compound writes share a connection only inside an explicit atomic block.
+_active: ContextVar[tuple[Path, sqlite3.Connection] | None] = ContextVar("active_write", default=None)
+
+
+@contextmanager
+def atomic():
+    """Commit only at the outer boundary. Errors must propagate to the outer caller."""
+    with tx() as conn:
+        if _active.get() is not None:
+            yield conn
+            return
+        conn.execute("BEGIN IMMEDIATE")
+        token = _active.set((current_path(), conn))
+        try:
+            yield conn
+        finally:
+            _active.reset(token)
+
+
 @contextmanager
 def tx():
+    if active := _active.get():
+        if current_path() != active[0]:
+            raise RuntimeError("Počas zápisu sa nedá zmeniť firma.")
+        yield active[1]
+        return
     conn = connect()
     try:
         yield conn
@@ -585,9 +609,44 @@ def _m13_travel(c: sqlite3.Connection) -> None:
         )""")
 
 
+def _m14_stable_ids(c: sqlite3.Connection) -> None:
+    """A form or a delayed response must never target a replacement record after deletion."""
+    for table in ("partners", "invoices", "invoice_payments", "received_documents", "received_payments",
+                  "travel_trips", "travel_receipts", "travel_rides", "travel_documents",
+                  "travel_car_costs", "travel_refuels", "travel_people", "travel_vehicles", "travel_cars",
+                  "travel_routes", "travel_rates", "travel_plans"):
+        # Keep the original column order, constraints and explicit indexes. init disables cascades.
+        schema = c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()[0]
+        indexes = c.execute("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
+                            (table,)).fetchall()
+        columns = schema[schema.index("("):]
+        if "INTEGER PRIMARY KEY," not in columns:
+            raise RuntimeError(f"Neočakávaná schéma tabuľky {table}.")
+        c.execute("CREATE TABLE stable_ids " + columns.replace("INTEGER PRIMARY KEY,", "INTEGER PRIMARY KEY AUTOINCREMENT,", 1))
+        c.execute(f"INSERT INTO stable_ids SELECT * FROM {table}")
+        c.execute(f"DROP TABLE {table}")
+        c.execute(f"ALTER TABLE stable_ids RENAME TO {table}")
+        for index in indexes:
+            c.execute(index[0])
+    # Preserve amounts in months already closed in development builds of 2.4.
+    c.execute("ALTER TABLE travel_closed_months ADD COLUMN daily_rounding INTEGER NOT NULL DEFAULT 0")
+    c.execute("UPDATE travel_closed_months SET daily_rounding = 1")
+    c.execute("CREATE TABLE payment_submissions (token TEXT PRIMARY KEY) WITHOUT ROWID")
+
+
+def claim_payment(c: sqlite3.Connection, token: str | None) -> None:
+    """Claim the form in the same transaction as the manual payment, even if later deleted."""
+    if token is None:  # internal calls without a browser
+        return
+    if len(token) != 32 or any(ch not in "0123456789abcdef" for ch in token):
+        raise ValueError("Obnov stránku a zadaj úhradu znova.")
+    if not c.execute("INSERT OR IGNORE INTO payment_submissions VALUES (?)", (token,)).rowcount:
+        raise ValueError("Tento formulár už bol odoslaný. Skontroluj úhrady na doklade.")
+
+
 MIGRATIONS = [_m1_base_schema, _m2_profiles, _m3_one_profile_per_file, _m4_invoice_payments, _m5_assets,
               _m6_deleted_numbers, _m7_vat_regime, _m8_bank_transactions, _m9_peppol_documents, _m10_received_documents,
-              _m11_pdf_language, _m12_qr_code, _m13_travel]
+              _m11_pdf_language, _m12_qr_code, _m13_travel, _m14_stable_ids]
 
 
 def _backup(path: Path) -> Path:

@@ -1,0 +1,169 @@
+"""Optional end-to-end checks. Run explicitly with pytest and Playwright installed.
+
+The fixture uses a temporary company and a loopback port. No scheduled tasks,
+real AI calls, bank access, e-mail or application's normal data directory.
+"""
+
+import os
+import socket
+import sys
+import threading
+import time
+
+import pytest
+import uvicorn
+
+from app import ai, logbook, main, travel
+from tests.test_receipts import FakeAI, found
+from tests.test_travel import firm, jana  # noqa: F401
+
+
+@pytest.fixture
+def local_app(jana):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        server = uvicorn.Server(uvicorn.Config(main.app, lifespan="off", log_level="error"))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread.start()
+        try:
+            deadline = time.monotonic() + 10
+            while not server.started:
+                assert thread.is_alive() and time.monotonic() < deadline, "Server did not start"
+                time.sleep(0.05)
+            yield f"http://127.0.0.1:{sock.getsockname()[1]}/p/firma/cesty"
+        finally:
+            server.should_exit = True
+            thread.join(5)
+
+
+@pytest.fixture(params=[("chromium", 1280), ("webkit", 390), ("firefox", 1024)], ids=["chromium", "webkit", "firefox"])
+def page(request, tmp_path):
+    from playwright.sync_api import sync_playwright
+
+    name, width = request.param
+    with sync_playwright() as pw:
+        options = {}
+        if sys.platform == "darwin" and name == "firefox":
+            # Give Firefox a writable, isolated profile even when the real home is read-only.
+            (tmp_path / "Library/Application Support/Firefox").mkdir(parents=True)
+            options["env"] = dict(os.environ, HOME=str(tmp_path), CFFIXED_USER_HOME=str(tmp_path))
+        viewport = {"width": width, "height": 850}
+        if name == "firefox":
+            browser = pw.firefox.launch_persistent_context(
+                tmp_path / "profile", headless=True, viewport=viewport, **options)
+        else:
+            browser = getattr(pw, name).launch(headless=True)
+        try:
+            if name == "firefox":
+                page = browser.pages[0] if browser.pages else browser.new_page()
+            else:
+                page = browser.new_page(viewport=viewport)
+            page.set_default_timeout(10000)
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            yield page
+            assert not errors
+        finally:
+            browser.close()
+
+
+def test_trip_to_monthly_close(local_app, page, monkeypatch):
+    base = local_app
+
+    def field(name):
+        return page.locator(f'[name="{name}"]').first
+
+    def fill(**values):
+        for name, value in values.items():
+            field(name).fill(value)
+
+    page.goto(base + "/nova")
+    fill(starts_at="2026-11-10T08:00", ends_at="2026-11-10T07:00", origin="Nitra", destination="Žilina", purpose="Porada")
+    field("transport").select_option("train")
+    field("crew").check()
+    field("foreign").check()
+    assert field("country").is_visible()
+    field("foreign").uncheck()
+    assert not field("country").is_visible()
+    page.locator("form[data-travel] button.primary").click()
+    page.get_by_text("Koniec cesty musí byť po jej začiatku.").first.wait_for()
+    assert field("purpose").input_value() == "Porada"
+    fill(ends_at="2026-11-10T16:00")
+    page.locator("form[data-travel] button.primary").click()
+    page.wait_for_url("**/cesty/1?*")
+    field("kind").select_option("parking")
+    fill(amount="5,00")
+    field("person_id").select_option("1")
+    page.locator("form.document-form button").last.click()
+    page.get_by_text("Doklad bol pridaný").first.wait_for()
+    assert str(travel.load(1).total) == "14.30"
+
+    page.goto(base + "/pravidelne")
+    fill(first="2026-11-16", last="2026-11-30", leaves_at="08:00", returns_at="16:00",
+         origin="Nitra", destination="Trnava", purpose="Servis")
+    field("transport").select_option("company_car")
+    field("crew").check()
+    field("weekdays").check()
+    page.locator("[value=dni]").click()
+    page.locator("[data-days]").wait_for()
+    chosen = page.locator("[name=days]:checked")
+    total = chosen.count()
+    assert total == 3
+    chosen.first.uncheck()
+    assert int(page.locator("[data-count]").inner_text()) == total - 1
+    page.locator("[value=vytvorit]").click()
+    page.wait_for_url("**/cesty?*")
+    assert len(travel.in_month("2026-11")) == total
+
+    asked = []
+
+    class Service(FakeAI):
+        provider = ai.PROVIDERS["claude"]
+
+        def ask(self, instructions, mime, data, schema):
+            asked.append(data)
+            return super().ask(instructions, mime, data, schema)
+
+    def upload(data):
+        page.goto(base + "/blocky")
+        field("payer").select_option("1")
+        field("files").set_input_files({"name": "doklad.pdf", "mimeType": "application/pdf", "buffer": data})
+        page.locator("[data-upload] button.primary").click()
+
+    upload(b"%PDF-old")
+    page.locator("[data-receipt]").first.wait_for()
+    with monkeypatch.context() as m:
+        m.setattr(main, "_ai", lambda: Service(found()))
+        upload(b"%PDF-new")
+        page.locator('[data-receipt="2"][data-state="read"]').wait_for()
+        page.wait_for_url("**/blocky?msg=*")
+        assert asked == [b"%PDF-new"]
+        assert page.locator('[data-receipt="1"][data-state="new"]').count() == 1
+
+    logbook.save_car(None, dict(name="Vozidlo", plate="TT999TT", started_on="2026-11-01", started_km="10000"))
+    bulk = "/kniha-jazd/doplnit?auto=1&mesiac=2026-11"
+    page.goto(base + bulk)
+    for key, value in dict(km_start="10000", arrived="09:00", km_there="10045", left="15:00", km_end="10090").items():
+        page.locator(f"[data-{key}]").first.fill(value)
+    page.locator("[data-fill] button.primary").click()
+    page.wait_for_url("**/kniha-jazd?*")
+    assert logbook.month(1, "2026-11")["km"] == 90
+
+    overview = "?year=2026&mesiac=2026-11"
+    page.goto(base + overview)
+    page.locator('[action$="/2026-11/uzavriet"] button').click()
+    page.locator('[action$="/2026-11/otvorit"]').wait_for()
+    assert travel.is_closed("2026-11")
+    page.goto(base + "/1")
+    assert not page.locator("form.document-form").count()
+    page.goto(base + overview)
+    page.locator('[action$="/2026-11/otvorit"] button').click()
+    page.locator('[action$="/2026-11/uzavriet"]').wait_for()
+    assert not travel.is_closed("2026-11")
+
+    for path in [overview, "/nova", "/1", "/1/upravit", "/blocky", "/kniha-jazd?mesiac=2026-11", bulk, "/pravidelne", "/udaje"]:
+        assert page.goto(base + path).status == 200
+        page.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
+        for width in [320, 390, 640, 768, 1024, 1280]:
+            page.set_viewport_size({"width": width, "height": 850})
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), (path, width)
