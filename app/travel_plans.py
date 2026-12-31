@@ -6,6 +6,7 @@ as further trips in the same list."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
@@ -23,6 +24,14 @@ MAX_NIGHTS = 30
 _TEXTS = ("origin", "destination", "purpose", "transport", "note", "vehicle_id", "km", "special_km", "trailer", "leaves_at", "returns_at",
           "nights", "foreign", "country", "abroad_rate", "pocket_percent", "border_out", "border_back")
 _LISTS = ("crew", "weekdays", "holidays")
+
+
+def _receipt_version(items: list[Receipt]) -> str:
+    """A second reading can change the amount or payer without changing the receipt ID."""
+    if not items:
+        return ""
+    data = json.dumps([(r.row, r.form) for r in items], sort_keys=True)
+    return hashlib.sha256(data.encode()).hexdigest()
 
 
 @dataclass
@@ -47,9 +56,8 @@ class Day:
         return WEEKDAYS[self.day.weekday()]
 
     @property
-    def ids(self) -> str:
-        """What the user saw, so that nothing else is added."""
-        return ",".join(str(r.row["id"]) for r in self.receipts)
+    def version(self) -> str:
+        return _receipt_version(self.receipts)
 
 
 @dataclass
@@ -70,6 +78,10 @@ class Extra:
     @property
     def id(self) -> str:
         return self.suggestion.ids
+
+    @property
+    def version(self) -> str:
+        return _receipt_version(self.suggestion.receipts)
 
     @property
     def private(self) -> bool:
@@ -326,8 +338,10 @@ def create(form) -> int:
     wanted, wanted_extras = set(form.getlist("days")), set(form.getlist("extras"))
     chosen = [r for r in found.days if r.id in wanted]
     extras = [e for e in found.extras if e.id in wanted_extras]
-    if len(extras) != len(wanted_extras) or any(r.ids != (form.get(f"seen_{r.id}") or "") for r in chosen if not r.skipped):
-        raise ValueError("Bločky sa medzitým zmenili. Skontroluj zoznam znova.")
+    changed = "Bločky sa medzitým zmenili. Skontroluj zoznam znova."
+    confirmations = [r for r in chosen if not r.skipped] + extras
+    if len(extras) != len(wanted_extras) or any(r.version != form.get(f"seen_{r.id}", "") for r in confirmations):
+        raise ValueError(changed)
     if not chosen and not extras:
         raise ValueError("Vyber aspoň jednu cestu.")
     if refused := next((r for r in chosen if r.skipped), None):
@@ -359,6 +373,14 @@ def create(form) -> int:
             raise ValueError(f"{date.fromisoformat(start[:10]):%d.%m.%Y}: cesty {one} a {other} sa prekrývajú. Nechaj označenú iba jednu.")
     # Price lookup in overview() must finish before taking the write lock.
     with db.atomic():
+        # A reread may have finished between the preview query and this write lock.
+        selected = [r for d in chosen for r in d.receipts] + [r for e in extras for r in e.suggestion.receipts]
+        if selected:
+            current = {r.row["id"]: r for r in receipts.waiting([r.row["id"] for r in selected])}
+            for previous in selected:
+                latest = current.get(previous.row["id"])
+                if not latest or latest.row != previous.row or latest.form != previous.form:
+                    raise ValueError(changed)
         for row, values in trips:
             if taken := _taken(values):
                 raise ValueError(f"{row.day:%d.%m.%Y}: {taken}.")

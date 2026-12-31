@@ -13,7 +13,7 @@ import time
 import pytest
 import uvicorn
 
-from app import ai, logbook, main, travel
+from app import ai, logbook, main, receipts, travel
 from tests.test_receipts import FakeAI, found
 from tests.test_travel import firm, jana  # noqa: F401
 
@@ -140,6 +140,24 @@ def test_trip_to_monthly_close(local_app, page, monkeypatch):
         assert asked == [b"%PDF-new"]
         assert page.locator('[data-receipt="1"][data-state="new"]').count() == 1
 
+    page.goto(base + "/pravidelne")
+    fill(first="2026-12-10", last="2026-12-10", leaves_at="08:00", returns_at="16:00",
+         origin="Nitra", destination="Žilina", purpose="Školenie")
+    field("transport").select_option("train")
+    field("crew").check()
+    page.locator('[name=weekdays][value="3"]').check()
+    page.locator("[value=dni]").click()
+    page.locator("[data-days]").get_by_text("4,50 €", exact=False).wait_for()
+    receipts.read(FakeAI(found(total="19.90")), 2)
+    page.locator("[value=vytvorit]").click()
+    page.get_by_text("Bločky sa medzitým zmenili.", exact=False).first.wait_for()
+    assert not travel.in_month("2026-12")
+    page.locator("[data-days]").get_by_text("19,90 €", exact=False).wait_for()
+    page.locator("[value=vytvorit]").click()
+    page.wait_for_url("**/cesty?*")
+    [confirmed] = travel.in_month("2026-12")
+    assert confirmed.documents[0]["amount"] == "19.90"
+
     logbook.save_car(None, dict(name="Vozidlo", plate="TT999TT", started_on="2026-11-01", started_km="10000"))
     bulk = "/kniha-jazd/doplnit?auto=1&mesiac=2026-11"
     page.goto(base + bulk)
@@ -167,3 +185,12 @@ def test_trip_to_monthly_close(local_app, page, monkeypatch):
         for width in [320, 390, 640, 768, 1024, 1280]:
             page.set_viewport_size({"width": width, "height": 850})
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), (path, width)
+
+    page.goto(base + "/blocky")
+    page.locator('a[href$="/nastavenia?ai=1#ai"]').first.click()
+    page.locator("#ai input[name=key]").wait_for()
+    assert page.locator("#ai details.bank-guide").count() == 2
+    page.locator("#toggle-rows").click()
+    assert page.locator("details.setting[open]").count() == 0
+    page.locator("#toggle-rows").click()
+    assert page.locator("details.setting:not([open])").count() == 0

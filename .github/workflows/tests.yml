@@ -107,4 +107,4 @@ jobs:
         run: >-
           uv run --locked python -m pytest -q
           tests/test_travel.py tests/test_travel_plans.py tests/test_travel_summary.py
-          tests/test_travel_stability.py tests/test_receipts.py tests/test_logbook.py tests/test_fuel_prices.py
+          tests/test_travel_stability.py tests/test_stability_review.py tests/test_receipts.py tests/test_logbook.py tests/test_fuel_prices.py
