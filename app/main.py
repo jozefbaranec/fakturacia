@@ -21,7 +21,7 @@ from starlette.websockets import WebSocket
 
 from . import (ai, backups, bank_payments, banks, db, exchange_rates, feedback, fuel_prices, gmail, holidays, invoices, languages, licensing, logbook, logo, mailer,
                payment_qr, pdf,
-               peppol, peppol_invoices, profiles, receipts, received, registry, scanner, schedule, settings_rows, statement, travel, travel_export, travel_plans, ubl, ubl_diff,
+               peppol, peppol_invoices, places, profiles, receipts, received, registry, scanner, schedule, settings_rows, statement, travel, travel_export, travel_plans, ubl, ubl_diff,
                updates, validate, vat, version, vies, xlsx)
 from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
 from .invoices import PARTNER_FIELDS
@@ -1424,6 +1424,12 @@ def travel_fuel_price(vozidlo: int, den: date):
         return fuel_prices.on_day(vehicle["fuel"], den)
     except fuel_prices.PriceError as e:
         return {"error": str(e), "options": [], "chosen": ""}
+
+
+@app.get("/cesty/krajiny")
+def travel_destination_countries(kam: str = ""):
+    """For the script of the form: countries named in the destination."""
+    return {"countries": places.countries(kam)}
 
 
 @app.get("/cesty/kurz")

@@ -23,6 +23,7 @@ from starlette.datastructures import FormData
 from . import ai, db, exchange_rates, holidays, logbook, travel
 from . import travel_rules as rules
 from .calc import dec, fmt_num, money
+from .places import countries
 from .travel import DOCUMENT_KINDS, FUEL, PROOF
 
 NEAR_DAYS = 60  # tickets and hotels are often paid long before the trip
@@ -845,8 +846,8 @@ def trip_proposal(chosen: list[Receipt], home: str) -> tuple[dict, set[int]]:
         crew.add(next(v["person_id"] for v in travel.vehicles() if str(v["id"]) == vehicle_id))
     # a frequent route is mostly by car, so a ticket rules it out
     route = next((r for r in travel.routes() if values["destination"] and _plain(r["destination"]) == _plain(values["destination"])), None)
-    if route:
-        values["country"] = route["country"]
+    if country := (route and route["country"]) or next(iter(countries(values["destination"])), ""):
+        values["country"] = country
     if route and not any(r.form["kind"] == "ticket" for r in chosen):
         values |= {"origin": route["origin"], "destination": route["destination"], "purpose": route["purpose"]}
         if not vehicle_id and not company and route["vehicle_id"] and not route["vehicle_archived"]:

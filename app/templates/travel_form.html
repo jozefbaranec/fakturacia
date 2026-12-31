@@ -4,7 +4,7 @@
 {% block content %}
 {% set moment_limits = 'min="%d-01-01T00:00" max="%d-12-31T23:59"'|format(*travel.MOMENT_YEARS)|safe %}
 <h1>{{ 'Upraviť cestu' if trip_id else 'Nová cesta' }}</h1>
-<form method="post" action="{{ P }}{{ '/cesty/' ~ trip_id ~ '/upravit' if trip_id else '/cesty/nova' }}" enctype="multipart/form-data" data-draft data-travel>
+<form method="post" action="{{ P }}{{ '/cesty/' ~ trip_id ~ '/upravit' if trip_id else '/cesty/nova' }}" enctype="multipart/form-data" data-draft data-travel data-destination-url="{{ P }}/cesty/krajiny">
   {% include "_csrf.html" %}
   <section class="travel-card card grid4">
     {% include "_travel_route_select.html" %}
@@ -87,4 +87,4 @@
 </dialog>
 {% include "_receipt_dialogs.html" %}{% endif %}
 {% endblock %}
-{% block scripts %}<script src="{{ static('draft.js') }}"></script><script src="{{ static('travel-route.js') }}"></script><script src="{{ static('travel-countries.js') }}"></script><script src="{{ static('travel.js') }}"></script>{% if trip_id is none %}<script src="{{ static('travel-trip-receipts.js') }}"></script><script src="{{ static('travel-scan.js') }}"></script><script src="{{ static('travel-camera.js') }}"></script>{% endif %}{% endblock %}
+{% block scripts %}<script src="{{ static('draft.js') }}"></script><script src="{{ static('travel-route.js') }}"></script><script src="{{ static('travel-countries.js') }}"></script><script src="{{ static('travel-destination.js') }}"></script><script src="{{ static('travel.js') }}"></script>{% if trip_id is none %}<script src="{{ static('travel-trip-receipts.js') }}"></script><script src="{{ static('travel-scan.js') }}"></script><script src="{{ static('travel-camera.js') }}"></script>{% endif %}{% endblock %}

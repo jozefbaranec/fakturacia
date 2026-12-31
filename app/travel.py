@@ -18,7 +18,7 @@ from hashlib import sha256
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from . import db
+from . import db, places
 from . import travel_rules as rules
 from .calc import dec, parse_amount
 from .country_rates import COUNTRIES
@@ -513,6 +513,9 @@ def _warnings(trip: Trip) -> list[str]:
             found.append(f"{DOCUMENT_KINDS[d['kind']].label} z {date.fromisoformat(d['issued_on']):%d.%m.%Y} nie je z času cesty.")
         if trip.is_refunded(d) and not d["size"]:
             found.append(f"{DOCUMENT_KINDS[d['kind']].label} z {date.fromisoformat(d['issued_on']):%d.%m.%Y} nemá priložený súbor.")
+    if missing := [c for c in places.countries(trip.destination) if c not in {s["country"] for s in trip.stays}]:
+        found.append(f"Podľa cieľa {trip.destination} chýba medzi krajinami na ceste {', '.join(missing)}, preto sa stravné tejto krajiny nepočíta. "
+                     "Doplníš ju cez Upraviť.")
     if trip.vehicle and not (trip.vehicle["agreed_on"] and trip.vehicle["agreed_on"] <= trip.starts_at[:10]):
         found.append(f"Vozidlo {trip.vehicle['plate']} nemá pred cestou písomnú dohodu o používaní, ktorú žiada § 7 ods. 1.")
     for r in trip.refuels:
