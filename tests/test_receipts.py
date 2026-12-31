@@ -820,6 +820,75 @@ def test_page_with_suggestions(jana):
     assert "Cesta bola uložená" in save(ids[1], "Nitra", "2026-12-11") and receipts.count() == 0
 
 
+def test_deleted_trip_returns_its_receipts(jana):
+    """Assigning moves a receipt to the trip, so deleting the trip used to delete the uploaded file as well."""
+    trip = travel.save(None, form(jana, starts_at="2026-12-10T08:00", ends_at="2026-12-12T16:00"))
+    for n, day in enumerate(("2026-12-10", "2026-12-12", "2026-11-20")):  # the last one is a ticket bought in advance
+        add(found(issued_on=day, total=f"{n + 1}.50", merchant=f"Obchod {n}", kind="transport_ticket" if n == 2 else "other"),
+            data=b"%PDF-" + bytes([65 + n]), payer=jana)
+    for r in receipts.waiting():
+        confirm(r, trip_id=str(trip), amount="9.90" if r.form["amount"] == "2.50" else r.form["amount"])
+    travel.add_document(travel.load(trip), {"kind": "other", "issued_on": "2026-12-10", "amount": "7"})  # without a file
+    assert receipts.count() == 0 and len(travel.load(trip).documents) == 4
+
+    client = FormClient(app, base_url="http://127.0.0.1")
+    assert "Doklady so súborom sa vrátia" in client.get(f"/p/firma/cesty/{trip}").text
+    assert "Doklady vrátené medzi čakajúce bločky: 3" in client.post(f"/p/firma/cesty/{trip}/zmazat").text
+    assert travel.load(trip) is None and travel.rows("SELECT * FROM travel_documents") == []
+    back = receipts.waiting()
+    assert [(r.form["issued_on"], r.form["amount"], r.form["note"], r.form["person_id"], r.notes) for r in back] == [
+        ("2026-11-20", "3.50", "Obchod 2, Žilina", str(jana), []), ("2026-12-10", "1.50", "Obchod 0, Žilina", str(jana), []),
+        ("2026-12-12", "9.90", "Obchod 1, Žilina", str(jana), [])]
+    assert receipts.file(back[1].row["id"])["data"] == b"%PDF-A"
+    assert receipts.upload([("znova.pdf", b"%PDF-A")], "company")[1] == ["znova.pdf: tento súbor je už nahratý."]
+
+    trip = travel.save(None, form(jana, starts_at="2026-12-10T08:00", ends_at="2026-12-12T16:00"))
+    for r in receipts.waiting():
+        assert r.best.trip.id == trip and "miesto" in r.best.reasons
+        confirm(r)
+    assert receipts.count() == 0 and len(travel.load(trip).documents) == 3
+
+
+def test_returned_receipts_suggest_the_trip_again(jana):
+    trip = travel.save(None, form(jana, destination="Berlin", starts_at="2026-12-08T08:00", ends_at="2026-12-10T16:00"))
+    for n, (day, city) in enumerate((("2026-12-08", "Soutice"), ("2026-12-09", "Berlin"), ("2026-12-10", "Drochow"))):
+        add(found(issued_on=day, city=city, kind="other", total=f"{n + 1}"), data=b"%PDF-" + bytes([65 + n]), payer=jana)
+    for r in receipts.waiting():
+        confirm(r, trip_id=str(trip))
+    assert receipts.delete_trip(travel.load(trip)) == 3
+    assert suggested() == [("Berlin", "12-08", "12-10", 3)]
+
+
+def test_receipts_of_a_closed_month_stay_at_the_trip(jana):
+    trip = travel.save(None, form(jana, starts_at="2026-11-10T08:00", ends_at="2026-11-10T16:00"))
+    add(issued_on="2026-11-10", payer=jana)
+    confirm(receipts.waiting()[0])
+    travel.close("2026-11")
+    with pytest.raises(ValueError, match="november 2026"):
+        receipts.delete_trip(travel.load(trip))
+    assert receipts.count() == 0 and len(travel.load(trip).documents) == 1
+
+
+def test_returned_refuelling_of_a_company_car(jana):
+    car_id = travel.write("travel_cars", None, {"name": "Octavia", "plate": "BA 123 XY", "started_on": "2026-01-01", "started_km": 0})
+    trip = travel.save(None, form(jana, transport="company_car"))
+    travel.add_document(travel.load(trip), {"kind": "fuel", "issued_on": "2026-12-10", "amount": "56.17", "car_id": str(car_id),
+                                            "quantity": "40.12"}, "a.pdf", b"%PDF-1")
+    receipts.delete_trip(travel.load(trip))
+    [r] = receipts.waiting()
+    assert (r.form["vehicle_id"], r.form["amount"], r.form["refuel_quantity"]) == (f"car:{car_id}", "56.17", "40.12")
+
+
+def test_returned_file_that_is_already_waiting(jana):
+    trip = travel.save(None, form(jana))
+    values = {"kind": "other", "issued_on": "2026-12-10", "amount": "7"}
+    for _ in range(2):
+        travel.add_document(travel.load(trip), values, "a.pdf", b"%PDF-1")
+    travel.add_document(travel.load(trip), values, "b.pdf", b"%PDF-2")
+    receipts.delete_trip(travel.load(trip))
+    assert receipts.count() == 3 and len({r["sha256"] for r in travel.rows("SELECT sha256 FROM travel_receipts")}) == 3
+
+
 def test_upload_reads_only_current_batch(firm, monkeypatch):
     from urllib.parse import parse_qs, urlsplit
 

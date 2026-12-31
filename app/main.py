@@ -1736,7 +1736,12 @@ async def trip_update(request: Request, trip_id: int):
 @app.post("/cesty/{trip_id}/zmazat")
 def trip_delete(trip_id: int):
     trip = _trip(trip_id)
-    return _travel_action(f"/cesty?mesiac={trip.month}", "Cesta bola zmazaná", travel.delete, trip, failed=f"/cesty/{trip_id}")
+    try:
+        returned = receipts.delete_trip(trip)
+    except ValueError as e:
+        return redirect(f"/cesty/{trip_id}", err=str(e))
+    return redirect(f"/cesty?mesiac={trip.month}", msg="Cesta bola zmazaná" + (
+        f". Doklady vrátené medzi čakajúce bločky: {returned}" if returned else ""))
 
 
 @app.post("/cesty/{trip_id}/strava")

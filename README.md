@@ -399,6 +399,8 @@ Bločky môžeš vybrať aj ručne: označ tie, ktoré k ceste patria, a klikni 
 
 Formulár novej cesty ponúka aj ostatné čakajúce bločky z dní cesty a z dňa pred ňou a po nej. Keď niektorý označíš alebo odznačíš, dni, cieľ a vozidlo sa upravia, tvoje vlastné zmeny zostanú. Nové bločky nahráš, odfotíš alebo naskenuješ priamo vo formulári cez **Pridať bločky**, rozpísaná cesta zostane. Tankovania uložené pri vozidle sa v dňoch cesty označia samy a pri súkromnom vozidle sú v ponuke aj čakajúce bločky z tankovania do mesiaca od cesty. Tie jej dni nemenia. Prepočítanú sumu a cenu paliva v inej mene môžeš opraviť aj tu.
 
+Keď cestu zmažeš, jej doklady so súborom sa vrátia medzi čakajúce aj s potvrdeným dátumom, sumou a poznámkou, takže ich môžeš priradiť k inej ceste. Tankovania ostanú pri vozidle. Doklady bez súboru sa zmažú s cestou.
+
 - **AI:** údaje z bločkov prečíta tvoj vlastný účet Claude alebo ChatGPT. Pripojíš ho API kľúčom v **Nastavenia → Vlastná AI**, kde je aj návod, ako kľúč získať. Platí sa podľa spotreby, zvlášť od bežného predplatného. Bez AI údaje vyplníš ručne. Ak vlastnú AI nemáš a máš záujem o pomoc, napíš cez **Nahlásiť chybu alebo navrhnúť funkciu**. AI sa môže pomýliť, preto sumu a dátum pred potvrdením skontroluj.
 - **Kamera:** po kliknutí na **Odfotiť kamerou** nechaj vyznačený rám chvíľu prázdny a potom doň prikladaj bločky. Fotka vznikne sama, keď je obraz pokojný a ostrý, alebo tlačidlom. Ukladá sa a AI dostane iba časť v ráme. Kamera funguje na adrese `127.0.0.1` alebo `localhost`.
 - **Skener:** na Macu tlačidlo **Skenovať** použije skener pripojený káblom alebo cez sieť. Bločky polož na sklo vedľa seba alebo vlož do podávača. Na Windows a Linuxe sken nahraj ako súbor.
