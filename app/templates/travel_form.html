@@ -21,11 +21,13 @@
     </fieldset>
     <label class="span4">Poznámka <input name="note" value="{{ t.note }}"></label>
   </section>
-  {% if trip_id is none %}<section class="travel-card card" data-trip-receipts data-url="{{ P }}/cesty/nova/blocky" {{ 'data-refused' if err }} {{ 'hidden' if not receipts }}>
-    <h2>Bločky k tejto ceste</h2>
+  {% if trip_id is none %}<section class="travel-card card" id="blocky" data-trip-receipts data-url="{{ P }}/cesty/nova/blocky" {{ 'data-refused' if err }}>
+    <div class="head-row"><h2>Bločky k tejto ceste</h2><button type="button" class="btn" data-add-open hidden>Pridať bločky</button></div>
     <p class="muted">Bločky z dní cesty, ktoré čakajú na priradenie. Označené sa k ceste priradia po uložení. Čas začiatku a konca je iba odhad, uprav ho podľa skutočnosti.</p>
+    <p data-progress role="status" hidden></p>
     <p data-seen role="status" {{ 'hidden' if not seen }}>{{ seen }}</p>
-    <div class="ready-list" data-rows>{% include "_trip_receipts.html" %}</div>
+    <p class="muted" data-no-rows {{ 'hidden' if receipts }}>Z týchto dní nečakajú žiadne bločky.</p>
+    <div class="ready-list" data-rows {{ 'hidden' if not receipts }}>{% with offered = 'offered' %}{% include "_trip_receipts.html" %}{% endwith %}</div>
   </section>{% endif %}
   <section class="travel-card card" data-private-car>
     <h2>Súkromné vozidlo</h2>
@@ -42,11 +44,14 @@
         {% for r in refuels %}<label class="check" data-vehicle="{{ r.vehicle_id }}" data-day="{{ r.fueled_on }}"><input type="checkbox" name="refuels" value="{{ r.id }}" {{ 'checked' if r.id in chosen }}>
           <span>{{ r.fueled_on|d }}, {{ r.quantity|num }} {{ travel_rules.FUELS[r.fuel][1] }} po {{ r.price|unit_price }}{% if r.trips %} <span class="muted">už pri: {% for x in r.trips %}{{ x.destination }} {{ x.starts_at|d }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}</span></label>{% endfor %}
         <p class="muted" data-no-refuels hidden>Do mesiaca od začiatku cesty nemá vozidlo žiadne uložené tankovanie.</p>
-        <details {{ 'open' if t.refuel_on or t.refuel_price or t.refuel_quantity }}><summary>Pridať nové tankovanie</summary><div class="grid4">
+        {% if trip_id is none %}<div data-fuel-receipts {{ 'hidden' if not fuel }}><p class="muted">Čakajúce bločky z tankovania z iných dní. Označený sa uloží k vozidlu a k tejto ceste.</p>
+          <div class="ready-list" data-rows>{% with receipts = fuel or [], offered = 'offered_fuel' %}{% include "_trip_receipts.html" %}{% endwith %}</div></div>
+        <p class="muted">Tankovanie z dní cesty označ medzi <a href="#blocky">bločkami k tejto ceste</a>. Tam pridáš aj nový bloček.</p>{% endif %}
+        <details {{ 'open' if t.refuel_on or t.refuel_price or t.refuel_quantity }}><summary>{{ 'Zadať tankovanie bez bločku' if trip_id is none else 'Pridať nové tankovanie' }}</summary><div class="grid4">
           <label>Dátum <input type="date" name="refuel_on" value="{{ t.refuel_on }}"></label>
           <label>Cena za l, kg alebo kWh <input name="refuel_price" value="{{ t.refuel_price }}" inputmode="decimal" placeholder="1,549"></label>
           <label>Množstvo <input name="refuel_quantity" value="{{ t.refuel_quantity }}" inputmode="decimal"></label>
-          <label>Doklad <input type="file" name="refuel_file" accept=".pdf,.jpg,.jpeg,.png,.webp"></label></div></details>
+          {% if trip_id is not none %}<label>Doklad <input type="file" name="refuel_file" accept=".pdf,.jpg,.jpeg,.png,.webp"></label>{% endif %}</div></details>
       </fieldset>
       <label class="check span4"><input type="checkbox" name="trailer" value="1" {{ 'checked' if t.trailer|string == '1' }}> S prívesom (náhrada za km +15 %)</label>
     </div>
@@ -75,5 +80,11 @@
   <div class="actions-bar"><button class="btn primary">Uložiť</button>
     <a class="btn ghost" href="{{ P }}/cesty{{ '/' ~ trip_id if trip_id }}">Zrušiť</a></div>
 </form>
+{% if trip_id is none %}<dialog class="camera" data-add aria-labelledby="add-title">
+  <div class="head-row"><h2 id="add-title">Pridať bločky</h2><button type="button" class="btn small" data-add-close>Zavrieť</button></div>
+  {% include "_receipt_upload.html" %}
+  <p class="camera-status" role="status" data-add-status></p>
+</dialog>
+{% include "_receipt_dialogs.html" %}{% endif %}
 {% endblock %}
-{% block scripts %}<script src="{{ static('draft.js') }}"></script><script src="{{ static('travel-route.js') }}"></script><script src="{{ static('travel-countries.js') }}"></script><script src="{{ static('travel.js') }}"></script>{% if trip_id is none %}<script src="{{ static('travel-trip-receipts.js') }}"></script>{% endif %}{% endblock %}
+{% block scripts %}<script src="{{ static('draft.js') }}"></script><script src="{{ static('travel-route.js') }}"></script><script src="{{ static('travel-countries.js') }}"></script><script src="{{ static('travel.js') }}"></script>{% if trip_id is none %}<script src="{{ static('travel-trip-receipts.js') }}"></script><script src="{{ static('travel-scan.js') }}"></script><script src="{{ static('travel-camera.js') }}"></script>{% endif %}{% endblock %}

@@ -1,0 +1,11 @@
+{# Files, the camera and the scanner; needs _receipt_dialogs.html outside of any other form. #}
+  <form method="post" action="{{ P }}/cesty/blocky" enctype="multipart/form-data" class="grid4" data-upload data-ai="{{ '1' if ai }}">{% include "_csrf.html" %}
+    <label class="span2">Fotky, skeny alebo PDF <input type="file" name="files" multiple required accept=".pdf,.jpg,.jpeg,.png,.webp"></label>
+    <label class="span2">Bločky zaplatil <select name="payer" required><option value="">Vyber</option><option value="company">Firma (nepreplatí sa)</option>
+      {% for p in people %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+    <div class="actions-bar"><button class="btn primary">{{ 'Nahrať a prečítať' if ai else 'Nahrať' }}</button>
+      <button type="button" class="btn" data-camera-open hidden>Odfotiť kamerou</button>
+      {% if scanner %}<button type="button" class="btn" data-scan-open>Skenovať</button>{% endif %}</div>
+  </form>
+  {% if ai %}<p class="muted">Na jednej strane môže byť aj viac bločkov. Súbory sa pošlú službe {{ ai.provider.label }} ({{ ai.provider.company }}) cez tvoj účet. <a href="{{ P }}/nastavenia?ai=1#ai">Zmeniť</a></p>
+  {% else %}<p class="muted">Bez AI údaje vyplníš ručne. <a href="{{ P }}/nastavenia?ai=1#ai">Pripojiť vlastnú AI</a>, ktorá bločky prečíta.</p>{% endif %}

@@ -862,6 +862,7 @@ def trip_proposal(chosen: list[Receipt], home: str) -> tuple[dict, set[int]]:
 class Offer:
     """What the form of a new trip shows about the waiting receipts."""
     receipts: list[Receipt]  # the chosen ones and others from those days
+    fuel: list[Receipt]      # refuellings of private vehicles from other days, for the price of the fuel
     taken: set[str]          # ids of the chosen ones
     values: dict             # of the trip form, with the amounts of all the receipts; without the trip when nothing is chosen
     crew: set[int]
@@ -869,27 +870,42 @@ class Offer:
     seen: str                # what the receipts say about the time of the trip
 
 
-def offer(ids: list[int], home: str, first: str = "", last: str = "", whole: bool = False) -> Offer:
-    """first, last: days of the trip, otherwise of the chosen receipts. whole: choose also the rest of the same suggested trip.
+def offer(ids: list[int], home: str, first: str = "", last: str = "", own: bool = False, whole: bool = False, added: list[int] = ()) -> Offer:
+    """first, last: days in the form. own: the user set them, otherwise they follow the chosen receipts.
+    whole: choose also the rest of the same suggested trip. added: receipts to show whatever their day is.
     May ask for exchange rates, so not within a transaction."""
+    def refuelling(r):
+        return r.form["kind"] == FUEL and r.form["vehicle_id"] and not _company_car(r.form)
+
+    def around(r, days):
+        return bool(first and last) and period(r)[0] <= _later(last, days) and period(r)[1] >= _later(first, -days)
+
     found = [r for r in waiting() if r.form["issued_on"]]
     chosen = [r for r in found if r.row["id"] in ids]
     if whole:
         together = {r.row["id"] for s in suggestions(found, home) if any(r in chosen for r in s.receipts) for r in s.receipts}
         chosen = [r for r in found if r in chosen or r.row["id"] in together]
+    # the tank is often filled days before the trip or after it, that says nothing about its days
+    apart = [r for r in chosen if refuelling(r) and not around(r, 1)] if first and last else []
+    during = [r for r in chosen if r not in apart]
     values, crew, refuels = {}, set(), set()
+    if during:
+        values, crew = trip_proposal(during, home)
+        if not (own and first and last):
+            first, last = values["starts_at"][:10], values["ends_at"][:10]
+    if apart and values.get("vehicle_id", "") in ("", apart[0].form["vehicle_id"]) and values.get("transport") in (None, travel.PRIVATE_CAR):
+        vehicle_id = apart[0].form["vehicle_id"]
+        values |= {"transport": travel.PRIVATE_CAR, "vehicle_id": vehicle_id, "fuel_source": "receipt"}
+        crew.add(next(v["person_id"] for v in travel.vehicles() if str(v["id"]) == vehicle_id))
     if chosen:
-        values, crew = trip_proposal(chosen, home)
-        first, last = first or values["starts_at"][:10], last or values["ends_at"][:10]
         refuels = _add_stored_refuels(values, crew, first, last, any(r.form["kind"] == "ticket" for r in chosen))
-    if first and last:  # a day around, somebody may have left in the evening
-        found = [r for r in found if r in chosen or (r.repeated or without_trip(r))
-                 and period(r)[0] <= _later(last, 1) and period(r)[1] >= _later(first, -1)]
-    else:
-        found = chosen
-    values |= {f"amount_{r.row['id']}": r.form["amount"] for r in found}
-    values |= _converted(found)
-    return Offer(found, {str(r.row["id"]) for r in chosen}, values, crew, refuels, _seen(chosen, home))
+    # a day around, somebody may have left in the evening
+    near = [r for r in found if r in during or r not in apart and (r.row["id"] in added and not refuelling(r)
+                                                                  or around(r, 1) and (r.repeated or without_trip(r)))]
+    fuel = [r for r in found if r not in near and refuelling(r) and (r in apart or r.row["id"] in added or around(r, travel.REFUEL_DAYS))]
+    values |= {f"amount_{r.row['id']}": r.form["amount"] for r in near + fuel}
+    values |= _converted(near + fuel)
+    return Offer(near, fuel, {str(r.row["id"]) for r in chosen}, values, crew, refuels, _seen(during, home))
 
 
 def _add_stored_refuels(values: dict, crew: set[int], first: str, last: str, ticket: bool) -> set[int]:

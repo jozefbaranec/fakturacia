@@ -1,6 +1,7 @@
-{# Waiting receipts in the form of a new trip, also returned alone when its days or the chosen receipts change (trip_receipts). #}
-{% for r in receipts %}{% set id = r.row.id|string %}<div class="trip-receipt" data-id="{{ id }}">
-  <input type="hidden" name="offered" value="{{ id }}">
+{# offered: name of the field with ids of the shown receipts.
+   Waiting receipts in the form of a new trip, also returned alone when its days or the chosen receipts change (trip_receipts). #}
+{% for r in receipts %}{% set id = r.row.id|string %}<div class="trip-receipt" data-id="{{ id }}"{% if offered == 'offered_fuel' %} data-fuel-of="{{ r.form.vehicle_id }}"{% endif %}>
+  <input type="hidden" name="{{ offered }}" value="{{ id }}">
   <input type="checkbox" name="receipts" value="{{ id }}" id="receipt-{{ id }}" {{ 'checked' if id in taken }}>
   <span>{{ r.form.issued_on|d }}</span>
   <label class="receipt-name" for="receipt-{{ id }}"><b>{{ r.found.merchant or r.row.filename }}</b> <span class="muted">{{ travel.DOCUMENT_KINDS[r.form.kind].label }}{% if r.found.city %}, {{ r.found.city }}{% endif %}{% if r.form.refuel_quantity %}, {{ r.form.refuel_quantity|num }}{% if r.form.refuel_price %} po {{ r.form.refuel_price|unit_price }}{% endif %}{% endif %}</span></label>

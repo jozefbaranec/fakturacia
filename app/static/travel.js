@@ -12,6 +12,9 @@
     special.hidden = !label;
     if (label) special.querySelector("span").textContent = `Z toho ${label}`;
     form.querySelectorAll("[data-price]").forEach((part) => { part.hidden = part.dataset.price !== source.value; });
+    // what is not seen must not be sent, receipts chosen there would be stored
+    const refuels = form.querySelector("fieldset.refuels");
+    refuels.disabled = refuels.hidden || transport.value !== "private_car";
     let shown = 0;
     form.querySelectorAll("[data-vehicle]").forEach((row) => {
       const box = row.querySelector("input");

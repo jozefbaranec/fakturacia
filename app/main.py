@@ -1485,6 +1485,8 @@ def travel_rates_delete(row_id: int):
 
 def _trip_form(request: Request, trip_id: int | None, t, crew: set[int], chosen: set[int] = frozenset(), **ctx) -> HTMLResponse:
     """chosen: ids of the refuellings, stays: countries of the trip"""
+    if trip_id is None:  # receipts can be added right in the form
+        ctx |= {"ai": _ai(), "scanner": scanner.AVAILABLE}
     return render(request, "travel_form.html", pocket_percent=db.get_settings()["travel_pocket_percent"], trip_id=trip_id, t=t, crew=crew, chosen=chosen, refuels=travel.refuels(),
                   routes=travel.routes() if trip_id is None else [], prices_page=fuel_prices.PAGE,
                   people=[p for p in travel.people() if not p["archived"] or p["id"] in crew],
@@ -1501,9 +1503,9 @@ async def _trip_save(request: Request, trip_id: int | None) -> Response:
             saved = await run_in_threadpool(travel.save, trip_id, form, file)
     except ValueError as e:
         crew, chosen = ({int(i) for i in form.getlist(k) if i.isdigit()} for k in ("crew", "refuels"))
-        offered = [int(i) for i in form.getlist("offered") if i.isdigit()]
+        offered, fuel = ([int(i) for i in form.getlist(k) if i.isdigit()] for k in ("offered", "offered_fuel"))
         return _trip_form(request, trip_id, dict(form), crew, chosen, err=str(e), taken=set(form.getlist("receipts")), stays=travel.stay_rows(form),
-                          receipts=receipts.waiting(offered) if offered else [])
+                          receipts=receipts.waiting(offered) if offered else [], fuel=receipts.waiting(fuel) if fuel else [])
     if trip_id is None and form.getlist("receipts"):
         left = await run_in_threadpool(lambda: len(receipts.suggestions(receipts.waiting(), db.get_settings()["company_city"])))
         if left:  # straight to the next one
@@ -1666,22 +1668,27 @@ def trip_new(request: Request, mesiac: str = "", kopia: int | None = None, block
     if blocky:
         offer = receipts.offer(_ids(blocky), home, whole=True)
         if offer.taken:
-            return _trip_form(request, None, offer.values, offer.crew or alone, offer.refuels, receipts=offer.receipts, taken=offer.taken, seen=offer.seen)
+            return _trip_form(request, None, offer.values, offer.crew or alone, offer.refuels, receipts=offer.receipts, fuel=offer.fuel,
+                              taken=offer.taken, seen=offer.seen)
         return redirect("/cesty/blocky", err="Vybrané bločky už nečakajú alebo nemajú dátum.")
     today = date.today().isoformat()
     day = f"{_travel_month(mesiac)}-01" if mesiac and mesiac != today[:7] else today
     offer = receipts.offer([], home, day, day)
     return _trip_form(request, None, offer.values | {"starts_at": f"{day}T08:00", "ends_at": f"{day}T16:00", "origin": home}, alone,
-                      receipts=offer.receipts, taken=set())
+                      receipts=offer.receipts, fuel=offer.fuel, taken=set())
 
 
 @app.get("/cesty/nova/blocky")
-def trip_receipts(request: Request, blocky: str = "", od: date | None = None, do: date | None = None):
-    """blocky: ids of the chosen receipts. od, do: days of the trip when the user set them. For the script of the form."""
+def trip_receipts(request: Request, blocky: str = "", od: date | None = None, do: date | None = None, vlastne: int = 0, cele: int = 0, pridane: str = ""):
+    """For the script of the form. blocky: ids of the chosen receipts. od, do: days in the form, vlastne: set by the user.
+    cele: choose the whole suggested trip. pridane: ids of receipts added in this form."""
     first, last = (d.isoformat() if d and d.year in range(travel.MOMENT_YEARS[0], travel.MOMENT_YEARS[1] + 1) else "" for d in (od, do))
-    offer = receipts.offer(_ids(blocky), db.get_settings()["company_city"], first, last)
-    rows = render(request, "_trip_receipts.html", receipts=offer.receipts, taken=offer.taken, t=offer.values).body.decode()
-    return JSONResponse({"rows": rows, "values": offer.values if offer.taken else {}, "crew": sorted(offer.crew),
+    offer = receipts.offer(_ids(blocky), db.get_settings()["company_city"], first, last,
+                           bool(vlastne), bool(cele), _ids(pridane))
+
+    def rows(found: list[receipts.Receipt], name: str) -> str:
+        return render(request, "_trip_receipts.html", receipts=found, offered=name, taken=offer.taken, t=offer.values).body.decode()
+    return JSONResponse({"rows": rows(offer.receipts, "offered"), "fuel": rows(offer.fuel, "offered_fuel"), "values": offer.values if offer.taken else {}, "crew": sorted(offer.crew),
                          "refuels": sorted(offer.refuels), "seen": offer.seen})
 
 

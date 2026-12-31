@@ -274,3 +274,48 @@ def test_photo_split_in_the_crop_window(local_app, page):
     # the new card works without a reload
     page.locator("[data-receipt]").nth(1).locator("[data-crop]").click()
     page.locator(".crop-area").wait_for()
+
+
+def test_receipts_are_added_in_the_trip_form(local_app, page, monkeypatch):
+    class Service(FakeAI):
+        provider = ai.PROVIDERS["claude"]
+
+    monkeypatch.setattr(main, "_ai", lambda: Service(found(kind="food_or_groceries")))
+    page.goto(local_app + "/nova")
+    page.locator("[name=purpose]").fill("Porada")
+
+    def upload(data):
+        page.locator("[data-add-open]").click()
+        page.locator("[name=payer]").select_option("1")
+        page.locator("[name=files]").set_input_files({"name": "doklad.pdf", "mimeType": "application/pdf", "buffer": data})
+        page.locator("[data-upload] button.primary").click()
+        page.locator("[data-add]").wait_for(state="hidden")
+
+    upload(b"%PDF-first")  # nothing is filled in, so the trip follows the receipt
+    page.locator('[name=receipts][value="1"]:checked').wait_for()
+    assert page.locator("[name=starts_at]").input_value()[:10] == "2026-12-10"
+    assert page.locator("[name=destination]").input_value() == "Žilina" and page.locator("[name=purpose]").input_value() == "Porada"
+    assert page.locator("[name=crew][value='1']").is_checked()
+
+    monkeypatch.setattr(main, "_ai", lambda: Service(found(issued_on="2026-11-03", total="9.00")))
+    upload(b"%PDF-second")  # another trip, only shown
+    page.locator('[name=receipts][value="2"]').wait_for()
+    assert not page.locator('[name=receipts][value="2"]').is_checked() and page.locator('[name=receipts][value="1"]').is_checked()
+    assert page.locator("[name=starts_at]").input_value()[:10] == "2026-12-10"
+    if folder := os.environ.get("SCREENSHOTS"):
+        page.screenshot(path=f"{folder}/trip-{page.viewport_size['width']}.png", full_page=True)
+
+    monkeypatch.setattr(main.scanner, "AVAILABLE", True)
+    monkeypatch.setattr(main.scanner, "scanners", lambda: [{"id": "A", "name": "Skener"}])
+    monkeypatch.setattr(main.scanner, "scan", lambda device: [("sken 1.pdf", b"%PDF-scan")])
+    monkeypatch.setattr(main, "_ai", lambda: Service(found(total="7.00")))
+    for path in ("/nova", "/blocky"):
+        page.goto(local_app + path)
+        if path == "/nova":
+            page.locator("[data-add-open]").click()
+        else:
+            monkeypatch.setattr(main.scanner, "scan", lambda device: [("sken 1.pdf", b"%PDF-scan2")])
+        page.locator("[name=payer]").select_option("1")
+        page.locator("[data-scan-open]").click()
+        page.locator("[data-scan-start]:enabled").click()
+        page.locator('[name=receipts][value="3"]:checked' if path == "/nova" else '[data-receipt="4"][data-state="read"]').wait_for()

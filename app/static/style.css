@@ -414,6 +414,7 @@ form[data-upload] .actions-bar { flex-wrap: wrap; grid-column: 1 / -1; }
             background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 18px rgb(0 0 0 / 15%); }
 .pick-bar[hidden] { display: none; }
 .trip-receipt { display: grid; grid-template-columns: auto 84px minmax(0, 1fr) auto 100px; align-items: center; gap: 4px 10px; padding: 6px 12px; }
+.trip-receipt[hidden], .ready-list[hidden] { display: none; }
 .trip-receipt + .trip-receipt { border-top: 1px solid var(--line); }
 .trip-receipt > input { margin: 0; } .trip-receipt > input[type=checkbox] { width: auto; }
 .trip-receipt label { color: var(--ink); font-size: inherit; }

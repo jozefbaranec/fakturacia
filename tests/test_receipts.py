@@ -713,10 +713,46 @@ def test_stored_refuel_says_which_car_it_was(jana, car):
     offer = receipts.offer(parking, "Bratislava")
     assert offer.refuels == {refuel["id"]} and offer.crew == {owner}
     assert [offer.values[k] for k in ("transport", "vehicle_id", "fuel_source")] == ["private_car", str(car), "receipt"]
-    assert receipts.offer(parking, "Bratislava", "2026-12-08", "2026-12-09").refuels == set()  # days set by the user
+    assert receipts.offer(parking, "Bratislava", "2026-12-08", "2026-12-09", own=True).refuels == set()  # days set by the user
     ticket = add(found(kind="transport_ticket", travel_on="2026-12-10", issued_at="17:43"), data=b"%PDF-2", payer=owner)
     offer = receipts.offer(parking + ticket, "Bratislava")
     assert "transport" not in offer.values and offer.refuels == set() and offer.values["ends_at"] == "2026-12-10T17:43"
+
+
+def test_fuel_from_other_days_gives_only_the_price(jana, car):
+    owner = travel.vehicles()[0]["person_id"]
+    [parking] = add(found(), data=b"%PDF-1", payer=owner)
+    [fuel] = add(found(**FUEL | {"city": "Trnava", "issued_on": "2026-12-04"}), data=b"%PDF-2", payer=owner)
+    add(found(**FUEL | {"city": "Trnava", "issued_on": "2026-10-04"}), data=b"%PDF-3", payer=owner)  # too far
+    client = FormClient(app, base_url="http://127.0.0.1")
+    page = html.fromstring(client.get(f"/p/firma/cesty/nova?blocky={parking}").text)
+    assert page.xpath("//input[@name='offered']/@value") == [str(parking)] and page.xpath("//input[@name='offered_fuel']/@value") == [str(fuel)]
+    assert not page.xpath("//input[@name='refuel_file']")  # the same receipt cannot be uploaded twice
+
+    days = {"od": "2026-12-10", "do": "2026-12-10"}
+    answer = client.get("/p/firma/cesty/nova/blocky", params=days | {"blocky": f"{parking},{fuel}"}).json()
+    assert (answer["values"]["starts_at"][:10], answer["values"]["vehicle_id"], answer["values"]["fuel_source"]) == ("2026-12-10", str(car), "receipt")
+    assert "checked" in answer["fuel"] and answer["crew"] == [owner]
+    answer = client.get("/p/firma/cesty/nova/blocky", params=days | {"blocky": str(fuel)}).json()
+    assert "starts_at" not in answer["values"] and answer["values"]["transport"] == "private_car"
+
+    data = {"starts_at": "2026-12-10T06:00", "ends_at": "2026-12-10T19:00", "origin": "Bratislava", "destination": "Žilina", "purpose": "Porada",
+            "transport": "private_car", "vehicle_id": str(car), "km": "", "fuel_source": "receipt", "crew": [str(owner)],
+            "receipts": [parking, fuel], "offered": [parking], "offered_fuel": [fuel], f"amount_{parking}": "4,50"}
+    refused = html.fromstring(client.post("/p/firma/cesty/nova", data=data).text)
+    assert refused.xpath("//input[@name='offered_fuel']/@value") == [str(fuel)] and len(refused.xpath("//input[@name='receipts'][@checked]")) == 2
+    client.post("/p/firma/cesty/nova", data=data | {"km": "400"})
+    [row] = travel.rows("SELECT id FROM travel_trips")
+    assert [r["fueled_on"] for r in travel.load(row["id"]).refuels] == ["2026-12-04"] and receipts.count() == 1
+
+
+def test_added_receipt_is_offered_whatever_its_day(jana):
+    [far] = add(issued_on="2026-11-03", payer=jana)
+    client = FormClient(app, base_url="http://127.0.0.1")
+    assert offered(client, od="2026-12-10", do="2026-12-10")[1] == {}
+    assert offered(client, od="2026-12-10", do="2026-12-10", pridane=str(far))[1] == {far: False}
+    answer, rows = offered(client, blocky=str(far), cele="1")
+    assert rows == {far: True} and answer["values"]["starts_at"][:10] == "2026-11-03"
 
 
 def test_foreign_receipts_in_the_trip_form(jana, car, monkeypatch):
