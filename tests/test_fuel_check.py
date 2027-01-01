@@ -137,7 +137,7 @@ def test_forgotten_trip_is_created_only_by_the_user(jana, gap_year):
     fits = route(leaves_at="07:15", returns_at="17:30")
     client = FormClient(app, base_url="http://127.0.0.1")
     page = client.get("/p/firma/cesty?year=2026").text
-    assert "približne <b>310 km</b>" in page and "nie je dôkazom" in page and f'<option value="{fits}">Trnava – Žilina, 300 km' in page
+    assert "Zostáva približne <b>310 km</b>" in page and "nie sú dôkazom" in page and f'<option value="{fits}">Trnava – Žilina, 300 km' in page
     before = len(travel.in_month("2026-03"))
 
     form = client.get(f"/p/firma/cesty/nova?vozidlo={gap_year}&den=2026-03-10&trasa={fits}").text
