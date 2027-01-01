@@ -20,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette._utils import get_route_path
 from starlette.websockets import WebSocket
 
-from . import (ai, backups, bank_payments, banks, db, exchange_rates, feedback, fuel_check, fuel_prices, gmail, holidays, invoices, languages, licensing, logbook, logo, mailer,
+from . import (ai, backups, bank_payments, banks, db, exchange_rates, feedback, fuel_check, fuel_prices, gmail, history, holidays, invoices, journal, languages, licensing, logbook, logo, mailer,
                payment_qr, pdf,
                peppol, peppol_invoices, places, profiles, receipts, received, registry, scanner, schedule, settings_rows, statement, travel, travel_export, travel_plans, ubl, ubl_diff,
                updates, validate, vat, version, vies, xlsx)
@@ -66,10 +66,11 @@ class ProfileMiddleware:
         m = _PROFILE_URL.match(path)
         if not m:
             if path == "/" or path.startswith(_GLOBAL_PATHS):
-                token = db.use(None)
+                token, action = db.use(None), journal.begin(journal.Action(scope))
                 try:
                     return await self.app(scope, receive, send)
                 finally:
+                    journal.end(action)
                     db.release(token)
             # an old bookmark like /faktury/12: fine when there is only one company
             only = profiles.list_all()
@@ -85,7 +86,11 @@ class ProfileMiddleware:
         token = db.use(profiles.path_of(slug))
         try:
             scope = dict(scope, root_path=scope.get("root_path", "") + f"/p/{slug}")
-            await self.app(scope, receive, send)
+            action = journal.begin(journal.Action(scope))  # everything this request writes is one change
+            try:
+                await self.app(scope, receive, send)
+            finally:
+                journal.end(action)
         finally:
             db.release(token)
 
@@ -177,6 +182,9 @@ def render(request: Request, name: str, **ctx) -> HTMLResponse:
     if db.current_path():
         ctx.setdefault("company", db.get_settings().get("company_name") or db.current_path().stem)
         ctx["unseen_received"] = received.unseen()
+        change = request.query_params.get("zmena", "")  # from redirect()
+        if ctx["msg"] and change.isdecimal() and len(change) < 19 and history.can_undo(int(change)):
+            ctx["undo_id"] = int(change)
     cookie = csrf_cookie(request)
     ctx["csrf_token"] = cookie or secrets.token_urlsafe(32)
     response = ui.TemplateResponse(request, name, ctx, headers={"Cache-Control": "no-store"})
@@ -190,6 +198,9 @@ def redirect(url: str, msg: str = "", err: str = "") -> RedirectResponse:
         url = _prefix() + url
     if msg:
         url += ("&" if "?" in url else "?") + "msg=" + quote(msg)
+        change = journal.last_change(db.current_path())
+        if change and history.can_undo(change):  # render() offers it
+            url += f"&zmena={change}"
     if err:
         url += ("&" if "?" in url else "?") + "err=" + quote(err)
     return RedirectResponse(url, status_code=303)
@@ -2390,6 +2401,26 @@ async def feedback_email(request: Request):
         return await run_in_threadpool(_render_feedback, request, form, report=report,
                                        err=f"Odoslanie zlyhalo: {exc}")
     return redirect("/podnety", msg="Ďakujeme, správa bola odoslaná")
+
+
+# ---------------- history of changes ----------------
+
+@app.get("/historia", response_class=HTMLResponse)
+def history_list(request: Request, oblast: Filter = "", strana: int = 1):
+    page = min(max(strana, 1), 1_000_000)
+    changes, more = history.find(oblast, page)
+    return render(request, "history.html", changes=changes, more=more, page=page, area=oblast, AREAS=history.AREAS)
+
+
+@app.post("/historia/{change_id}/vratit")
+def history_undo(change_id: int):
+    try:
+        label = history.undo(change_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    except ValueError as e:
+        return redirect("/historia?oblast=", err=str(e))
+    return redirect("/historia?oblast=", msg=f"Zmena je vrátená späť: {label}")
 
 
 # ---------------- companies (billing profiles) ----------------

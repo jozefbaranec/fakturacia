@@ -15,7 +15,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import db
+from . import db, journal
 
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
 SQLITE_MAGIC = b"SQLite format 3\x00"
@@ -120,6 +120,7 @@ def create(company_name: str, slug: str = "", details: dict[str, str] | None = N
                   if k.startswith("company_") and k in db.DEFAULT_SETTINGS and v and v.strip()}
         values["company_name"] = company_name
         conn.executemany("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", values.items())
+        journal.collect(conn)
         conn.commit()
     finally:
         conn.close()

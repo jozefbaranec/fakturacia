@@ -31,7 +31,7 @@
   dialog.querySelector("[data-bulk-close]").addEventListener("click", () => dialog.close());
   bar.querySelector("[value=zmazat]").addEventListener("click", (event) => {
     const count = boxes.filter((box) => box.checked).length;
-    if (!window.confirm(`Zmazať označené cesty (${count})? Nedá sa to vrátiť. Doklady so súborom sa vrátia medzi čakajúce bločky.`)) event.preventDefault();
+    if (!window.confirm(`Zmazať označené cesty (${count})? Vrátiť sa to dá v Histórii. Doklady so súborom sa vrátia medzi čakajúce bločky.`)) event.preventDefault();
   });
   update(); // the browser may remember the choice
 })();

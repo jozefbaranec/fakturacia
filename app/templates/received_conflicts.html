@@ -5,9 +5,9 @@
 <h1>Doklady, ktoré už máš s inými údajmi</h1>
 <p class="muted">Zatiaľ sa pri nich nič nezmenilo. Vyber, čo s každým nahratým súborom.</p>
 <form method="post" action="{{ P }}/prijate/nahrat/{{ token }}"
-      onsubmit="return !this.querySelector('[value=replace]:checked') || confirm('Naozaj prepísať? Pôvodné XML sa natrvalo stratí.')">
+      onsubmit="return !this.querySelector('[value=replace]:checked') || confirm('Naozaj prepísať? V Histórii sa to dá vrátiť 90 dní, potom sa pôvodné XML natrvalo stratí.')">
   {% include "_csrf.html" %}
-  <div class="flash warn">Ak dodávateľ poslal opravenú faktúru, vyber <b>Uložiť ako ďalší doklad</b>. Zákon vyžaduje uchovať pôvodnú aj opravnú. Prepísať je iba pre súbor nahratý omylom, jeho XML sa natrvalo stratí.</div>
+  <div class="flash warn">Ak dodávateľ poslal opravenú faktúru, vyber <b>Uložiť ako ďalší doklad</b>. Zákon vyžaduje uchovať pôvodnú aj opravnú. Prepísať je iba pre súbor nahratý omylom, jeho XML sa po 90 dňoch natrvalo stratí.</div>
   {% for conflict in conflicts %}
   <section class="card">
     {% if not conflict %}<p>Uložený doklad sa medzitým zmenil alebo bol zmazaný. Súbor sa preskočí, prípadne ho nahraj znova.</p>

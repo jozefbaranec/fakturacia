@@ -16,6 +16,7 @@ NOT_FILTERS = {
     "/faktury/nova": {"partner_id", "kopia"},
     "/faktury/{invoice_id}/odoslat": {"jazyk"},
     "/banka/{transaction_id}": {"faktura"},
+    "/historia": {"strana"},
     "/cesty": {"mesiac"},  # the month to unfold
     "/cesty/kniha-jazd/doplnit": {"auto", "mesiac"},
     "/cesty/pravidelne": {"pouzit"},
