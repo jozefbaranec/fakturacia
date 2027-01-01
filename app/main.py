@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from itertools import groupby
 from threading import Event, Thread
+from typing import Annotated
 from urllib.parse import quote, urlencode
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -23,6 +24,7 @@ from . import (ai, backups, bank_payments, banks, db, exchange_rates, feedback, 
                payment_qr, pdf,
                peppol, peppol_invoices, places, profiles, receipts, received, registry, scanner, schedule, settings_rows, statement, travel, travel_export, travel_plans, ubl, ubl_diff,
                updates, validate, vat, version, vies, xlsx)
+from .filters import REMEMBERED, Filter, FilterRoute
 from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
 from .invoices import PARTNER_FIELDS
 from .autoexit import SOCKET_PATH
@@ -105,6 +107,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Fakturácia", lifespan=lifespan, dependencies=[Depends(protect_forms)])
 app.state.allowed_hosts = allowed_hosts()
+app.router.route_class = FilterRoute  # before the first page
 app.add_middleware(ProfileMiddleware)
 app.add_middleware(LocalHostMiddleware)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
@@ -215,7 +218,7 @@ def home():
 # ---------------- invoices ----------------
 
 @app.get("/faktury", response_class=HTMLResponse)
-def invoice_list(request: Request, status: str = "", q: str = "", year: str | None = None):
+def invoice_list(request: Request, status: Filter = "", q: Filter = "", year: Annotated[str | None, REMEMBERED] = None):
     all_invoices = invoices.list_all()
     by_year = {}
     for inv in all_invoices:
@@ -660,8 +663,12 @@ def _peppol_action(invoice_id: int, action, msg: str = "") -> RedirectResponse:
 
 # ---------------- received documents ----------------
 
+# clears the remembered filters, so that documents just added are not hidden
+_ALL_RECEIVED = "/prijate?status=&year=&q="
+
+
 @app.get("/prijate", response_class=HTMLResponse)
-def received_list(request: Request, status: str = "", q: str = "", year: str = ""):
+def received_list(request: Request, status: Filter = "", q: Filter = "", year: Filter = ""):
     documents = received.list_all()
     years = {d.issue_date[:4] for d in documents if d.issue_date}
     year = year if year in years else ""  # all years, so that nothing new stays hidden
@@ -693,9 +700,10 @@ async def received_download(request: Request):
               ] if done.wiped else []
     if done.failed:
         errors.append(f"Doklady, ktoré sa nepodarilo prevziať: {done.failed}. {done.error}")
+    url = _ALL_RECEIVED if done.added else "/prijate"
     if errors:
-        return redirect("/prijate", msg=msg if done.added else "", err=" ".join(errors))
-    return redirect("/prijate", msg=msg)
+        return redirect(url, msg=msg if done.added else "", err=" ".join(errors))
+    return redirect(url, msg=msg)
 
 
 @app.post("/prijate/nahrat")
@@ -735,7 +743,9 @@ async def received_upload(request: Request):
     if waiting:
         url = f"/prijate/nahrat/{received.wait(slug, waiting)}"
     else:
-        url = "/prijate" + ("?nahrat=1" if refused else "")
+        url = _ALL_RECEIVED if added else "/prijate"
+        if refused:
+            url += ("&" if added else "?") + "nahrat=1"
     return redirect(url, msg=msg, err=err.strip())
 
 
@@ -871,7 +881,7 @@ def received_payment_delete(document_id: int, payment_id: int):
 # ---------------- bank payments ----------------
 
 @app.get("/banka", response_class=HTMLResponse)
-def bank_list(request: Request, stav: str = "open"):
+def bank_list(request: Request, stav: Filter = "open"):
     payments = bank_payments.list_all()
     stav = stav if stav in bank_payments.STATES else "open"
     shown = [p for p in payments if not stav or p.state == stav]
@@ -908,7 +918,7 @@ async def bank_sync(request: Request):
             errors.append(str(exc))
     if errors:
         return redirect("/banka", err=" ".join(errors))
-    return redirect("/banka", msg=_new_payments(added))
+    return redirect(_bank_url(added), msg=_new_payments(added))
 
 
 @app.post("/banka/vypis")
@@ -940,7 +950,12 @@ def bank_statement_save(token: str):
         added = statement.save(db.current_path().stem, token)
     except statement.StatementError as exc:
         return redirect("/banka", err=str(exc))
-    return redirect("/banka", msg=_new_payments(added))
+    return redirect(_bank_url(added), msg=_new_payments(added))
+
+
+def _bank_url(added: int) -> str:
+    """New payments wait to be assigned, a remembered filter must not hide them."""
+    return "/banka?stav=open" if added else "/banka"
 
 
 def _new_payments(added: int) -> str:
@@ -1032,7 +1047,7 @@ def bank_payment_unassign(transaction_id: int, payment_id: int):
 # ---------------- partners ----------------
 
 @app.get("/partneri", response_class=HTMLResponse)
-def partner_list(request: Request, archiv: int = 0, q: str = ""):
+def partner_list(request: Request, archiv: Annotated[int, REMEMBERED] = 0, q: Filter = ""):
     rows = _partners(include_archived=bool(archiv))
     if q:
         ql = q.lower()
@@ -1080,7 +1095,7 @@ async def partner_create(request: Request):
                         list(v.values())).lastrowid
     if form.get("then") == "invoice":
         return redirect(f"/faktury/nova?partner_id={pid}")
-    return redirect("/partneri", msg=f"Partner {v['name']} bol pridaný")
+    return redirect("/partneri?q=", msg=f"Partner {v['name']} bol pridaný")
 
 
 @app.post("/partneri/{partner_id}")
@@ -1135,7 +1150,7 @@ def _travel_action(back: str, msg: str, action, *args, failed: str | None = None
 
 
 @app.get("/cesty", response_class=HTMLResponse)
-def travel_list(request: Request, year: str = "", mesiac: str = "", osoba: str = ""):
+def travel_list(request: Request, year: Filter = "", mesiac: str = "", osoba: Filter = ""):
     """mesiac: the month to open, also decides the year. osoba: only the trips and money of this person"""
     this_month = date.today().isoformat()[:7]
     opened = _travel_month(mesiac) if mesiac else this_month
@@ -1288,7 +1303,7 @@ def _logbook_page(request: Request, car: dict | None, month: str, **ctx) -> HTML
 
 
 @app.get("/cesty/kniha-jazd", response_class=HTMLResponse)
-def logbook_page(request: Request, auto: int | None = None, mesiac: str = ""):
+def logbook_page(request: Request, auto: Annotated[int | None, REMEMBERED] = None, mesiac: Filter = ""):
     cars = [c for c in logbook.cars() if not c["archived"]]
     return _logbook_page(request, _car(auto) if auto is not None else next(iter(cars), None),
                          _travel_month(mesiac or date.today().isoformat()[:7]))
@@ -1422,7 +1437,7 @@ async def plan_submit(request: Request):
         if same:
             try:
                 count = await run_in_threadpool(travel_plans.create, form)
-                return redirect(f"/cesty?mesiac={max(form.getlist('days') or [values['last']])[:7]}", msg=f"Vytvorené cesty: {count}")
+                return redirect(f"/cesty?mesiac={max(form.getlist('days') or [values['last']])[:7]}&osoba=", msg=f"Vytvorené cesty: {count}")
             except ValueError as e:
                 err = str(e)
         else:
@@ -1572,9 +1587,12 @@ def _receipts_page(request: Request, found: list[receipts.Receipt], template: st
 
 
 @app.get("/cesty/blocky", response_class=HTMLResponse)
-def receipt_list(request: Request, rok: str = ""):
-    """rok: those already at a trip, by the year"""
-    if re.fullmatch(r"20\d\d", rok):
+def receipt_list(request: Request, priradene: int = 0, rok: Filter = ""):
+    """priradene: those already at a trip, by the year in rok"""
+    if priradene:
+        years = receipts.assigned_years()
+        if rok not in years:
+            rok = next(iter(years), str(date.today().year))
         return _receipts_page(request, [], rok=rok, assigned=receipts.assigned(rok))
     found = receipts.waiting()
     return _receipts_page(request, found, suggestions=receipts.suggestions(found, db.get_settings()["company_city"]))

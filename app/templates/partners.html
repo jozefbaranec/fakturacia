@@ -7,8 +7,8 @@
 </div>
 <div class="toolbar">
   <div class="tabs">
-    <a href="{{ P }}/partneri" class="{{ 'on' if not archiv }}">Aktívni</a>
-    <a href="?archiv=1" class="{{ 'on' if archiv }}">Vrátane archivovaných</a>
+    <a href="{{ P }}/partneri?{{ dict(archiv=0, q=q)|urlencode }}" class="{{ 'on' if not archiv }}">Aktívni</a>
+    <a href="{{ P }}/partneri?{{ dict(archiv=1, q=q)|urlencode }}" class="{{ 'on' if archiv }}">Vrátane archivovaných</a>
   </div>
   <form class="search"><input type="hidden" name="archiv" value="{{ archiv }}">
     <input name="q" value="{{ q }}" placeholder="Hľadať názov alebo IČO"></form>

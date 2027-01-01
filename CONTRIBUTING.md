@@ -43,6 +43,8 @@ Zmena štruktúry databázy potrebuje novú migráciu na konci zoznamu `MIGRATIO
 
 Výpis zo súboru číta `app/statement.py`. Do testov patria iba vymyslené výpisy.
 
+Stránka so zoznamom si pamätá posledné filtre (`app/filters.py`). Každý nový filter označ v parametroch funkcie typom `Filter`, prípadne `Annotated[int, REMEMBERED]`. Odkazy a formuláre, ktoré filter menia, ho musia poslať aj prázdny, inak sa použije zapamätaná hodnota. Parameter, ktorý filtrom nie je, doplň do `NOT_FILTERS` v `tests/test_filters.py`, inak test zlyhá.
+
 Ikony do karty prehliadača (`favicon.ico` a oranžová `favicon-dev.ico` pre vývojovú kópiu) vznikajú z `app/static/icon.png`. Po zmene ikony spusti `uv run python scripts/make_favicon.py`. Na stránkach firmy sa namiesto nich použije `app/templates/favicon.svg` s prvým písmenom jej názvu, zmenu ikony prekresli aj tam.
 
 Stránka **Chyby a návrhy** (`app/feedback.py`) predvypĺňa formuláre z `.github/ISSUE_TEMPLATE/` podľa názvu súboru a `id` polí. Pri ich zmene uprav aj `KINDS`. Adresa na podnety e-mailom je `MAINTAINER_EMAIL`. Ak je prázdna, aplikácia e-mail neponúka.

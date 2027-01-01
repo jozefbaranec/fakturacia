@@ -170,7 +170,7 @@ def test_company_fuel_goes_to_the_logbook(client, jana, car):
     [cost] = logbook.costs(car, "2026-11")
     assert (cost["amount"], cost["quantity"], cost["trip_id"]) == ("61.50", "41", None)
     assert client.get(f"/p/firma/cesty/kniha-jazd/doklady/{cost['id']}").content == b"%PDF-1"
-    assert "Škoda Superb" in client.get("/p/firma/cesty/blocky?rok=2026").text
+    assert "Škoda Superb" in client.get("/p/firma/cesty/blocky?priradene=1&rok=2026").text
     waiting_fuel(merchant="Iná")
     assert "už v knihe jázd" in receipts.waiting()[0].notes[0]
 

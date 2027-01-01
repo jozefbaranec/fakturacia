@@ -514,10 +514,10 @@ def test_waiting_and_assigned_are_apart_and_sorted_by_day(jana, car):
     fuel = next(r for r in receipts.waiting() if r.form["kind"] == "fuel")
     assert fuel.target == "Žilina"
     confirm(fuel)
-    page = client.get("/p/firma/cesty/blocky?rok=2026").text
+    page = client.get("/p/firma/cesty/blocky?priradene=1&rok=2026").text
     assert "Čakajú (2)" in page and "Priradené (2)" in page and "Druhý" in page and "<b>Prvý" not in page
     assert page.count(f'href="/p/firma/cesty/{trip}">Žilina') == 2 and "56,17" in page and "/cesty/tankovania/1" in page
-    assert "nie sú pri cestách" in client.get("/p/firma/cesty/blocky?rok=2020").text
+    assert "Čakajú (2)" in client.get("/p/firma/cesty/blocky?priradene=1&rok=2020").text  # no such year, shows the newest
 
 
 def test_only_sure_receipts_are_confirmed_together(jana, car):
