@@ -102,12 +102,12 @@
 {% if fuel_gaps %}<section class="travel-card card" id="rezerva"><h2>Nezabudlo sa na cestu?</h2>
   <p>V týchto obdobiach sa natankovalo viac paliva, ako vysvetľujú uložené cesty. Ak si spomenieš na pracovnú cestu, ktorá sa naozaj uskutočnila, doplň ju.</p>
   {% for g in fuel_gaps %}<div class="suggestion"><div><b>{{ g.vehicle.name }}, {{ g.vehicle.plate }}</b>, {{ g.first|string|d }} – {{ g.last|string|d }}<br>
-    Rezerva približne <b>{{ g.spare }} km</b>. <span class="muted">Natankované {{ g.quantity|string|num }} {{ g.unit }} stačí asi na {{ g.enough_for }} km, uložené cesty majú {{ g.km }} km. Pracovné dni bez cesty: {{ g.free|length }}.</span></div>
+    Zostáva približne <b>{{ g.spare }} km</b>. <span class="muted">Natankované {{ g.quantity|string|num }} {{ g.unit }} stačí asi na {{ g.enough_for }} km, uložené cesty majú {{ g.km }} km. Pracovné dni bez cesty: {{ g.free|length }}.</span></div>
     <form action="{{ P }}/cesty/nova" method="get" class="gap-form" autocomplete="off"><input type="hidden" name="vozidlo" value="{{ g.vehicle.id }}">
       <label>Deň bez cesty <select name="den" required><option value="">Vyber deň</option>{% for day in g.free %}<option value="{{ day }}">{{ day|string|d }} {{ weekdays[day.weekday()] }}</option>{% endfor %}</select></label>
       <label>Kam <select name="trasa"><option value="">Iné miesto, zadám ho</option>{% for r in g.routes %}<option value="{{ r.id }}">{{ r.origin }} – {{ r.destination }}, {{ r.km }} km</option>{% endfor %}</select></label>
       <button class="btn small">Doplniť cestu</button></form></div>{% endfor %}
-  <p class="muted">Rezerva je iba orientačná a nie je dôkazom, že sa cesta uskutočnila. Palivo zahŕňa aj súkromné jazdy, nádrž nemusela byť plná a skutočná spotreba sa líši od dokladu vozidla. Dni v uzavretých mesiacoch tu nie sú.</p>
+  <p class="muted">Zostávajúce kilometre sú iba orientačné a nie sú dôkazom, že sa cesta uskutočnila. Palivo zahŕňa aj súkromné jazdy, nádrž nemusela byť plná a skutočná spotreba sa líši od dokladu vozidla. Dni v uzavretých mesiacoch tu nie sú.</p>
 </section>{% endif %}
 {% if count %}<form id="bulk" method="post" action="{{ P }}/cesty/hromadne">{% include "_csrf.html" %}<input type="hidden" name="mesiac" value="{{ opened }}">
   <div class="pick-bar" data-bulk hidden><b role="status"></b>
