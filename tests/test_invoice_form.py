@@ -134,7 +134,7 @@ def test_invalid_dates_leave_invoices_unchanged(company, editing, field, value, 
     _, preserved = _form_values(response)
     assert preserved == draft | {"_csrf": client.form_token}
     assert _database_dump() == before
-    invoice_list = client.get(prefix)
+    invoice_list = client.get(prefix, params={"year": "2026"})
     assert invoice_list.status_code == 200
     assert "<b>TEST-20</b>" in invoice_list.text
 
