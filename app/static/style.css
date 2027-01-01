@@ -427,6 +427,7 @@ form[data-upload] .actions-bar { flex-wrap: wrap; grid-column: 1 / -1; }
 .ride-gap { margin: 6px 0; padding-left: 16px; font-size: 12.5px; }
 .plan-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 0; } .plan-row > span { flex: 1 1 260px; }
 .plan-price { flex-direction: row; align-items: center; gap: 8px; } .plan-price input { width: 90px; }
+.plan-prices { justify-content: flex-start; align-items: center; margin: 10px 0; }
 .fill-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px 12px; align-items: end; padding: 12px 0; border-top: 1px solid var(--line); }
 .fill-row p { grid-column: 1 / -1; margin: 0; }
 .suggestion { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }

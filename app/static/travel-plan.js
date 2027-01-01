@@ -32,5 +32,10 @@
     if (days && !days.contains(event.target)) days.hidden = true;
     update();
   });
+  form.addEventListener("input", ({ target }) => {
+    if (!target.name.startsWith("price_")) return;
+    const label = form.querySelector(`[data-refuel="${target.name.slice(6)}"]`);
+    if (label) label.hidden = target.value !== target.defaultValue; // the user's own price is not from the refuelling
+  });
   update();
 })();

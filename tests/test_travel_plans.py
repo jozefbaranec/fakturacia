@@ -357,8 +357,8 @@ def test_receipt_changed_after_validation_rolls_back_batch(jana, monkeypatch):
     overview = travel_plans.overview
     submitted = joined(base, filled(overview(base), ("01", "03")))
 
-    def reread_after_preview(data):
-        shown = overview(data)
+    def reread_after_preview(data, source):
+        shown = overview(data, source)
         receipt = shown.days[0].receipts[0]
         receipts.read(FakeAI(found(city="Nitra", issued_on="2026-12-01", total="19.90")), receipt.row["id"])
         return shown
@@ -367,3 +367,119 @@ def test_receipt_changed_after_validation_rolls_back_batch(jana, monkeypatch):
     with pytest.raises(ValueError, match="medzitým zmenili"):
         travel_plans.create(submitted)
     assert not travel.in_month("2026-12") and receipts.count() == 1
+
+
+# ---------- price from the last refuelling ----------
+
+OFFLINE = "Ceny zo Štatistického úradu sa nepodarilo načítať."
+
+
+@pytest.fixture
+def offline(drive, monkeypatch):
+    """The office does not answer. Returns the years it was asked for."""
+    asked = []
+
+    def weeks(year):
+        asked.append(year)
+        raise fuel_prices.PriceError(OFFLINE)
+    monkeypatch.setattr(fuel_prices, "weeks", weeks)
+    return asked
+
+
+def refuel(vehicle, day, price):
+    travel.add_refuel(FormData({"vehicle_id": str(vehicle), "refuel_on": day, "refuel_price": price, "refuel_quantity": "40"}))
+
+
+def prices(rows):
+    return [(r.id[8:], r.price, r.refuel.day.isoformat()[5:] if r.refuel else "") for r in rows]
+
+
+def sent(found, days, **values):
+    return filled(found, days, **({f"refuel_{d.id}": d.refuel.key if d.refuel else "" for d in found.days} | values))
+
+
+def test_last_refuelling_when_the_office_does_not_answer(jana, drive, vehicle, offline):
+    other = travel.save_vehicle(None, {"name": "Golf", "plate": "BA333ZZ", "person_id": str(jana), "kind": "car", "fuel": "diesel",
+                                       "norm": "single", "consumption": "5", "agreed_on": "2026-01-01"})
+    refuel(vehicle, "2026-12-03", "1.50")
+    refuel(other, "2026-12-04", "1.90")
+    refuel(vehicle, "2026-12-20", "1.60")
+    upload(jana, FUEL | {"issued_on": "2026-12-10"})
+    first, *rest = travel_plans.overview(form(jana, **drive)).days
+    assert (first.price, first.note) == ("", OFFLINE)  # a later refuelling is not used
+    assert prices(rest) == [("08", "1,50", "12-03"), ("15", "1,40", "12-10"), ("22", "1,60", "12-20"), ("29", "1,60", "12-20")]
+    assert len(offline) == 1
+
+
+def test_old_refuelling_is_marked(jana, drive, vehicle, offline):
+    refuel(vehicle, "2026-10-01", "1.50")
+    day = travel_plans.overview(form(jana, **drive)).days[0]
+    assert "viac ako mesiac" in day.refuel.label(day.day)
+
+
+def test_office_has_precedence(jana, drive, vehicle):
+    refuel(vehicle, "2026-11-30", "1.50")
+    assert prices(travel_plans.overview(form(jana, **drive)).days)[0] == ("01", "1,555", "")
+    assert prices(travel_plans.overview(form(jana, **drive), travel_plans.REFUELS).days)[0] == ("01", "1,50", "11-30")
+
+
+def test_refuelling_is_linked_to_the_trips(jana, drive, vehicle, offline):
+    upload(jana, FUEL | {"issued_on": "2026-12-01"})
+    refuel(vehicle, "2026-12-16", "1.60")
+    base = form(jana, **drive)
+    found = travel_plans.overview(base)
+    offline.clear()
+    # the day of the receipt itself, two more with its price, one with the stored refuelling and one with the user's own price
+    data = FormData(dict(sent(found, ())) | {"price_2026-12-29": "1,7"})
+    data = joined(base, [*data.items(), *(("days", f"2026-12-{d}") for d in ("01", "08", "15", "22", "29"))])
+    assert travel_plans.create(data) == 5 and offline == [] and receipts.count() == 0
+    assert [(t.fuel_source, t.fuel_prices, [r["fueled_on"][8:] for r in t.refuels]) for t in travel.in_month("2026-12")] == [
+        ("receipt", "1.40", ["01"]), ("receipt", "1.40", ["01"]), ("receipt", "1.40", ["01"]), ("receipt", "1.60", ["16"]), ("statistics", "1.7", [])]
+    assert len(travel.refuels()) == 2
+
+
+def test_refuelling_used_by_a_trip_from_receipts(jana, drive, offline):
+    upload(jana, FUEL | {"city": "Trnava", "issued_on": "2026-12-09"}, {"city": "Košice", "issued_on": "2026-12-11"})
+    base = form(jana, **drive)
+    found = travel_plans.overview(base)
+    trnava, kosice = found.extras
+    assert (kosice.price, kosice.refuel.day.day) == ("1,40", 9)
+    data = joined(base, sent(found, ("15",), **{f"refuel_{kosice.id}": kosice.refuel.key}) + [("extras", trnava.id), ("extras", kosice.id)])
+    assert travel_plans.create(data) == 3 and receipts.count() == 0
+    assert [(t.destination, t.fuel_prices, len(t.refuels)) for t in travel.in_month("2026-12")] == [
+        ("Trnava", "1.40", 1), ("Košice", "1.40", 1), ("Nitra", "1.40", 1)]
+    assert len(travel.refuels()) == 1
+
+
+def test_changed_price_receipt_is_not_used(jana, drive, offline):
+    from tests.test_receipts import FakeAI, found as read
+    details = FUEL | {"issued_on": "2026-12-02"}
+    upload(jana, details)
+    base = form(jana, **drive)
+    data = joined(base, sent(travel_plans.overview(base), ("08",)))
+    receipts.read(FakeAI(read(**details | {"fuel_unit_price": "1.45", "total": "58"})), receipts.waiting()[0].row["id"])
+    with pytest.raises(ValueError, match="medzitým zmenili"):
+        travel_plans.create(data)
+    assert travel.in_month("2026-12") == [] and receipts.count() == 1
+
+
+def test_buttons_for_prices(client, jana, drive, vehicle, offline, monkeypatch):
+    base = form(jana, **drive)
+    page = client.post(URL, data=dict_of(base) | {"akcia": "dni"}).text
+    assert 'value="ceny-urad"' in page and 'value="ceny-blocky"' in page and 'value="2026-12-08" >' in page
+    refuel(vehicle, "2026-12-03", "1.50")
+    filled_in = dict_of(base) | {"shown": travel_plans.fingerprint(base), "price_2026-12-01": "1,7", "price_2026-12-15": "1,8"}
+    offline.clear()
+    page = client.post(URL, data=filled_in | {"akcia": "ceny-blocky"}).text
+    assert offline == [] and page.count("Z tankovania 03.12.2026") == 4
+    assert 'name="price_2026-12-01" value="1,7"' in page and 'name="price_2026-12-15" value="1,50"' in page
+    # marked is what had no price, not what the user left out
+    assert 'value="2026-12-08" checked' in page and 'value="2026-12-15" >' in page
+    key = travel_plans._refuels(str(vehicle), [])[0].key
+    from_refuel = filled_in | {"price_2026-12-08": "1,50", "refuel_2026-12-08": key}
+    page = client.post(URL, data=from_refuel | {"akcia": "ceny-urad"}).text
+    assert OFFLINE in page and page.count("Z tankovania 03.12.2026") == 1 and 'name="price_2026-12-08" value="1,50"' in page
+    week = fuel_prices.Week(date(2026, 11, 30), date(2026, 12, 31), {"CP_07202102": "1.555"})
+    monkeypatch.setattr(fuel_prices, "weeks", lambda year: [week])
+    page = client.post(URL, data=from_refuel | {"akcia": "ceny-urad"}).text
+    assert "Z tankovania" not in page and page.count('value="1,555"') == 5

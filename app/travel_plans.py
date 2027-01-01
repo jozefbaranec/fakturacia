@@ -2,7 +2,10 @@
 confirms those on which the trip took place, only then the trips are saved. The settings are kept for the next month.
 
 The waiting receipts (app/receipts.py) are shown with the days they prove. Those from other days or places are offered
-as further trips in the same list."""
+as further trips in the same list.
+
+When the Statistical Office does not answer, the price of the fuel comes from the last refuelling before the trip. Such a
+refuelling is then linked to the trip, so that the trip names the right proof of the price."""
 
 from __future__ import annotations
 
@@ -14,6 +17,7 @@ from datetime import date, datetime, time, timedelta
 from starlette.datastructures import FormData
 
 from . import db, exchange_rates, fuel_prices, holidays, logbook, receipts, travel
+from .calc import dec
 from .invoices import _iso_date
 from .receipts import Receipt, Suggestion
 from .travel import FUEL, PRIVATE_CAR, PROOF
@@ -24,6 +28,9 @@ MAX_NIGHTS = 30
 _TEXTS = ("origin", "destination", "purpose", "transport", "note", "vehicle_id", "km", "special_km", "trailer", "leaves_at", "returns_at",
           "nights", "country", "abroad_rate", "pocket_percent", "border_out", "border_back")
 _LISTS = ("crew", "weekdays", "holidays")
+# where the prices of the fuel come from
+AUTO, OFFICE, REFUELS, NO_PRICES = "auto", "office", "refuels", ""
+_CHANGED = "Bločky sa medzitým zmenili. Skontroluj zoznam znova."
 
 
 def _receipt_version(items: list[Receipt]) -> str:
@@ -32,6 +39,24 @@ def _receipt_version(items: list[Receipt]) -> str:
         return ""
     data = json.dumps([(r.row, r.form) for r in items], sort_keys=True)
     return hashlib.sha256(data.encode()).hexdigest()
+
+
+@dataclass
+class Refuel:
+    """A refuelling whose price can be used for later trips."""
+    day: date
+    price: str
+    refuel_id: int = 0                # of a stored one
+    receipt: Receipt | None = None    # or a waiting receipt
+
+    @property
+    def key(self) -> str:
+        """Sent by the form, so that a changed receipt is noticed."""
+        return "|".join((f"w{self.receipt.row['id']}" if self.receipt else f"r{self.refuel_id}", self.day.isoformat(), self.price))
+
+    def label(self, trip_day: date) -> str:
+        far = ", viac ako mesiac pred cestou" if (trip_day - self.day).days > travel.REFUEL_DAYS else ""
+        return f"Z tankovania {self.day:%d.%m.%Y}{far}."
 
 
 @dataclass
@@ -46,6 +71,7 @@ class Day:
     to_check: list[Receipt] = field(default_factory=list)   # of that day, but the user has to look at them first
     conflict: str = ""         # a receipt from another town
     receipt_price: bool = False
+    refuel: Refuel | None = None   # an earlier one the price is from
 
     @property
     def id(self) -> str:
@@ -70,6 +96,7 @@ class Extra:
     problem: str = ""        # why it cannot be confirmed in the list
     price: str = ""
     note: str = ""
+    refuel: Refuel | None = None
 
     @property
     def day(self) -> date:
@@ -170,16 +197,40 @@ def _dates(form) -> tuple[list[date], list[Day]]:
     return days, free
 
 
-def _fill_prices(found: list[Day] | list[Extra], fuel: str) -> None:
-    unavailable = ""
+def _refuels(vehicle_id: str, waiting: list[Receipt]) -> list[Refuel]:
+    """The oldest first. Of the waiting receipts only those that need no check and are not offered to a stored trip."""
+    found = [Refuel(date.fromisoformat(r["fueled_on"]), r["price"], r["id"]) for r in reversed(travel.refuels()) if str(r["vehicle_id"]) == vehicle_id]
+    private = {"transport": PRIVATE_CAR, "vehicle_id": vehicle_id}
+    found += [Refuel(date.fromisoformat(r.form["issued_on"]), r.form["refuel_price"], receipt=r) for r in waiting
+              if r.form["kind"] == FUEL and receipts.without_trip(r) and _attachable(r, private)]
+    return sorted(found, key=lambda r: r.day)
+
+
+def _use_last_refuel(row: Day | Extra, refuels: list[Refuel]) -> bool:
+    row.refuel = next((r for r in reversed(refuels) if r.day <= row.day), None)
+    if row.refuel:
+        row.price = row.refuel.price.replace(".", ",")
+    return bool(row.refuel)
+
+
+def _fill_prices(found: list[Day] | list[Extra], vehicle_id: str, source: str, waiting: list[Receipt]) -> None:
+    if source == NO_PRICES:
+        return
+    refuels = _refuels(vehicle_id, waiting) if source != OFFICE else []
+    if source == REFUELS:
+        for row in found:
+            if not _use_last_refuel(row, refuels):
+                row.note = "Vozidlo nemá pred cestou žiadne tankovanie."
+        return
+    fuel, unavailable = _fuel(vehicle_id), ""
     for row in found:
+        if not unavailable:
+            try:
+                fuel_prices.weeks(row.day.isocalendar().year)
+            except fuel_prices.PriceError as e:
+                unavailable = str(e)  # do not wait for the service again on every day
         if unavailable:
-            row.note = unavailable
-            continue
-        try:
-            fuel_prices.weeks(row.day.isocalendar().year)
-        except fuel_prices.PriceError as e:
-            row.note = unavailable = str(e)  # do not wait for the service again on every day
+            row.note = "Ceny úradu sú nedostupné." if _use_last_refuel(row, refuels) else unavailable
             continue
         try:
             week = fuel_prices.on_day(fuel, row.day)
@@ -203,8 +254,9 @@ def _taken(values: FormData) -> str:
     return f"V tom čase už je cesta {found[0]['destination']}, {travel._span(found[0]['starts_at'], found[0]['ends_at'])}" if found else ""
 
 
-def propose(form) -> list[Day]:
-    """All days with the reason for those that are left out. Raises ValueError when the settings are wrong."""
+def propose(form, source: str = AUTO, waiting: list[Receipt] | None = None) -> list[Day]:
+    """All days with the reason for those that are left out. Raises ValueError when the settings are wrong.
+    source: of the fuel prices, AUTO is the office and the last refuelling when it does not answer."""
     days, found = _dates(form)
     closed = {r["month"] for r in travel.rows("SELECT month FROM travel_closed_months")}
     until, wrong = "", []
@@ -232,7 +284,7 @@ def propose(form) -> list[Day]:
     if wrong and not offered:
         raise ValueError(wrong[0].skipped)  # the same for all, so a mistake in the settings
     if offered and form.get("transport") == PRIVATE_CAR:
-        _fill_prices(offered, _fuel(form.get("vehicle_id")))
+        _fill_prices(offered, form.get("vehicle_id"), source, receipts.waiting() if waiting is None else waiting)
     return sorted(found, key=lambda r: r.day)
 
 
@@ -266,7 +318,7 @@ def _add_receipts(row: Day, waiting: list[Receipt], form) -> None:
     row.receipts = [r for r in mine if _attachable(r, form)]
     row.to_check = [r for r in mine if r not in row.receipts]
     if prices := [r.form["refuel_price"] for r in row.receipts if r.form["kind"] == FUEL and form.get("transport") == PRIVATE_CAR]:
-        row.price, row.note, row.receipt_price = prices[0].replace(".", ","), "", True
+        row.price, row.note, row.receipt_price, row.refuel = prices[0].replace(".", ","), "", True, None
 
 
 def _extra(suggestion: Suggestion, form) -> Extra:
@@ -296,10 +348,10 @@ def _extra(suggestion: Suggestion, form) -> Extra:
     return extra
 
 
-def overview(form) -> Overview:
+def overview(form, source: str = AUTO) -> Overview:
     """The days together with the waiting receipts. Raises ValueError when the settings are wrong."""
-    days = propose(form)
     waiting = receipts.waiting()
+    days = propose(form, source, waiting)
     free = [r for r in waiting if receipts.without_trip(r)]
     for row in days:
         if not row.skipped:
@@ -313,10 +365,52 @@ def overview(form) -> Overview:
         if extra.needs_price and not extra.problem:
             by_vehicle.setdefault(extra.values["vehicle_id"], []).append(extra)
     for vehicle_id, rows in by_vehicle.items():
-        _fill_prices(rows, _fuel(vehicle_id))
+        _fill_prices(rows, vehicle_id, source, waiting)
     shown = {r.row["id"] for d in days for r in d.receipts + d.to_check} | {r.row["id"] for e in extras for r in e.suggestion.receipts}
     left = [r for r in waiting if r.row["id"] not in shown and (not r.form["issued_on"] or first <= r.form["issued_on"] <= last)]
     return Overview(days, extras, len(left))
+
+
+def _same_price(one: str, other: str) -> bool:
+    try:
+        return dec(one) == dec(other)
+    except ValueError:
+        return False
+
+
+def _chosen_refuel(row: Day | Extra, form, refuels: list[Refuel]) -> Refuel | None:
+    """The refuelling the sent price is from, none when the user wrote another price. Raises ValueError when it has changed."""
+    key = form.get(f"refuel_{row.id}") or ""
+    if not key or not _same_price(form.get(f"price_{row.id}") or "", key.rpartition("|")[2]):
+        return None
+    if found := next((r for r in refuels if r.key == key and r.day <= row.day), None):
+        return found
+    raise ValueError(_CHANGED)
+
+
+def keep_prices(found: Overview, form, loaded: bool) -> set[str]:
+    """Put the prices from the form back to the list. loaded: the user asked for new ones, so only where there is none.
+    Returns ids of the rows that had no price in the form."""
+    waiting, refuels, empty = receipts.waiting(), {}, set()
+    for row in [*found.days, *found.extras]:
+        if isinstance(row, Day):
+            vehicle_id, priced = form.get("vehicle_id"), not row.skipped and not row.receipt_price and form.get("transport") == PRIVATE_CAR
+        else:
+            vehicle_id, priced = row.values.get("vehicle_id"), row.needs_price and not row.problem
+        if not priced:
+            continue
+        price = (form.get(f"price_{row.id}") or "").strip()
+        if not price:
+            empty.add(row.id)
+        elif not (loaded and row.price):
+            if vehicle_id not in refuels:
+                refuels[vehicle_id] = _refuels(vehicle_id, waiting)
+            try:
+                refuel = _chosen_refuel(row, form, refuels[vehicle_id])
+            except ValueError:
+                continue  # the receipt has changed, the new proposal is right
+            row.price, row.refuel = price, refuel
+    return empty
 
 
 def _extra_form(extra: Extra, form) -> FormData:
@@ -341,14 +435,13 @@ def _priced(values: FormData, price: str) -> FormData:
 def create(form) -> int:
     """Save the trips of the chosen days (`days`, with `price_<day>`) and those from receipts (`extras`) with their receipts.
     Nothing is saved when one of them or a receipt is wrong. Returns how many."""
-    found = overview(form)
+    found = overview(form, NO_PRICES)  # they come from the form, so do not wait for the office
     wanted, wanted_extras = set(form.getlist("days")), set(form.getlist("extras"))
     chosen = [r for r in found.days if r.id in wanted]
     extras = [e for e in found.extras if e.id in wanted_extras]
-    changed = "Bločky sa medzitým zmenili. Skontroluj zoznam znova."
     confirmations = [r for r in chosen if not r.skipped] + extras
     if len(extras) != len(wanted_extras) or any(r.version != form.get(f"seen_{r.id}", "") for r in confirmations):
-        raise ValueError(changed)
+        raise ValueError(_CHANGED)
     if not chosen and not extras:
         raise ValueError("Vyber aspoň jednu cestu.")
     if refused := next((r for r in chosen if r.skipped), None):
@@ -374,34 +467,49 @@ def create(form) -> int:
         except ValueError as e:
             raise ValueError(f"{extra.day:%d.%m.%Y}, {extra.values['destination']}: {e}") from e
         new_trips.append(values)
+    waiting, used = receipts.waiting(), {}  # id of the day or of the trip from receipts: the refuelling its price is from
+    for row in chosen + extras:
+        if isinstance(row, Day):
+            vehicle_id = form.get("vehicle_id") if form.get("transport") == PRIVATE_CAR and not row.receipt_price else ""
+        else:
+            vehicle_id = row.values["vehicle_id"] if row.needs_price else ""
+        if vehicle_id and (refuel := _chosen_refuel(row, form, _refuels(vehicle_id, waiting))):
+            used[row.id] = refuel
     spans = sorted((v["starts_at"], v["ends_at"], v["destination"]) for v in [v for _, v in trips] + new_trips)
     for (_, end, one), (start, _, other) in zip(spans, spans[1:]):
         if start < end:
             raise ValueError(f"{date.fromisoformat(start[:10]):%d.%m.%Y}: cesty {one} a {other} sa prekrývajú. Nechaj označenú iba jednu.")
-    # Price lookup in overview() must finish before taking the write lock.
     with db.atomic():
         # A reread may have finished between the preview query and this write lock.
         selected = [r for d in chosen for r in d.receipts] + [r for e in extras for r in e.suggestion.receipts]
+        selected += [r.receipt for r in used.values() if r.receipt]
         if selected:
             current = {r.row["id"]: r for r in receipts.waiting([r.row["id"] for r in selected])}
             for previous in selected:
                 latest = current.get(previous.row["id"])
                 if not latest or latest.row != previous.row or latest.form != previous.form:
-                    raise ValueError(changed)
+                    raise ValueError(_CHANGED)
+        priced = []
         for row, values in trips:
             if taken := _taken(values):
                 raise ValueError(f"{row.day:%d.%m.%Y}: {taken}.")
             trip_id = str(travel.save(None, values))
+            if row.id in used:
+                priced.append((int(trip_id), used[row.id]))
             for r in row.receipts:
                 try:
                     receipts.assign(r.row["id"], FormData([*((k, v) for k, v in r.form.items() if k not in ("trip_id", "refuel_trips")),
                                                            ("trip_id", trip_id), ("refuel_trips", trip_id)]))
                 except ValueError as e:
                     raise ValueError(f"{r.form['note'] or r.row['filename']}: {e}") from e
-        for values in new_trips:
+        for extra, values in zip(extras, new_trips):
             if taken := _taken(values):
                 raise ValueError(f"{taken}.")
-            receipts.create_trip(values)
+            new_id = receipts.create_trip(values)
+            if extra.id in used:
+                priced.append((new_id, used[extra.id]))
+        for new_id, refuel in priced:  # the last, one of the trips above may have stored the receipt already
+            travel.use_refuel(new_id, refuel.refuel_id or receipts.store_refuel(refuel.receipt))
         if chosen:
             _remember(settings(form))
     return len(trips) + len(new_trips)

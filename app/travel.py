@@ -239,6 +239,14 @@ def add_refuel(form, file: tuple[str, bytes] = ("", b"")) -> None:
     write("travel_refuels", None, refuel_values(form, int(vehicle), file_values(*file)))
 
 
+def use_refuel(trip_id: int, refuel_id: int) -> None:
+    """The price of the fuel on the trip is from this refuelling."""
+    with db.tx() as c:
+        c.execute("INSERT INTO travel_trip_refuels (trip_id, refuel_id) VALUES (?, ?)", (trip_id, refuel_id))
+        c.execute("UPDATE travel_trips SET fuel_source = 'receipt', fuel_prices = (SELECT price FROM travel_refuels WHERE id = ?) WHERE id = ?",
+                  (refuel_id, trip_id))
+
+
 def delete_refuel(refuel_id: int) -> None:
     remove("travel_refuels", refuel_id, "Tankovanie je použité na cestách. Najprv ho z nich odober.")
 
