@@ -49,6 +49,8 @@
   <label class="span2">Súkromné vozidlo <select name="vehicle_id"><option value="">Žiadne</option>{% for v in vehicles if not v.archived or v.id == r.vehicle_id %}<option value="{{ v.id }}" {{ 'selected' if v.id == r.vehicle_id }}>{{ v.name }}, {{ v.plate }}</option>{% endfor %}</select></label>
   <label>Kilometre tam aj späť <input name="km" value="{{ r.km or '' }}" inputmode="decimal"></label>
   <label>Z toho v meste (diaľnica pri WLTP) <input name="special_km" value="{{ r.special_km or '' }}" inputmode="decimal"></label>
+  {% for key, label in travel.ROUTE_TIMES.items() %}<label>{{ label }}{{ ' (zahraničná cesta)' if key.startswith('border') }} <input type="time" name="{{ key }}" value="{{ r[key] }}"></label>{% endfor %}
+  <p class="span4 muted">Časy sú nepovinné. Vyplnia sa pri novej ceste a použijú sa pri pravidelných cestách.</p>
   <div class="actions-bar"><button class="btn">{{ 'Uložiť' if r.id else 'Pridať trasu' }}</button></div>
 </form>{% endmacro %}
 {% macro remove(url) %}<form method="post" action="{{ P }}{{ url }}" onsubmit="return confirm('Naozaj zmazať?')"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button class="btn small ghost danger">Zmazať</button></form>{% endmacro %}

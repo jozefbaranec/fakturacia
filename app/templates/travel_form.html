@@ -26,6 +26,7 @@
     <p class="muted">Bločky z dní cesty, ktoré čakajú na priradenie. Označené sa k ceste priradia po uložení. Čas začiatku a konca je iba odhad, uprav ho podľa skutočnosti.</p>
     <p data-progress role="status" hidden></p>
     <p data-seen role="status" {{ 'hidden' if not seen }}>{{ seen }}</p>
+    <p class="flash warn" role="status" data-arrival="{{ arrival }}" data-place="{{ t.destination if arrival }}" data-start="starts_at" data-km="km" hidden></p>
     <p class="muted" data-no-rows {{ 'hidden' if receipts }}>Z týchto dní nečakajú žiadne bločky.</p>
     <div class="ready-list" data-rows {{ 'hidden' if not receipts }}>{% with offered = 'offered' %}{% include "_trip_receipts.html" %}{% endwith %}</div>
   </section>{% endif %}
@@ -87,4 +88,4 @@
 </dialog>
 {% include "_receipt_dialogs.html" %}{% endif %}
 {% endblock %}
-{% block scripts %}<script src="{{ static('draft.js') }}"></script><script src="{{ static('travel-route.js') }}"></script><script src="{{ static('travel-countries.js') }}"></script><script src="{{ static('travel-destination.js') }}"></script><script src="{{ static('travel.js') }}"></script>{% if trip_id is none %}<script src="{{ static('travel-trip-receipts.js') }}"></script><script src="{{ static('travel-scan.js') }}"></script><script src="{{ static('travel-camera.js') }}"></script>{% endif %}{% endblock %}
+{% block scripts %}<script src="{{ static('draft.js') }}"></script><script src="{{ static('travel-route.js') }}"></script><script src="{{ static('travel-countries.js') }}"></script><script src="{{ static('travel-destination.js') }}"></script><script src="{{ static('travel.js') }}"></script>{% if trip_id is none %}<script src="{{ static('travel-arrival.js') }}"></script><script src="{{ static('travel-trip-receipts.js') }}"></script><script src="{{ static('travel-scan.js') }}"></script><script src="{{ static('travel-camera.js') }}"></script>{% endif %}{% endblock %}

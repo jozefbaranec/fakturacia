@@ -18,7 +18,11 @@
   }
 
   function update() {
+    form.querySelectorAll("[data-route-of]").forEach((row) => {
+      row.hidden = !form.querySelector(`[name=weekdays][value="${row.dataset.routeOf}"]`).checked;
+    });
     updateCountry();
+    updateWeeks();
     form.querySelector("[data-private-car]").hidden = transport.value !== "private_car";
     form.querySelector("[data-company-car]").hidden = transport.value !== "company_car";
     if (vehicle) {
@@ -28,6 +32,28 @@
     }
     if (count) count.textContent = form.querySelectorAll("[name=days]:checked, [name=extras]:checked").length;
   }
+  const open = (part) => [...part.querySelectorAll("[name=days]:not(:disabled)")];
+
+  function updateWeeks() {
+    form.querySelectorAll("[data-week]").forEach((week) => {
+      const all = week.querySelector("[data-week-all]");
+      const boxes = open(week);
+      const checked = boxes.filter((box) => box.checked).length;
+      all.disabled = !boxes.length;
+      all.checked = boxes.length > 0 && checked === boxes.length;
+      all.indeterminate = checked > 0 && checked < boxes.length;
+    });
+  }
+
+  form.addEventListener("change", ({ target }) => {
+    if (target.matches("[data-week-all]")) open(target.closest("[data-week]")).forEach((box) => { box.checked = target.checked; });
+  });
+  form.querySelectorAll("[data-mark]").forEach((button) => button.addEventListener("click", () => {
+    form.querySelectorAll("[data-week]").forEach((week) => open(week).forEach((box) => {
+      box.checked = "sure" in box.dataset && (button.dataset.mark === "all" || (button.dataset.mark === "proved" && "proved" in box.dataset));
+    }));
+    update();
+  }));
   form.addEventListener("change", (event) => {
     if (days && !days.contains(event.target)) days.hidden = true;
     update();

@@ -653,6 +653,12 @@ def _m15_travel_countries(c: sqlite3.Connection) -> None:
         c.execute("UPDATE travel_plans SET settings_json = ? WHERE id = ?", (json.dumps(values, ensure_ascii=False), r[0]))
 
 
+def _m16_route_times(c: sqlite3.Connection) -> None:
+    """Usual times of a frequent route (HH:MM), empty when the user did not fill them in."""
+    for column in ("leaves_at", "returns_at", "border_out", "border_back"):
+        c.execute(f"ALTER TABLE travel_routes ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+
+
 def claim_payment(c: sqlite3.Connection, token: str | None) -> None:
     """Claim the form in the same transaction as the manual payment, even if later deleted."""
     if token is None:  # internal calls without a browser
@@ -665,7 +671,8 @@ def claim_payment(c: sqlite3.Connection, token: str | None) -> None:
 
 MIGRATIONS = [_m1_base_schema, _m2_profiles, _m3_one_profile_per_file, _m4_invoice_payments, _m5_assets,
               _m6_deleted_numbers, _m7_vat_regime, _m8_bank_transactions, _m9_peppol_documents, _m10_received_documents,
-              _m11_pdf_language, _m12_qr_code, _m13_travel, _m14_stable_ids, _m15_travel_countries]
+              _m11_pdf_language, _m12_qr_code, _m13_travel, _m14_stable_ids, _m15_travel_countries,
+              _m16_route_times]
 
 
 def _backup(path: Path) -> Path:

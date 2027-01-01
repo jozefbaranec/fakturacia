@@ -451,3 +451,14 @@ def test_yearly_overview(jana, peter):
         year, found = months("?year=2025")
         assert year == ["2025"] and found["2025-12"][0].startswith("december 1 cesta Peter")
         assert months("?year=1999")[0] == [date.today().isoformat()[:4]]
+
+
+def test_route_remembers_the_usual_times(jana):
+    with pytest.raises(ValueError, match="Návrat: zadaj čas"):
+        travel.save_route(None, {"origin": "Nitra", "destination": "Brno", "priority": "2", "returns_at": "25:00"})
+    with pytest.raises(ValueError, match="vyber krajinu cieľa"):
+        travel.save_route(None, {"origin": "Nitra", "destination": "Brno", "priority": "2", "border_out": "07:00"})
+    travel.save_route(None, {"origin": "Nitra", "destination": "Trnava", "priority": "2", "leaves_at": "06:30"})
+    assert [(r["leaves_at"], r["returns_at"]) for r in travel.routes()] == [("06:30", "")]
+    travel.add_route(travel.load(travel.save(None, form(jana))))
+    assert all(len(r["leaves_at"]) == 5 for r in travel.routes())

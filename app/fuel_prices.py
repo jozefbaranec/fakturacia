@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import date
@@ -20,6 +21,7 @@ URL = ("https://statdata.statistics.sk/public/api/dc/opendata/cube/dataset/sp020
        "~e_dateto%2CDESC_INDEX%2Call/context/e_indic%2CSOURCE_ORDER%2CU_SP_0001?lang=SK&type=JSON")
 TIMEOUT = 20
 CACHE_TTL = 6 * 3600
+FAILED_TTL = 60  # seconds without another attempt, every one can take as long as TIMEOUT
 MAX_BYTES = 5_000_000
 # The first one is the usual choice. For electricity there is none, the prices differ too much.
 KINDS = {
@@ -43,7 +45,14 @@ class Week:
 
 
 _cache: dict[int, tuple[float, list[Week]]] = {}
+_failed: dict[int | None, float] = {}  # year: when it failed, None: the office does not answer at all
 _lock = threading.Lock()
+_UNAVAILABLE = "Ceny zo Štatistického úradu sa nepodarilo načítať. Skús to neskôr alebo cenu zadaj ručne."
+
+
+def retry() -> None:
+    """The user asks for the prices again, so do not wait after a failure."""
+    _failed.clear()
 
 
 def _download(year: int) -> list[dict]:
@@ -65,6 +74,8 @@ def weeks(year: int) -> list[Week]:
     with _lock:
         if (cached := _cache.get(year)) and time.monotonic() - cached[0] < CACHE_TTL:
             return cached[1]
+        if any(year_ in _failed and time.monotonic() - _failed[year_] < FAILED_TTL for year_ in (None, year)):
+            raise PriceError(_UNAVAILABLE)
         found: dict[date, Week] = {}
         try:
             for r in _download(year):
@@ -72,7 +83,9 @@ def weeks(year: int) -> list[Week]:
                 if r["value"] not in (".", "", None) and dec(r["value"]) > 0:  # a dot: not published
                     week.prices[r["e_coicop_code"]] = str(dec(r["value"]))
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            raise PriceError("Ceny zo Štatistického úradu sa nepodarilo načítať. Skús to neskôr alebo cenu zadaj ručne.") from e
+            unreachable = isinstance(e, OSError) and not isinstance(e, urllib.error.HTTPError)
+            _failed[None if unreachable else year] = time.monotonic()
+            raise PriceError(_UNAVAILABLE) from e
         result = [found[day] for day in sorted(found)]
         _cache[year] = (time.monotonic(), result)
         return result

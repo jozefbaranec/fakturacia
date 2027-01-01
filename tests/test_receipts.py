@@ -749,7 +749,10 @@ def test_fuel_from_other_days_gives_only_the_price(jana, car):
     assert refused.xpath("//input[@name='offered_fuel']/@value") == [str(fuel)] and len(refused.xpath("//input[@name='receipts'][@checked]")) == 2
     client.post("/p/firma/cesty/nova", data=data | {"km": "400"})
     [row] = travel.rows("SELECT id FROM travel_trips")
-    assert [r["fueled_on"] for r in travel.load(row["id"]).refuels] == ["2026-12-04"] and receipts.count() == 1
+    assert [r["fueled_on"] for r in travel.load(row["id"]).refuels] == ["2026-12-04"]
+    left = receipts.waiting()  # the near refuelling still suggests a trip to Trnava
+    assert [r.form["issued_on"] for r in left] == ["2026-10-04", "2026-12-04"] and not left[1].repeated
+    assert [s.values["destination"] for s in receipts.suggestions(left, "Bratislava")][-1] == "Trnava"
 
 
 def test_added_receipt_is_offered_whatever_its_day(jana):
@@ -899,3 +902,41 @@ def test_upload_reads_only_current_batch(firm, monkeypatch):
     query = parse_qs(urlsplit(response.headers["location"]).query)
     wanted = {r.row["id"] for r in receipts.waiting()} - {previous}
     assert len(wanted) == 2 and set(map(int, query["citat"][0].split(","))) == wanted
+
+
+# ---------- time of the trip ----------
+
+def test_departure_is_estimated_from_the_first_receipt(jana, car):
+    travel.save_route(None, {"origin": "Bratislava", "destination": "Žilina", "vehicle_id": str(car), "purpose": "Servis", "priority": "1", "km": "400"})
+    add(found(issued_at="09:10"), data=b"%PDF-1")
+    add(found(issued_at="17:20"), data=b"%PDF-2")
+    values, _ = receipts.trip_proposal(receipts.waiting(), "Bratislava")
+    assert (values["starts_at"], values["ends_at"]) == ("2026-12-10T06:30", "2026-12-10T20:00")  # 2,5 hours each way, whole quarters
+
+
+def test_departure_without_the_distance_or_past_midnight(jana, car):
+    add(found(issued_at="01:10"), data=b"%PDF-1")
+    values, _ = receipts.trip_proposal(receipts.waiting(), "Bratislava")
+    assert values["starts_at"] == "2026-12-10T01:10"
+    travel.save_route(None, {"origin": "Bratislava", "destination": "Žilina", "vehicle_id": str(car), "purpose": "Servis", "priority": "1", "km": "400"})
+    values, _ = receipts.trip_proposal(receipts.waiting(), "Bratislava")
+    assert values["starts_at"] == "2026-12-10T00:00"  # a guess does not add a day
+
+
+def test_too_late_departure(jana):
+    add(found(issued_at="09:10"))
+    [receipt] = receipts.waiting()
+    late = lambda start, km, town="Žilina": receipts.hurry([receipt], town, f"2026-12-10T{start}", km)  # noqa: E731
+    assert "bol v cieli už 10.12.2026 o 09:10" in late("08:00", 400)
+    assert late("07:00", 400) == "" and late("08:00", 0) == "" and "neskoro" in late("09:30", 0)
+    assert late("09:30", 400, "Nitra") == ""  # proves nothing about another town
+
+
+def test_form_gets_the_first_receipt_and_the_office_as_the_source(jana, car):
+    client = FormClient(app, base_url="http://127.0.0.1")
+    waiting_for((jana, {"issued_on": "2026-12-14", "issued_at": "09:10"}))
+    [receipt] = receipts.waiting()
+    answer, _ = offered(client, blocky=str(receipt.row["id"]))
+    assert answer["arrival"] == "2026-12-14T09:10" and answer["values"]["fuel_source"] == "statistics"
+    page = html.fromstring(client.get("/p/firma/cesty/nova").text)
+    assert page.xpath("//select[@name='fuel_source']/option[@selected]/@value") == ["statistics"]

@@ -48,7 +48,9 @@
     if (query !== asked) return;
     if (found.error) {
       asked = ""; // choosing the source or the day again tries once more
-      status.textContent = found.error;
+      status.textContent = `${found.error} `;
+      const last = (found.refuels || []).map((r) => [r, form.querySelector(`[name=${r.box}][value="${r.id}"]`)]).find(([, box]) => box);
+      if (last) offerRefuel(status, ...last);
       return;
     }
     if (!price.value) price.value = found.chosen;
@@ -62,6 +64,21 @@
       button.addEventListener("click", () => { price.value = option.price; filled = option.price; });
       status.append(button, " ");
     });
+  }
+
+  // The office has no price, the last refuelling before the trip proves it too.
+  function offerRefuel(status, { label }, box) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn small";
+    button.textContent = `Použiť tankovanie ${label}`;
+    button.addEventListener("click", () => {
+      source.value = "receipt";
+      box.checked = true;
+      [source, box].forEach((field) => field.dispatchEvent(new Event("change", { bubbles: true })));
+      box.focus();
+    });
+    status.append(button);
   }
 
   const route = form.querySelector("[data-route]"); // filled in by travel-route.js

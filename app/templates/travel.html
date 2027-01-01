@@ -46,10 +46,11 @@
   <div class="month-body">
   {% if m.trips %}
   <div class="travel-table" tabindex="0"><table class="list">
-  <thead><tr><th>Termín</th><th>Cesta</th><th>Doprava</th><th>Posádka</th><th class="r">Náhrady</th><th></th></tr></thead>
+  <thead><tr>{% if not m.closed %}<th><input type="checkbox" data-all-trips aria-label="Označiť všetky cesty, {{ m.name }}"></th>{% endif %}<th>Termín</th><th>Cesta</th><th>Doprava</th><th>Posádka</th><th class="r">Náhrady</th><th></th></tr></thead>
   <tbody>
   {% for t in m.trips %}
   <tr>
+    {% if not m.closed %}<td><input type="checkbox" name="trips" value="{{ t.id }}" form="bulk" aria-label="Označiť cestu {{ t.destination }}, {{ t.starts_at|dt }}"></td>{% endif %}
     <td>{{ t.starts_at|dt }}<br>{{ t.ends_at|dt }}</td>
     <td><a href="{{ P }}/cesty/{{ t.id }}"><b>{{ t.destination }}</b></a>{% if t.country %} <span class="muted">{{ t.country }}</span>{% endif %}<br><span class="muted">{{ t.purpose }}</span></td>
     <td>{{ t.transport_label }}{% if t.vehicle %}<br><span class="muted">{{ t.vehicle.plate }}, {{ t.km }} km</span>{% endif %}</td>
@@ -90,6 +91,32 @@
 </details>
 {% endfor %}
 <p class="muted">Cesta patrí do mesiaca, v ktorom sa skončila.</p>
+{% if fuel_use %}<section class="travel-card card" id="palivo"><h2>Kilometre a natankované palivo</h2>
+  {% for u in fuel_use %}<p><b>{{ u.vehicle.name }}, {{ u.vehicle.plate }}</b>{% if u.short %} <span class="badge partial">Skontroluj</span>{% endif %}<br>
+    Cesty {{ u.first|string|d }} – {{ u.last|string|d }}: {{ u.km }} km.
+    {% if u.bought %}Natankované od {{ u.since|string|d }}: {{ u.bought|string|num }} {{ u.unit }}, čo stačí približne na {{ u.enough_for }} km.{% else %}V evidencii nie je žiadne tankovanie, kilometre sa nedajú porovnať.{% endif %}
+    {% if u.waiting %}<span class="muted">Z toho čakajúce bločky: {{ u.waiting }}.</span>{% endif %}</p>
+    {% if u.short %}<p class="flash warn">Uložené cesty majú výrazne viac kilometrov, ako umožňuje natankované palivo. Skontroluj, či nechýbajú bločky a či sa všetky cesty uskutočnili.</p>{% endif %}{% endfor %}
+  <p class="muted">Výpočet je orientačný a nič neblokuje. Používa spotrebu z dokladu vozidla bez zákonného zvýšenia. Niektoré bločky môžu chýbať a palivo zahŕňa aj súkromné jazdy.</p>
+</section>{% endif %}
+{% if count %}<form id="bulk" method="post" action="{{ P }}/cesty/hromadne">{% include "_csrf.html" %}<input type="hidden" name="mesiac" value="{{ opened }}">
+  <div class="pick-bar" data-bulk hidden><b role="status"></b>
+    <button type="button" class="btn primary" data-bulk-edit>Upraviť</button>
+    <button class="btn danger" name="akcia" value="zmazat" formnovalidate>Zmazať</button>
+    <button type="button" class="btn ghost" data-bulk-clear>Zrušiť výber</button></div>
+  <dialog class="camera" data-bulk-dialog aria-labelledby="bulk-title">
+    <div class="head-row"><h2 id="bulk-title">Upraviť označené cesty</h2><button type="button" class="btn small" data-bulk-close>Zavrieť</button></div>
+    <p class="muted">Čo necháš prázdne, zostane pri každej ceste, ako je.</p>
+    <div class="grid4">
+      <label class="span4">Účel cesty <input name="purpose"></label>
+      <label class="span2">Odchod <input type="time" name="leaves_at"></label>
+      <label class="span2">Návrat <input type="time" name="returns_at"></label>
+      <label class="span2">Kilometre spolu <input name="km" inputmode="decimal"></label>
+      <label class="span2">Z toho v meste alebo po diaľnici <input name="special_km" inputmode="decimal"></label>
+    </div>
+    <div class="actions-bar"><button class="btn primary" name="akcia" value="zmenit">Zmeniť</button></div>
+  </dialog>
+</form>{% endif %}
 {% endif %}
 {% endblock %}
-{% block scripts %}<script src="{{ static('travel-months.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ static('travel-months.js') }}"></script><script src="{{ static('travel-bulk.js') }}"></script>{% endblock %}
