@@ -649,7 +649,7 @@ def with_submitted(receipt_id: int, submitted: dict) -> list[Receipt]:
 
 def _load(wanted, submitted_id: int = 0, submitted: dict | None = None) -> list[Receipt]:
     vehicles = [v for v in travel.vehicles() if not v["archived"]]
-    found = travel.rows("SELECT id, person_id, state, error, found_json, codes_json, crop, parts, filename, mime, length(data) AS size "
+    found = travel.rows("SELECT id, person_id, state, error, found_json, codes_json, crop, parts, filename, mime, sha256, length(data) AS size "
                         "FROM travel_receipts ORDER BY id")
     return [_build(r, vehicles, submitted if r["id"] == submitted_id else None) for r in found if wanted(r)]
 
@@ -1051,6 +1051,15 @@ def _waiting_again(trip: travel.Trip, document: dict) -> dict:
     return {k: document[k] for k in ("person_id", "filename", "mime", "data")} | {
         "sha256": sha, "state": "read", "found_json": db.dumps(found), "codes_json": db.dumps([document["qr"]] if document["qr"] else []),
         "parts": 2}  # already split, reading it again could add its neighbours from the same file twice
+
+
+def store_refuel(receipt: Receipt) -> int:
+    """Move a refuelling to its vehicle, unless it is already there. Returns id of the refuelling."""
+    def stored():
+        return travel.rows("SELECT id FROM travel_refuels WHERE sha256 = ?", (receipt.row["sha256"],))
+    if not stored():
+        assign(receipt.row["id"], FormData([(k, v) for k, v in receipt.form.items() if k != "refuel_trips"]))
+    return stored()[0]["id"]
 
 
 def _assign_refuel(receipt_id: int, form, stored: dict) -> str:

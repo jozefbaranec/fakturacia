@@ -2,6 +2,7 @@
 {% import "_travel_countries.html" as countries %}
 {% block title %}Pravidelné cesty{% endblock %}
 {% macro names(receipts) %}<span class="muted">{% for r in receipts %}{{ r.found.merchant or travel.DOCUMENT_KINDS[r.form.kind].label }}{% if r.found.city %}, {{ r.found.city }}{% endif %}{% if r.found.total %} {{ r.found.total|replace('.', ',') }} {{ '€' if r.found.currency == 'EUR' else r.found.currency }}{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</span>{% endmacro %}
+{% macro price(row) %}<input type="hidden" name="refuel_{{ row.id }}" value="{{ row.refuel.key if row.refuel }}">{% if row.refuel or row.note %}<span class="muted">{% if row.refuel %}<span data-refuel="{{ row.id }}">{{ row.refuel.label(row.day) }}</span> {% endif %}{{ row.note }}</span>{% endif %}{% endmacro %}
 {% block content %}
 <div class="head-row"><h1>Pravidelné cesty</h1><div class="btns"><a class="btn" href="{{ P }}/cesty">Späť na cesty</a></div></div>
 {% if saved %}<section class="travel-card card"><h2>Naposledy použité</h2>
@@ -44,7 +45,7 @@
       <label>Kilometre jednej cesty tam a späť <input name="km" value="{{ t.km }}" inputmode="decimal"></label>
       <label data-special-km><span>Z toho v meste</span> <input name="special_km" value="{{ t.special_km }}" inputmode="decimal"></label>
       <label class="check span4"><input type="checkbox" name="trailer" value="1" {{ 'checked' if t.trailer == '1' }}> S prívesom (náhrada za km +15 %)</label>
-      <p class="span4 muted">Cena paliva sa ku každej ceste doplní zo <a href="{{ prices_page }}" target="_blank" rel="noopener noreferrer">Štatistického úradu</a>, preto netreba bloček z tankovania.</p>
+      <p class="span4 muted">Cena paliva sa ku každej ceste doplní zo <a href="{{ prices_page }}" target="_blank" rel="noopener noreferrer">Štatistického úradu</a>, preto netreba bloček z tankovania. Keď je úrad nedostupný, použije sa posledné tankovanie vozidla pred cestou.</p>
     </div>{% else %}<p>Zatiaľ nemáš žiadne vozidlo. <a href="{{ P }}/cesty/udaje#vozidla">Pridať vozidlo</a></p>{% endif %}
   </section>
   <fieldset class="travel-card card abroad" data-abroad {{ 'hidden disabled' if not t.country }}>
@@ -63,13 +64,16 @@
     <input type="hidden" name="shown" value="{{ shown }}">
     <h2>Dni</h2>
     <p>Nechaj označené iba dni, keď sa cesta naozaj uskutočnila alebo je naplánovaná.{% if found.with_receipts %} Uvedené bločky sa k ceste priradia hneď.{% endif %}</p>
+    {% if t.transport == travel.PRIVATE_CAR %}<div class="btns plan-prices"><span class="muted">Ceny paliva:</span>
+      <button class="btn small" name="akcia" value="ceny-urad" formaction="{{ P }}/cesty/pravidelne#dni">Načítať z úradu</button>
+      <button class="btn small" name="akcia" value="ceny-blocky" formaction="{{ P }}/cesty/pravidelne#dni">Načítať z posledného bločku pred cestou</button></div>{% endif %}
     <div class="travel-table" tabindex="0"><table class="list plan-days"><tbody>
     {% for d in days %}<tr><td><label class="check"><input type="checkbox" name="days" value="{{ d.id }}" {{ 'disabled' if d.skipped else ('checked' if d.id in chosen) }}> {{ d.day|d }} <span class="muted">{{ d.weekday }}</span></label></td>
       {% if found.with_receipts %}<td>{% if d.conflict %}<span class="badge partial">{{ d.conflict }}</span>{% elif d.receipts %}{{ names(d.receipts) }}<input type="hidden" name="seen_{{ d.id }}" value="{{ d.version }}">
         {%- elif not d.skipped and not d.to_check %}<span class="muted">bez bločku</span>{% endif %}
         {% for r in d.to_check %}<a href="{{ P }}/cesty/blocky#blocek-{{ r.row.id }}" target="_blank">Skontroluj: {{ r.found.merchant or r.row.filename }}</a> {% endfor %}</td>{% endif %}
       <td>{% if d.skipped %}<span class="muted">{{ d.skipped }}</span>{% elif d.receipt_price %}<span class="muted">Cena paliva z bločku {{ d.price }} €</span>
-        {%- elif t.transport == travel.PRIVATE_CAR %}<label class="plan-price">Cena paliva <input name="price_{{ d.id }}" value="{{ given['price_' ~ d.id] or d.price }}" inputmode="decimal" placeholder="1,549"></label>{% if d.note %}<span class="muted">{{ d.note }}</span>{% endif %}{% endif %}</td></tr>{% endfor %}
+        {%- elif t.transport == travel.PRIVATE_CAR %}<label class="plan-price">Cena paliva <input name="price_{{ d.id }}" value="{{ d.price }}" inputmode="decimal" placeholder="1,549"></label>{{ price(d) }}{% endif %}</td></tr>{% endfor %}
     </tbody></table></div>
     {% if found.extras %}<h2>Ďalšie cesty podľa bločkov</h2>
     <p>Bločky z iných dní alebo miest. Označ tie, ktoré boli pracovné, doplň účel a oprav časy, sú iba odhadnuté. Zahraničnú cestu otvor cez Upraviť podrobne.</p>
@@ -82,7 +86,7 @@
         <label>Odchod <input type="time" name="leaves_{{ e.id }}" value="{{ given['leaves_' ~ e.id] or v.starts_at[11:] }}"></label>
         <label>Návrat <input type="time" name="returns_{{ e.id }}" value="{{ given['returns_' ~ e.id] or v.ends_at[11:] }}"></label>
         {% if e.private %}<label class="span2">Kilometre tam a späť <input name="km_{{ e.id }}" value="{{ given['km_' ~ e.id] or v.km }}" inputmode="decimal"></label>{% endif %}
-        {% if e.needs_price %}<label class="span2">Cena paliva <input name="price_{{ e.id }}" value="{{ given['price_' ~ e.id] or e.price }}" inputmode="decimal" placeholder="1,549"></label>{% if e.note %}<p class="span4 muted">{{ e.note }}</p>{% endif %}{% endif %}
+        {% if e.needs_price %}<label class="span2">Cena paliva <input name="price_{{ e.id }}" value="{{ e.price }}" inputmode="decimal" placeholder="1,549"></label><div class="span4">{{ price(e) }}</div>{% endif %}
       </div>{% endif %}</div>
       <a class="btn small" href="{{ P }}/cesty/nova?blocky={{ e.id }}" target="_blank">Upraviť podrobne</a></div>{% endfor %}{% endif %}
     {% if found.left %}<p class="muted">V zozname nie sú všetky čakajúce bločky, napríklad tankovania mimo dňa cesty, neprečítané alebo bez miesta: {{ found.left }}. <a href="{{ P }}/cesty/blocky" target="_blank">Otvoriť bločky</a></p>{% endif %}

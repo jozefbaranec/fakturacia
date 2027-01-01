@@ -1395,6 +1395,7 @@ async def plan_submit(request: Request):
     values = travel_plans.settings(form) | {k: form.get(k) or "" for k in ("first", "last")}
     shown, err, wanted = travel_plans.fingerprint(form), "", set(form.getlist("days")) | set(form.getlist("extras"))
     same = form.get("shown") == shown
+    source = {"ceny-urad": travel_plans.OFFICE, "ceny-blocky": travel_plans.REFUELS}.get(form.get("akcia"), travel_plans.AUTO)
     if form.get("akcia") == "vytvorit":
         if same:
             try:
@@ -1405,14 +1406,17 @@ async def plan_submit(request: Request):
         else:
             err = "Nastavenie sa zmenilo. Skontroluj dni a potvrď ich znova."
     try:
-        found = await run_in_threadpool(travel_plans.overview, form)
+        found = await run_in_threadpool(travel_plans.overview, form, source)
     except ValueError as e:
         return _plan_page(request, values, err=err or str(e))
     if not found.days:
         return _plan_page(request, values, err="V tomto období taký deň nie je.")
+    unpriced = await run_in_threadpool(travel_plans.keep_prices, found, form, source != travel_plans.AUTO) if same else set()
     free = {d.id for d in found.days if not d.skipped} | {e.id for e in found.extras if not e.problem}
     ready = {d.id for d in found.days if d.id in free and not d.conflict and (d.price or values["transport"] != travel.PRIVATE_CAR)}
     ready |= {e.id for e in found.extras if e.complete}
+    if source != travel_plans.AUTO:
+        wanted |= ready & unpriced  # not marked until now only because of the price
     return _plan_page(request, values, found, free & wanted if same else ready, shown=shown, given=dict(form) if same else {}, err=err)
 
 
