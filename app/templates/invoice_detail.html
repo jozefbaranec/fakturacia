@@ -92,7 +92,7 @@
 {% else %}
 <section class="card">
   <form method="post" action="{{ invoice_url }}/zmazat" class="inline"
-        onsubmit="return confirm('Naozaj zmazať faktúru {{ inv.number }}? Túto akciu nie je možné vrátiť. Číslo sa už automaticky neponúkne ďalšej faktúre.')">
+        onsubmit="return confirm('Naozaj zmazať faktúru {{ inv.number }}? Vrátiť sa to dá v Histórii. Číslo sa už automaticky neponúkne ďalšej faktúre.')">
     {% include "_csrf.html" %}
     <button class="btn ghost danger">Zmazať</button>
   </form>

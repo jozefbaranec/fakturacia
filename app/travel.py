@@ -19,7 +19,7 @@ from hashlib import sha256
 from PIL import Image, ImageOps, UnidentifiedImageError
 from starlette.datastructures import FormData
 
-from . import db, places
+from . import db, journal, places
 from . import travel_rules as rules
 from .calc import dec, parse_amount
 from .country_rates import COUNTRIES
@@ -888,10 +888,13 @@ def trim_files(limit: int) -> int:
         total += r["size"]
         if total > limit:
             dropped.append(r)
-    if dropped:
-        with db.tx() as c:
-            for r in dropped:
-                c.execute(f"UPDATE {r['source']} SET data = x'' WHERE id = ?", (r["id"],))
+    with db.tx() as c:
+        kept = c.execute("UPDATE history_files SET data = NULL WHERE data IS NOT NULL").rowcount  # of deleted documents, only for an undo
+        journal.remove(c)
+        for r in dropped:
+            c.execute(f"UPDATE {r['source']} SET data = x'' WHERE id = ?", (r["id"],))
+        journal.install(c)
+    if dropped or kept:
         conn = db.connect()
         try:
             conn.execute("VACUUM")

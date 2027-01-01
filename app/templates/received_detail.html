@@ -141,7 +141,7 @@
 {% if doc.deletable %}
 <section class="card">
   <form method="post" action="{{ url }}/zmazat" class="inline"
-        onsubmit="return confirm('{{ 'Naozaj zmazať tento záznam?' if doc.missing else 'Naozaj zmazať tento doklad aj s úhradami? XML sa natrvalo stratí, zaúčtovanú faktúru treba uchovať 10 rokov.' }}')">
+        onsubmit="return confirm('{{ 'Naozaj zmazať tento záznam?' if doc.missing else 'Naozaj zmazať tento doklad aj s úhradami? V Histórii sa to dá vrátiť 90 dní, potom sa XML natrvalo stratí. Zaúčtovanú faktúru treba uchovať 10 rokov.' }}')">
     {% include "_csrf.html" %}
     <button class="btn ghost danger">Zmazať</button>
     <span class="muted">{{ 'Zmaže sa iba záznam.' if doc.missing else 'Iba ak bol nahratý omylom.' }}</span>

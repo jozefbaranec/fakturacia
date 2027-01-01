@@ -26,6 +26,7 @@ Lokálna aplikácia na vystavovanie a prijímanie faktúr. Beží na tvojom poč
 - [Pracovné cesty](#pracovné-cesty)
   - [Bločky](#bločky)
 - [Firmy a dáta](#firmy-a-dáta)
+- [História zmien](#história-zmien)
 - [Zálohovanie a obnova](#zálohovanie-a-obnova)
 - [Aktualizácia](#aktualizácia)
   - [Verzia a databáza](#verzia-a-databáza)
@@ -55,6 +56,7 @@ Lokálna aplikácia na vystavovanie a prijímanie faktúr. Beží na tvojom poč
 - ručné zadávanie úhrad vrátane čiastočných, odpočet zálohy, prehľad neuhradených a po splatnosti
 - načítanie prijatých platieb z Tatra banky, Fio banky alebo zo súboru s výpisom (XML camt.053) a ich priradenie k faktúram po potvrdení
 - [pracovné cesty](#pracovné-cesty): posádka, doklady, stravné, náhrada za súkromné auto, pravidelné cesty, návrhy ciest z bločkov, kniha jázd a mesačný výkaz na úhradu v PDF
+- [história zmien](#história-zmien) s možnosťou vrátiť ich späť
 - denné zálohy e-mailom
 - oznam o novom vydaní, pri kópii stiahnutej cez Git aj [aktualizácia so zálohou](#aktualizácia) priamo z aplikácie
 - nahlásenie chyby alebo návrhu a prehľad už evidovaných
@@ -433,6 +435,28 @@ Ikona v karte prehliadača má v rohu prvé písmeno názvu firmy, aby si rozozn
   doplníš `FAKTURACIA_AUTOFORM_TOKEN`
   ([Autoform od Slovensko.Digital](https://ekosystem.slovensko.digital/sluzby/autoform), platený),
   hľadá sa rýchlejšie a pri hľadaní podľa názvu sa doplní aj DIČ a IČ DPH.
+
+## História zmien
+
+Aplikácia zapisuje každú zmenu faktúr, úhrad, prijatých dokladov, platieb z banky, ciest, partnerov a nastavení firmy. V **Histórii** vidíš, kedy sa čo zmenilo a aké hodnoty boli predtým a potom. Zapisuje sa od verzie, ktorá históriu pridala, staršie zmeny v nej nie sú.
+
+Tlačidlo **História** vpravo hore otvorí históriu v paneli nad stránkou, na ktorej práve si. Začne zmenami z tejto časti aplikácie. Panel zavrieš tlačidlom, klávesom Esc alebo kliknutím mimo neho. Ak si v ňom niečo vrátil, stránka sa obnoví. Rozpísaný formulár zostane, ako bol. Celú stránku histórie otvoríš na novej karte cez ⌘ alebo Ctrl a kliknutie.
+
+Zmenu vrátiš tlačidlom **Vrátiť späť** v histórii alebo hneď po uložení pri potvrdení hore na stránke. Vráti sa vždy celá, napríklad zmazaná faktúra aj s položkami a úhradami. Aj vrátenie je zmena, takže sa dá tiež vrátiť.
+
+Vrátiť sa nedá:
+
+- zmena záznamu, ktorý sa odvtedy znova zmenil. Najprv vráť novšiu zmenu, história ju pomenuje.
+- pridanie záznamu, na ktorý nadväzuje iný, napríklad partnera s faktúrou alebo faktúry s neskoršou úhradou,
+- odoslanie e-mailu alebo faktúry cez Peppol a úprava faktúry, ktorá cez Peppol odišla,
+- príjem dokladov od digitálneho poštára a načítanie platieb z banky,
+- zmena ciest, jázd a nákladov v uzavretom mesiaci, kým ho neotvoríš,
+- zmazanie alebo nahradenie súboru po 90 dňoch, dovtedy si aplikácia súbor necháva,
+- zmena z verzie aplikácie, ktorá mala inú štruktúru databázy. V histórii zostane.
+
+Číslo faktúry, ktorej vystavenie vrátiš, sa ďalšej faktúre neponúkne, rovnako ako po zmazaní.
+
+História je v databáze firmy, teda aj v jej exporte a v zálohách. Zostávajú v nej aj údaje zo zmazaných záznamov. Súbory zmazaných dokladov sa do zálohy e-mailom nepridávajú. Zakladanie a archivovanie firiem ani prístupy k banke, Gmailu, poštárovi a AI sa vrátiť nedajú.
 
 ## Zálohovanie a obnova
 

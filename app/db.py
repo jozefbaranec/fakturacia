@@ -11,6 +11,7 @@ from contextvars import ContextVar, Token
 from datetime import datetime
 from pathlib import Path
 
+from . import journal
 from .calc import compute, lines_from_rows
 
 DATA_DIR = Path(os.environ.get("FAKTURACIA_DATA", Path(__file__).resolve().parent.parent / "data"))
@@ -105,6 +106,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA recursive_triggers = ON")  # INSERT OR REPLACE records also the row it deletes
     return conn
 
 
@@ -113,12 +115,17 @@ _active: ContextVar[tuple[Path, sqlite3.Connection] | None] = ContextVar("active
 
 
 @contextmanager
-def atomic():
-    """Commit only at the outer boundary. Errors must propagate to the outer caller."""
+def atomic(*, foreign_keys: bool = True):
+    """Commit only at the outer boundary. Errors must propagate to the outer caller.
+    foreign_keys=False: no cascades, the caller runs PRAGMA foreign_key_check."""
     with tx() as conn:
         if _active.get() is not None:
+            if not foreign_keys:
+                raise RuntimeError("Kontrola väzieb sa nedá vypnúť uprostred zápisu.")
             yield conn
             return
+        if not foreign_keys:
+            conn.execute("PRAGMA foreign_keys = OFF")
         conn.execute("BEGIN IMMEDIATE")
         token = _active.set((current_path(), conn))
         try:
@@ -137,7 +144,9 @@ def tx():
     conn = connect()
     try:
         yield conn
+        change = journal.collect(conn)
         conn.commit()
+        journal.committed(conn, change)
     except Exception:
         conn.rollback()
         raise
@@ -609,25 +618,30 @@ def _m13_travel(c: sqlite3.Connection) -> None:
         )""")
 
 
+def _autoincrement(c: sqlite3.Connection, table: str) -> None:
+    """Rebuild the table so that it never uses an id again."""
+    # Keep the original column order, constraints and explicit indexes. init disables cascades.
+    schema = c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()[0]
+    indexes = c.execute("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
+                        (table,)).fetchall()
+    columns = schema[schema.index("("):]
+    if "INTEGER PRIMARY KEY," not in columns:
+        raise RuntimeError(f"Neočakávaná schéma tabuľky {table}.")
+    c.execute("CREATE TABLE stable_ids " + columns.replace("INTEGER PRIMARY KEY,", "INTEGER PRIMARY KEY AUTOINCREMENT,", 1))
+    c.execute(f"INSERT INTO stable_ids SELECT * FROM {table}")
+    c.execute(f"DROP TABLE {table}")
+    c.execute(f"ALTER TABLE stable_ids RENAME TO {table}")
+    for index in indexes:
+        c.execute(index[0])
+
+
 def _m14_stable_ids(c: sqlite3.Connection) -> None:
     """A form or a delayed response must never target a replacement record after deletion."""
     for table in ("partners", "invoices", "invoice_payments", "received_documents", "received_payments",
                   "travel_trips", "travel_receipts", "travel_rides", "travel_documents",
                   "travel_car_costs", "travel_refuels", "travel_people", "travel_vehicles", "travel_cars",
                   "travel_routes", "travel_rates", "travel_plans"):
-        # Keep the original column order, constraints and explicit indexes. init disables cascades.
-        schema = c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()[0]
-        indexes = c.execute("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
-                            (table,)).fetchall()
-        columns = schema[schema.index("("):]
-        if "INTEGER PRIMARY KEY," not in columns:
-            raise RuntimeError(f"Neočakávaná schéma tabuľky {table}.")
-        c.execute("CREATE TABLE stable_ids " + columns.replace("INTEGER PRIMARY KEY,", "INTEGER PRIMARY KEY AUTOINCREMENT,", 1))
-        c.execute(f"INSERT INTO stable_ids SELECT * FROM {table}")
-        c.execute(f"DROP TABLE {table}")
-        c.execute(f"ALTER TABLE stable_ids RENAME TO {table}")
-        for index in indexes:
-            c.execute(index[0])
+        _autoincrement(c, table)
     # Preserve amounts in months already closed in development builds of 2.4.
     c.execute("ALTER TABLE travel_closed_months ADD COLUMN daily_rounding INTEGER NOT NULL DEFAULT 0")
     c.execute("UPDATE travel_closed_months SET daily_rounding = 1")
@@ -659,6 +673,13 @@ def _m16_route_times(c: sqlite3.Connection) -> None:
         c.execute(f"ALTER TABLE travel_routes ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
 
 
+def _m17_history(c: sqlite3.Connection) -> None:
+    """Journal of changes (see app/journal.py), its triggers are added by init."""
+    journal.create_tables(c)
+    for table in ("invoice_items", "bank_transactions"):  # an undo returns the original ids, they must stay free
+        _autoincrement(c, table)
+
+
 def claim_payment(c: sqlite3.Connection, token: str | None) -> None:
     """Claim the form in the same transaction as the manual payment, even if later deleted."""
     if token is None:  # internal calls without a browser
@@ -672,7 +693,7 @@ def claim_payment(c: sqlite3.Connection, token: str | None) -> None:
 MIGRATIONS = [_m1_base_schema, _m2_profiles, _m3_one_profile_per_file, _m4_invoice_payments, _m5_assets,
               _m6_deleted_numbers, _m7_vat_regime, _m8_bank_transactions, _m9_peppol_documents, _m10_received_documents,
               _m11_pdf_language, _m12_qr_code, _m13_travel, _m14_stable_ids, _m15_travel_countries,
-              _m16_route_times]
+              _m16_route_times, _m17_history]
 
 
 def _backup(path: Path) -> Path:
@@ -703,6 +724,10 @@ def init(path: Path, *, cache: bool = True) -> None:
         if version > len(MIGRATIONS):
             raise RuntimeError(f"{path.name} je z novšej verzie aplikácie (schéma {version})")
         if version == len(MIGRATIONS):
+            if not journal.is_installed(conn):
+                conn.execute("BEGIN IMMEDIATE")
+                journal.install(conn)
+                conn.execute("COMMIT")
             if cache:
                 _ready.add(path)
             return
@@ -714,11 +739,13 @@ def init(path: Path, *, cache: bool = True) -> None:
                 raise RuntimeError(f"{path.name} je z novšej verzie aplikácie (schéma {version})")
             if existed and version < len(MIGRATIONS):
                 _backup(path)
+            journal.remove(conn)  # a migration is not a change made by the user
             for n, migrate in enumerate(MIGRATIONS[version:], version + 1):
                 migrate(conn)
                 if bad := conn.execute("PRAGMA foreign_key_check").fetchall():
                     raise RuntimeError(f"Migrácia {n} porušila cudzie kľúče: {[tuple(r) for r in bad]}")
                 conn.execute(f"PRAGMA user_version = {n}")
+            journal.install(conn)
             conn.execute("COMMIT")
         except Exception:
             conn.execute("ROLLBACK")

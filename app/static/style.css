@@ -464,3 +464,29 @@ form[data-upload] .actions-bar { flex-wrap: wrap; grid-column: 1 / -1; }
   .travel-page .month-crew { flex-basis: 100%; order: 1; overflow-wrap: anywhere; }
   .travel-page .tabs { flex-wrap: wrap; }
 }
+
+.flash.undo { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.history td { vertical-align: top; }
+.history .when { white-space: nowrap; }
+.history summary { cursor: pointer; overflow-wrap: anywhere; }
+.history .entry { margin: 10px 0 0 14px; }
+.history dl { display: grid; grid-template-columns: minmax(110px, 220px) 1fr; gap: 3px 14px; margin: 4px 0 0; font-size: 13px; }
+.history dt { color: var(--muted); }
+.history dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.history del { color: var(--muted); }
+.history ins { text-decoration: none; }
+.pages { margin-top: 12px; }
+.history-panel { margin: 0 0 0 auto; width: min(760px, 100vw); max-width: none; height: 100dvh; max-height: none; padding: 20px 24px 40px;
+  border: 0; box-sizing: border-box; background: var(--bg); color: var(--ink); overscroll-behavior: contain; }
+.history-panel::backdrop { background: rgba(0, 0, 0, .3); }
+.history-panel h2 { margin: 0; }
+.history-panel .tabs { flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .history-panel { padding: 14px 12px 30px; }
+  .history-panel .history .when { white-space: normal; }
+  .history dl { grid-template-columns: 1fr; gap: 0; }
+  .history dd { margin-bottom: 5px; }
+}
+.history-link { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.history-link.on { background: var(--bg); }
+.top > .history-link + .btn { margin-left: 0; }

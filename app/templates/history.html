@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}História{% endblock %}
+{% block content %}
+<h1>História zmien</h1>
+<div data-history-content>{# history.js shows this part over other pages #}
+<div class="toolbar">
+  <div class="tabs">
+    <a href="{{ P }}/historia?oblast=" class="{{ 'on' if area not in AREAS }}">Všetko</a>
+    {% for key, (label, _) in AREAS.items() %}
+    <a href="{{ P }}/historia?oblast={{ key }}" class="{{ 'on' if area == key }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+</div>
+{% if changes %}
+<table class="list history">
+  <thead><tr><th>Kedy</th><th>Zmena</th><th></th></tr></thead>
+  <tbody>
+  {% for change in changes %}
+  <tr class="{{ 'archived' if change.undone }}">
+    <td class="when">{{ change.at|dt }}</td>
+    <td>
+      <details>
+        <summary><b>{{ change.label }}</b>{% if change.subject %} <span class="muted">{{ change.subject }}</span>{% endif %}</summary>
+        {% for entry in change.entries %}
+        <div class="entry">
+          <div>{{ entry.label }}{% if entry.title %} <b>{{ entry.title }}</b>{% endif %}
+            {% if entry.kind == 'added' %}<span class="badge ok">pridané</span>{% elif entry.kind == 'removed' %}<span class="badge bad">odstránené</span>{% endif %}</div>
+          <dl>
+            {% for name, before, after in entry['values'] %}
+            <dt>{{ name }}</dt>
+            <dd>{% if entry.kind == 'changed' %}<del>{{ before }}</del> → <ins>{{ after }}</ins>{% else %}{{ after or before }}{% endif %}</dd>
+            {% endfor %}
+          </dl>
+        </div>
+        {% endfor %}
+        {% if change.hidden %}<p class="muted">Ďalšie zmenené záznamy: {{ change.hidden }}</p>{% endif %}
+        {% if change.problem and not change.undone %}<p class="muted">{{ change.problem }}</p>{% endif %}
+      </details>
+    </td>
+    <td class="r actions">
+      {% if change.undone %}<span class="badge muted">Vrátené späť</span>
+      {% elif not change.problem %}
+      <form method="post" action="{{ P }}/historia/{{ change.id }}/vratit" class="inline">{% include "_csrf.html" %}
+        <button class="btn small" aria-label="Vrátiť späť: {{ change.label }} {{ change.subject }}">Vrátiť späť</button></form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if page > 1 or more %}
+<div class="toolbar pages">
+  <span>{% if page > 1 %}<a class="btn small" href="{{ P }}/historia?oblast={{ area|urlencode }}&amp;strana={{ page - 1 }}">Novšie</a>{% endif %}</span>
+  <span>{% if more %}<a class="btn small" href="{{ P }}/historia?oblast={{ area|urlencode }}&amp;strana={{ page + 1 }}">Staršie</a>{% endif %}</span>
+</div>
+{% endif %}
+{% else %}
+<p class="empty">Zatiaľ tu nie sú žiadne zmeny.</p>
+{% endif %}
+</div>
+{% endblock %}

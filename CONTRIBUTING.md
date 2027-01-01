@@ -35,6 +35,8 @@ Napíš, čo si robil, čo si čakal a čo sa stalo. Pomôže aj operačný syst
 
 Zmena štruktúry databázy potrebuje novú migráciu na konci zoznamu `MIGRATIONS` v `app/db.py`. Existujúce migrácie nemeň, používatelia ich už majú spustené.
 
+Zmeny v databáze firmy zapisujú triggre z `app/journal.py`, ktoré vznikajú podľa schémy, takže nová tabuľka sa zapisuje sama. Do databázy preto zapisuj cez `db.tx()` alebo `db.atomic()`. Novú adresu s formulárom, tabuľku aj stĺpec pomenuj v `app/history_labels.py`, inak zlyhá `tests/test_history.py`. Pravidlo, ktoré bráni ručnej úprave (napríklad uzavretý mesiac), doplň aj do vrátenia zmeny v `app/history.py`.
+
 Ďalšia banka je nová trieda podľa `Connector` v `app/banks.py`, doplnená do `connectors()`. Rieši iba komunikáciu s bankou. Návod, ako banku pripojiť, je šablóna v `app/templates/bank_guides/` a konektor ju uvádza v `guide`. Prístupové údaje si pýta cez `needs_client` (Client ID a Client secret) alebo `needs_token` (token z internet bankingu). Názov v `bank` určuje, pri ktorej banke sa v nastaveniach zobrazí. Testovacie prostredie tej istej banky je ďalší konektor s rovnakým `bank`, v nastaveniach sa medzi nimi prepína. Ukladanie prístupov, platieb a párovanie sú spoločné. Vývojová kópia ponúka aj testovaciu banku s vymyslenými platbami a testovacie prostredie Tatra banky, vydaná verzia nie.
 
 Ďalší digitálny poštár je nová trieda podľa `Postman` v `app/peppol.py`, doplnená do `connectors()`. Národné rozhranie SAPI-SK je spoločné v `app/sapi.py`, rozšírenia jedného poštára patria do jeho modulu, napríklad `app/verteco.py`. Návod je šablóna v `app/templates/peppol_guides/`.
