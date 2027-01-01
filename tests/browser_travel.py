@@ -232,6 +232,7 @@ def test_wrong_year_is_stopped_in_the_form(local_app, page):
     ending.fill("2026-12-10T12:00")
     assert ending.evaluate(valid)
     page.locator("[name=country]").select_option("Nemecko")
+    page.locator("[data-own-days]").click()
     back.fill("0226-12-10T12:00")
     assert not back.evaluate(valid)
     page.locator("[name=country]").select_option("")
@@ -337,3 +338,56 @@ def test_countries_follow_the_destination(local_app, page, monkeypatch):
     go("Viedeň", "Rakúsko")
     go("Žilina")
     assert page.locator("[name=country]").input_value() == ""
+
+
+def test_border_crossings_follow_the_trip(local_app, page, monkeypatch):
+    monkeypatch.setattr(exchange_rates, "for_trip", lambda currency, day: Decimal("24.357"))
+    page.goto(local_app + "/nova")
+    starts, ends = page.locator("[name=starts_at]"), page.locator("[name=ends_at]")
+    entered, back = page.locator("[name=stay_entered]"), page.locator("[name=abroad_to]")
+    clock, clock_back = page.locator("[data-clock-of=stay_entered] input").first, page.locator("[data-clock-of=abroad_to] input")
+
+    def trip(start, end):
+        for field, value in ((starts, start), (ends, end)):
+            field.fill(value)
+            field.dispatch_event("change")
+
+    def crossings():
+        return entered.first.input_value(), back.input_value()
+
+    trip("2026-11-14T08:00", "2026-11-14T18:00")
+    page.locator("[name=country]").select_option("Rakúsko")
+    assert clock.is_visible() and clock_back.is_visible() and not entered.is_visible() and not back.is_visible()
+    assert crossings() == ("2026-11-14T08:00", "2026-11-14T18:00")
+    trip("2026-11-16T07:00", "2026-11-17T19:00")
+    assert crossings() == ("2026-11-16T07:00", "2026-11-17T19:00")
+    clock.fill("09:15")
+    clock_back.fill("17:30")
+    trip("2026-11-18T07:00", "2026-11-19T19:00")  # the written times stay
+    assert crossings() == ("2026-11-18T09:15", "2026-11-19T17:30")
+    trip("2026-11-18T22:00", "2026-11-20T01:00")  # over midnight
+    assert crossings() == ("2026-11-19T09:15", "2026-11-19T17:30")
+
+    trip("2026-11-18T07:00", "2026-11-19T19:00")
+    page.locator("[data-add-stay]").click()
+    assert entered.first.is_visible() and back.is_visible() and not clock.is_visible()
+    assert entered.last.input_value() == "" and crossings() == ("2026-11-18T09:15", "2026-11-19T17:30")
+    page.locator("[data-remove-stay]").last.click()
+    assert clock.is_visible() and not entered.is_visible()
+    clock.fill("07:00")
+    page.locator("[data-add-stay]").click()
+    assert entered.first.input_value() == ""  # the added country may be the first one
+    page.locator("[data-remove-stay]").last.click()
+    assert crossings() == ("2026-11-18T07:00", "2026-11-19T17:30")
+
+    page.locator("[data-own-days]").click()
+    entered.fill("2026-11-19T06:00")
+    page.locator("[name=origin]").fill("Nitra")
+    page.locator("[name=destination]").fill("Viedeň")
+    page.locator("[name=purpose]").fill("Porada")
+    page.locator("[name=transport]").select_option("train")
+    page.locator("[name=crew]").check()
+    page.locator("form[data-travel] button.primary").click()
+    page.wait_for_url("**/cesty/1?*")
+    page.goto(local_app + "/1/upravit")
+    assert entered.is_visible() and crossings() == ("2026-11-19T06:00", "2026-11-19T17:30")  # a day of its own stays

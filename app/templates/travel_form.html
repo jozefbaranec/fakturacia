@@ -62,19 +62,23 @@
     <h2>Krajiny na ceste</h2>
     <p class="muted">Zapíš každú krajinu, cez ktorú cesta viedla, aj tranzit. Čas je prechod hranice v slovenskom čase. Pri lietadle je to odlet do krajiny a pri návrate prílet do SR.
       Za každý deň sa použije sadzba krajiny, v ktorej bolo najviac hodín.</p>
+    <p class="muted" data-days-note hidden>Dátumy sa preberajú zo začiatku a konca cesty. Predvyplnené časy uprav podľa skutočného prechodu hranice.</p>
     <div data-stays data-exchange-url="{{ P }}/cesty/kurz">
     {% for s in stays or [{'country': t.country}] %}<div class="fill-row" data-stay>
       <label><span>Krajina</span> <select name="stay_country" required><option value="">Vyber</option>{{ countries.options(s.country) }}</select></label>
-      <label><span>Vstup do krajiny</span> <input type="datetime-local" {{ moment_limits }} name="stay_entered" value="{{ s.entered }}" required></label>
+      <label data-clock-of="stay_entered" hidden><span>Vstup do krajiny <span data-day></span></span> <input type="time" disabled required></label>
+      <label data-moment><span>Vstup do krajiny</span> <input type="datetime-local" {{ moment_limits }} name="stay_entered" value="{{ s.entered }}" required></label>
       <label><span data-rate-label>Stravné na deň</span> <input name="stay_rate" value="{{ (s.rate or '')|replace('.', ',') }}" inputmode="decimal" required></label>
       <input type="hidden" name="stay_currency" value="{{ s.currency }}">
       <label data-exchange hidden><span>Kurz za 1 €</span> <input name="stay_exchange" value="{{ (s.exchange or '')|replace('.', ',') }}" inputmode="decimal"></label>
       <button type="button" class="btn small ghost danger" data-remove-stay hidden>Odobrať krajinu</button>
       <p class="muted" role="status"></p></div>{% endfor %}
     </div>
-    <div class="actions-bar"><button type="button" class="btn small" data-add-stay>Pridať ďalšiu krajinu</button></div>
+    <div class="actions-bar"><button type="button" class="btn small" data-add-stay>Pridať ďalšiu krajinu</button>
+      <button type="button" class="btn small ghost" data-own-days hidden>Hranica v iný deň</button></div>
     <div class="grid4">
-      <label class="span2">Návrat do SR <input type="datetime-local" {{ moment_limits }} name="abroad_to" value="{{ t.abroad_to }}" required></label>
+      <label class="span2" data-clock-of="abroad_to" hidden><span>Návrat do SR <span data-day></span></span> <input type="time" disabled required></label>
+      <label class="span2" data-moment>Návrat do SR <input type="datetime-local" {{ moment_limits }} name="abroad_to" value="{{ t.abroad_to }}" required></label>
       <label class="span2">Vreckové v % (nepovinné, najviac 40) <input name="pocket_percent" value="{{ ((t.pocket_percent if t.country) or pocket_percent)|replace('.', ',') }}" inputmode="decimal"></label>
     </div>
   </fieldset>
