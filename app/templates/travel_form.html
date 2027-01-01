@@ -78,6 +78,9 @@
       <label class="span2">Vreckové v % (nepovinné, najviac 40) <input name="pocket_percent" value="{{ ((t.pocket_percent if t.country) or pocket_percent)|replace('.', ',') }}" inputmode="decimal"></label>
     </div>
   </fieldset>
+  {% if trip_id is none and t.reminded %}<section class="travel-card card"><input type="hidden" name="reminded" value="1">
+    <label class="check"><input type="checkbox" name="took_place" value="1" required> Potvrdzujem, že sa cesta naozaj uskutočnila a cieľ aj účel sú správne.</label>
+    <p class="muted">Rezerva paliva nie je dôkazom cesty. Skontroluj aj časy a kilometre.</p></section>{% endif %}
   <div class="actions-bar"><button class="btn primary">Uložiť</button>
     <a class="btn ghost" href="{{ P }}/cesty{{ '/' ~ trip_id if trip_id }}">Zrušiť</a></div>
 </form>

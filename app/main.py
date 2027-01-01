@@ -1149,6 +1149,7 @@ def travel_list(request: Request, year: str = "", mesiac: str = "", osoba: str =
                   requested=bool(mesiac), total=sum((m.total for m in months), dec(0)), count=sum(len(m.trips) for m in months),
                   km=sum(m.km for m in months), to_check=sum(m.to_check for m in months),
                   fuel_use=fuel_check.of_trips([t for m in months for t in m.trips], person["id"] if person else None),
+                  fuel_gaps=fuel_check.gaps(year, person["id"] if person else None), weekdays=travel_plans.WEEKDAYS,
                   receipts_waiting=receipts.count(), has_people=any(not p["archived"] for p in travel.people()))
 
 
@@ -1536,6 +1537,8 @@ async def _trip_save(request: Request, trip_id: int | None) -> Response:
     form = await request.form()
     file = await _uploaded(form, "refuel_file")
     try:
+        if trip_id is None and form.get("reminded") and form.get("took_place") != "1":
+            raise ValueError("Potvrď, že sa cesta naozaj uskutočnila a cieľ aj účel sú správne.")
         if trip_id is None and form.getlist("receipts"):
             saved = await run_in_threadpool(receipts.create_trip, form, file)
         else:
@@ -1692,9 +1695,29 @@ def _ids(text: str) -> list[int]:
     return [int(i) for i in text.split(",") if i.isdecimal()]
 
 
+def _forgotten_trip(request: Request, day: str, vehicle_id: int, route_id: str, home: str) -> HTMLResponse:
+    """Only what the user chose is filled in, never another destination or purpose."""
+    vehicle = next((v for v in travel.vehicles() if v["id"] == vehicle_id), None)
+    route = next((r for r in travel.routes() if str(r["id"]) == route_id), None)
+    if not vehicle or route_id and not route:
+        raise HTTPException(404, "Vozidlo alebo častá trasa neexistuje")
+    values = {"origin": home, "starts_at": f"{day}T08:00", "ends_at": f"{day}T16:00"}
+    stays = []
+    if route:
+        values = {k: route[k] for k in ("origin", "destination", "country", "purpose", "km", "special_km")} | {
+            "starts_at": f"{day}T{route['leaves_at'] or '08:00'}", "ends_at": f"{day}T{route['returns_at'] or '16:00'}"}
+        if route["country"]:
+            stays = [{"country": route["country"], "entered": f"{day}T{route['border_out']}" if route["border_out"] else ""}]
+            values["abroad_to"] = f"{day}T{route['border_back']}" if route["border_back"] else ""
+    offer = receipts.offer([], home, day, day)
+    return _trip_form(request, None, offer.values | values | {"transport": travel.PRIVATE_CAR, "vehicle_id": vehicle_id, "fuel_source": "statistics", "reminded": "1"},
+                      {vehicle["person_id"]}, receipts=offer.receipts, fuel=offer.fuel, taken=set(), stays=stays)
+
+
 @app.get("/cesty/nova", response_class=HTMLResponse)
-def trip_new(request: Request, mesiac: str = "", kopia: int | None = None, blocky: str = ""):
-    """blocky: ids of waiting receipts, the trip is proposed from them"""
+def trip_new(request: Request, mesiac: str = "", kopia: int | None = None, blocky: str = "", den: date | None = None, vozidlo: int | None = None, trasa: str = ""):
+    """blocky: ids of waiting receipts, the trip is proposed from them. den, vozidlo, trasa: a forgotten trip the user remembered
+    by the spare fuel, trasa is empty when it was not one of the frequent routes"""
     people = [p for p in travel.people() if not p["archived"]]
     if not people:
         return redirect("/cesty/udaje", err="Najprv pridaj aspoň jednu osobu, ktorá chodí na cesty.")
@@ -1712,6 +1735,8 @@ def trip_new(request: Request, mesiac: str = "", kopia: int | None = None, block
             return _trip_form(request, None, offer.values, offer.crew or alone, offer.refuels, receipts=offer.receipts, fuel=offer.fuel,
                               taken=offer.taken, seen=offer.seen, arrival=offer.arrival)
         return redirect("/cesty/blocky", err="Vybrané bločky už nečakajú alebo nemajú dátum.")
+    if den and vozidlo is not None:
+        return _forgotten_trip(request, den.isoformat(), vozidlo, trasa, home)
     today = date.today().isoformat()
     day = f"{_travel_month(mesiac)}-01" if mesiac and mesiac != today[:7] else today
     offer = receipts.offer([], home, day, day)
