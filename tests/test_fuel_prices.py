@@ -2,6 +2,7 @@ import json
 from datetime import date
 
 import pytest
+from starlette.datastructures import FormData
 
 from app import db, fuel_prices, profiles, travel
 from app.main import app
@@ -83,3 +84,46 @@ def test_price_for_the_form(tmp_path, monkeypatch, office):
     assert client.get(url + "2026-12-10").json()["chosen"] == "1,542"
     assert "ešte nezverejnil" in client.get(url + "2026-12-20").json()["error"]
     assert client.get("/p/firma/cesty/cena-paliva?vozidlo=99&den=2026-12-10").status_code == 404
+
+
+def test_failure_is_remembered_for_a_short_time(monkeypatch):
+    asked, now = [], [1000.0]
+
+    def download(year):
+        asked.append(year)
+        raise OSError("offline")
+    monkeypatch.setattr(fuel_prices, "_cache", {})
+    monkeypatch.setattr(fuel_prices, "_download", download)
+    monkeypatch.setattr(fuel_prices.time, "monotonic", lambda: now[0])
+
+    def fails(year=2026):
+        with pytest.raises(fuel_prices.PriceError, match="nepodarilo načítať"):
+            fuel_prices.weeks(year)
+    fails(), fails(), fails(2025)  # an office that does not answer has no other year either
+    assert asked == [2026]
+    now[0] += fuel_prices.FAILED_TTL
+    fails()
+    fuel_prices.retry()
+    fails()
+    assert asked == [2026] * 3
+
+
+def test_last_refuelling_when_the_office_is_down(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(fuel_prices, "_cache", {})
+    monkeypatch.setattr(fuel_prices, "_download", lambda year: (_ for _ in ()).throw(OSError("offline")))
+    token = db.use(profiles.create("Firma", "firma").path)
+    try:
+        person = travel.save_person(None, {"name": "Jana Vymyslená", "role": "employee"})
+        car = travel.save_vehicle(None, {"person_id": str(person), "name": "Auto", "plate": "BL000XX", "kind": "car", "fuel": "petrol",
+                                         "norm": "single", "consumption": "6"})
+        travel.save(None, FormData([("starts_at", "2026-11-10T08:00"), ("ends_at", "2026-11-10T16:00"), ("origin", "Nitra"), ("destination", "Trnava"),
+                                    ("purpose", "Servis"), ("transport", "private_car"), ("vehicle_id", str(car)), ("km", "100"), ("crew", str(person)),
+                                    ("fuel_source", "receipt"), ("refuel_on", "2026-11-10"), ("refuel_price", "1,4"), ("refuel_quantity", "40")]))
+    finally:
+        db.release(token)
+    client = FormClient(app, base_url="http://127.0.0.1")
+    url = f"/p/firma/cesty/cena-paliva?vozidlo={car}&den="
+    after, before = client.get(url + "2026-12-10").json(), client.get(url + "2026-11-01").json()
+    assert after["error"] and after["refuels"] == [{"box": "refuels", "id": 1, "label": "10.11.2026 po 1,4 €"}]
+    assert before["refuels"] == []  # a later one does not prove the price

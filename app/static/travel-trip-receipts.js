@@ -104,6 +104,9 @@ const travelReceipts = (() => {
     seen.textContent = found.seen;
     seen.hidden = !found.seen;
     if (refill) fill(found);
+    const late = section.querySelector("[data-arrival]");
+    Object.assign(late.dataset, { arrival: found.arrival, place: found.values.destination || "" });
+    late.dispatchEvent(new Event("arrival"));
   }
 
   form.addEventListener("change", ({ target }) => {

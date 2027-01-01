@@ -19,6 +19,14 @@ def no_release_check(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_failed_prices(monkeypatch):
+    """A failed download of fuel prices in one test must not silence the next one."""
+    from app import fuel_prices
+
+    monkeypatch.setattr(fuel_prices, "_failed", {})
+
+
+@pytest.fixture(autouse=True)
 def system_commands(monkeypatch, tmp_path_factory):
     """Tests must not touch the scheduler of this computer. Returns the commands it would get."""
     from app import schedule

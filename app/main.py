@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette._utils import get_route_path
 from starlette.websockets import WebSocket
 
-from . import (ai, backups, bank_payments, banks, db, exchange_rates, feedback, fuel_prices, gmail, holidays, invoices, languages, licensing, logbook, logo, mailer,
+from . import (ai, backups, bank_payments, banks, db, exchange_rates, feedback, fuel_check, fuel_prices, gmail, holidays, invoices, languages, licensing, logbook, logo, mailer,
                payment_qr, pdf,
                peppol, peppol_invoices, places, profiles, receipts, received, registry, scanner, schedule, settings_rows, statement, travel, travel_export, travel_plans, ubl, ubl_diff,
                updates, validate, vat, version, vies, xlsx)
@@ -1148,7 +1148,24 @@ def travel_list(request: Request, year: str = "", mesiac: str = "", osoba: str =
     return render(request, "travel.html", months=months, travellers=travellers, person=person, year=year, years=sorted(years, reverse=True), opened=opened,
                   requested=bool(mesiac), total=sum((m.total for m in months), dec(0)), count=sum(len(m.trips) for m in months),
                   km=sum(m.km for m in months), to_check=sum(m.to_check for m in months),
+                  fuel_use=fuel_check.of_trips([t for m in months for t in m.trips], person["id"] if person else None),
                   receipts_waiting=receipts.count(), has_people=any(not p["archived"] for p in travel.people()))
+
+
+@app.post("/cesty/hromadne")
+async def travel_bulk(request: Request):
+    form = await request.form()
+    try:
+        trips = await run_in_threadpool(travel.chosen_trips, form.getlist("trips"))
+        if form.get("akcia") == "zmazat":
+            returned = await run_in_threadpool(receipts.delete_trips, trips)
+            msg = f"Zmazané cesty: {len(trips)}" + (f". Doklady vrátené medzi čakajúce bločky: {returned}" if returned else "")
+        else:
+            await run_in_threadpool(travel.change_trips, trips, form)
+            msg = f"Zmenené cesty: {len(trips)}"
+    except ValueError as e:
+        return redirect(f"/cesty?mesiac={_travel_month(str(form.get('mesiac') or date.today().isoformat()[:7]))}", err=str(e))
+    return redirect(f"/cesty?mesiac={trips[-1].month}", msg=msg)
 
 
 @app.post("/cesty/mesiac/{month}/uzavriet")
@@ -1367,7 +1384,8 @@ async def trip_rides_add(request: Request, trip_id: int):
 def _plan_page(request: Request, values: dict, found: travel_plans.Overview | None = None, chosen: set[str] = frozenset(), **ctx) -> HTMLResponse:
     """values: settings with the period, chosen: the days and trips from receipts to mark, given: what the user filled in for them"""
     ctx = {"given": {}, "shown": ""} | ctx
-    return render(request, "travel_plan.html", t=values, lists={k: values.get(k) or [] for k in ("crew", "weekdays", "holidays")},
+    no_agreement = bool(found) and any(str(v["id"]) in found.vehicle_ids and not v["agreed_on"] for v in travel.vehicles())
+    return render(request, "travel_plan.html", t=values, no_agreement=no_agreement, other_routes=any(values.get(k) for k in travel_plans.ROUTES), lists={k: values.get(k) or [] for k in ("crew", "weekdays", "holidays")},
                   found=found, days=found.days if found else [], chosen=chosen, saved=travel_plans.plans(), plans=travel_plans, holidays=holidays, routes=travel.routes(),
                   people=[p for p in travel.people() if not p["archived"]], vehicles=[v for v in travel.vehicles() if not v["archived"]],
                   prices_page=fuel_prices.PAGE, pocket_percent=db.get_settings()["travel_pocket_percent"], **ctx)
@@ -1384,7 +1402,9 @@ def plan_page(request: Request, pouzit: int | None = None):
         plan = next((p for p in travel_plans.plans() if p["id"] == pouzit), None)
         if not plan:
             raise HTTPException(404, "Nastavenie neexistuje")
-        return _plan_page(request, plan["settings"] | period)
+        gone = travel_plans.missing_routes(plan["settings"])
+        err = f"Niektorá častá trasa už neexistuje. Skontroluj dni: {', '.join(travel_plans.WEEKDAYS[int(k[-1])] for k in gone)}." if gone else ""
+        return _plan_page(request, plan["settings"] | period, **({"err": err} if err else {}))
     return _plan_page(request, period | {"leaves_at": "08:00", "returns_at": "16:00", "origin": db.get_settings()["company_city"],
                                          "holidays": ["sk"], "crew": [str(people[0]["id"])] if len(people) == 1 else []})
 
@@ -1396,6 +1416,8 @@ async def plan_submit(request: Request):
     shown, err, wanted = travel_plans.fingerprint(form), "", set(form.getlist("days")) | set(form.getlist("extras"))
     same = form.get("shown") == shown
     source = {"ceny-urad": travel_plans.OFFICE, "ceny-blocky": travel_plans.REFUELS}.get(form.get("akcia"), travel_plans.AUTO)
+    if source == travel_plans.OFFICE:
+        fuel_prices.retry()
     if form.get("akcia") == "vytvorit":
         if same:
             try:
@@ -1413,7 +1435,7 @@ async def plan_submit(request: Request):
         return _plan_page(request, values, err="V tomto období taký deň nie je.")
     unpriced = await run_in_threadpool(travel_plans.keep_prices, found, form, source != travel_plans.AUTO) if same else set()
     free = {d.id for d in found.days if not d.skipped} | {e.id for e in found.extras if not e.problem}
-    ready = {d.id for d in found.days if d.id in free and not d.conflict and (d.price or values["transport"] != travel.PRIVATE_CAR)}
+    ready = {d.id for d in found.days if d.sure and (d.price or not d.vehicle_id)}
     ready |= {e.id for e in found.extras if e.complete}
     if source != travel_plans.AUTO:
         wanted |= ready & unpriced  # not marked until now only because of the price
@@ -1434,7 +1456,7 @@ def travel_fuel_price(vozidlo: int, den: date):
     try:
         return fuel_prices.on_day(vehicle["fuel"], den)
     except fuel_prices.PriceError as e:
-        return {"error": str(e), "options": [], "chosen": ""}
+        return {"error": str(e), "options": [], "chosen": "", "refuels": travel_plans.last_refuels(vozidlo, den)}
 
 
 @app.get("/cesty/krajiny")
@@ -1521,8 +1543,10 @@ async def _trip_save(request: Request, trip_id: int | None) -> Response:
     except ValueError as e:
         crew, chosen = ({int(i) for i in form.getlist(k) if i.isdigit()} for k in ("crew", "refuels"))
         offered, fuel = ([int(i) for i in form.getlist(k) if i.isdigit()] for k in ("offered", "offered_fuel"))
-        return _trip_form(request, trip_id, dict(form), crew, chosen, err=str(e), taken=set(form.getlist("receipts")), stays=travel.stay_rows(form),
-                          receipts=receipts.waiting(offered) if offered else [], fuel=receipts.waiting(fuel) if fuel else [])
+        near, taken = receipts.waiting(offered) if offered else [], set(form.getlist("receipts"))
+        return _trip_form(request, trip_id, dict(form), crew, chosen, err=str(e), taken=taken, stays=travel.stay_rows(form), receipts=near,
+                          arrival=receipts.arrival([r for r in near if str(r.row["id"]) in taken], str(form.get("destination") or "")),
+                          fuel=receipts.waiting(fuel) if fuel else [])
     if trip_id is None and form.getlist("receipts"):
         left = await run_in_threadpool(lambda: len(receipts.suggestions(receipts.waiting(), db.get_settings()["company_city"])))
         if left:  # straight to the next one
@@ -1686,12 +1710,12 @@ def trip_new(request: Request, mesiac: str = "", kopia: int | None = None, block
         offer = receipts.offer(_ids(blocky), home, whole=True)
         if offer.taken:
             return _trip_form(request, None, offer.values, offer.crew or alone, offer.refuels, receipts=offer.receipts, fuel=offer.fuel,
-                              taken=offer.taken, seen=offer.seen)
+                              taken=offer.taken, seen=offer.seen, arrival=offer.arrival)
         return redirect("/cesty/blocky", err="Vybrané bločky už nečakajú alebo nemajú dátum.")
     today = date.today().isoformat()
     day = f"{_travel_month(mesiac)}-01" if mesiac and mesiac != today[:7] else today
     offer = receipts.offer([], home, day, day)
-    return _trip_form(request, None, offer.values | {"starts_at": f"{day}T08:00", "ends_at": f"{day}T16:00", "origin": home}, alone,
+    return _trip_form(request, None, offer.values | {"starts_at": f"{day}T08:00", "ends_at": f"{day}T16:00", "origin": home, "fuel_source": "statistics"}, alone,
                       receipts=offer.receipts, fuel=offer.fuel, taken=set())
 
 
@@ -1705,8 +1729,9 @@ def trip_receipts(request: Request, blocky: str = "", od: date | None = None, do
 
     def rows(found: list[receipts.Receipt], name: str) -> str:
         return render(request, "_trip_receipts.html", receipts=found, offered=name, taken=offer.taken, t=offer.values).body.decode()
-    return JSONResponse({"rows": rows(offer.receipts, "offered"), "fuel": rows(offer.fuel, "offered_fuel"), "values": offer.values if offer.taken else {}, "crew": sorted(offer.crew),
-                         "refuels": sorted(offer.refuels), "seen": offer.seen})
+    values = {"fuel_source": "statistics"} | offer.values if offer.taken else {}
+    return JSONResponse({"rows": rows(offer.receipts, "offered"), "fuel": rows(offer.fuel, "offered_fuel"), "values": values, "crew": sorted(offer.crew),
+                         "refuels": sorted(offer.refuels), "seen": offer.seen, "arrival": offer.arrival})
 
 
 @app.post("/cesty/nova")

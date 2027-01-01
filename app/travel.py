@@ -11,12 +11,13 @@ import re
 import sqlite3
 from calendar import monthrange
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from functools import cached_property
 from hashlib import sha256
 
 from PIL import Image, ImageOps, UnidentifiedImageError
+from starlette.datastructures import FormData
 
 from . import db, places
 from . import travel_rules as rules
@@ -155,6 +156,7 @@ def delete_vehicle(vehicle_id: int) -> None:
 
 # ---------- frequent routes ----------
 
+ROUTE_TIMES = {"leaves_at": "Odchod", "returns_at": "Návrat", "border_out": "Odchod zo SR", "border_back": "Návrat do SR"}
 PRIORITIES = {1: "Vysoká", 2: "Bežná", 3: "Nízka"}
 
 
@@ -172,8 +174,8 @@ def save_route(route_id: int | None, form) -> int:
     if form.get("vehicle_id"):
         chosen = _choice(form, "vehicle_id", {str(v["id"]) for v in vehicles()}, "Vozidlo")
         vehicle = next(v for v in vehicles() if str(v["id"]) == chosen)
-    km = _km(form, "km", "Kilometre") if _text(form, "km") else 0
-    special = _km(form, "special_km", "Z toho v meste alebo po diaľnici") if _text(form, "special_km") else 0
+    km = whole_km(form, "km", "Kilometre") if _text(form, "km") else 0
+    special = whole_km(form, "special_km", "Z toho v meste alebo po diaľnici") if _text(form, "special_km") else 0
     if special > km:
         raise ValueError("Kilometrov v meste alebo po diaľnici nemôže byť viac ako všetkých.")
     return write("travel_routes", route_id, {
@@ -181,7 +183,20 @@ def save_route(route_id: int | None, form) -> int:
         "origin": _required(form, "origin", "Odkiaľ"), "destination": _required(form, "destination", "Kam"),
         "purpose": _text(form, "purpose"), "vehicle_id": vehicle["id"] if vehicle else None, "km": km,
         "special_km": special if vehicle and rules.NORMS[vehicle["norm"]].special else 0,
-        "country": _text(form, "country")})
+        "country": _text(form, "country"), **_route_times(form)})
+
+
+def _route_times(form) -> dict:
+    found = {}
+    for key, label in ROUTE_TIMES.items():
+        value = _text(form, key)
+        if value and key.startswith("border") and not _text(form, "country"):
+            raise ValueError("Krajina: pri čase prechodu hranice vyber krajinu cieľa.")
+        try:
+            found[key] = time.fromisoformat(value).isoformat("minutes") if value else ""
+        except ValueError as e:
+            raise ValueError(f"{label}: zadaj čas.") from e
+    return found
 
 
 def route_of(trip: Trip) -> dict | None:
@@ -189,7 +204,10 @@ def route_of(trip: Trip) -> dict | None:
     row = {k: trip.row[k] for k in ("origin", "destination", "vehicle_id", "km", "special_km", "country")}
     if any(all(r[k] == v for k, v in row.items()) for r in routes()):
         return None
-    return row | {"purpose": trip.row["purpose"], "priority": 2}
+    times = {"leaves_at": trip.starts_at[11:], "returns_at": trip.ends_at[11:], "border_out": "", "border_back": ""}
+    if len(trip.stays) == 1 and trip.stays[0]["entered"][:10] == trip.starts_at[:10] and trip.abroad_to[:10] == trip.ends_at[:10]:
+        times |= {"border_out": trip.stays[0]["entered"][11:], "border_back": trip.abroad_to[11:]}
+    return row | times | {"purpose": trip.row["purpose"], "priority": 2}
 
 
 def add_route(trip: Trip) -> None:
@@ -552,7 +570,7 @@ def _moment(form, key: str, label: str) -> datetime:
     return moment.replace(second=0, microsecond=0, tzinfo=None)
 
 
-def _km(form, key: str, label: str) -> int:
+def whole_km(form, key: str, label: str) -> int:
     try:
         km = dec(form.get(key))
     except ValueError as e:
@@ -630,11 +648,11 @@ def _drive_values(form, crew: list[int], known: dict) -> dict:
         raise ValueError("Vozidlo: vyber súkromné vozidlo.")
     if vehicle["person_id"] not in crew:
         raise ValueError(f"Náhrada za vozidlo patrí osobe {known[vehicle['person_id']]['name']}, preto musí byť v posádke.")
-    km, special = _km(form, "km", "Kilometre"), 0
+    km, special = whole_km(form, "km", "Kilometre"), 0
     if not km:
         raise ValueError("Kilometre: zadaj, koľko kilometrov cesta mala.")
     if rules.NORMS[vehicle["norm"]].special:
-        special = _km(form, "special_km", "Z toho v meste alebo po diaľnici")
+        special = whole_km(form, "special_km", "Z toho v meste alebo po diaľnici")
         if special > km:
             raise ValueError("Kilometrov v meste alebo po diaľnici nemôže byť viac ako všetkých.")
     source = _choice(form, "fuel_source", FUEL_SOURCES, "Zdroj ceny paliva")
@@ -707,6 +725,46 @@ def _current_trip(trip: Trip) -> Trip:
 
 
 @db.atomic()
+def _as_form(trip: Trip) -> dict:
+    """The stored trip as its form sends it, lists for what repeats."""
+    statistics = trip.fuel_source == "statistics"
+    return {k: str(v) for k, v in trip.row.items() if k not in ("id", "vehicle_json", "stays_json", "vehicle_id", "trailer")} | {
+        "vehicle_id": str(trip.vehicle_id or ""), "trailer": str(trip.trailer), "fuel_prices": trip.fuel_prices if statistics else "",
+        "crew": [str(p["id"]) for p in trip.crew], "refuels": [str(r["id"]) for r in trip.refuels],
+        **{f"stay_{k}": [str(s[k]) for s in trip.stays] for k in STAY}}
+
+
+BULK = ("purpose", "leaves_at", "returns_at", "km", "special_km")
+
+
+def chosen_trips(ids: list[str]) -> list[Trip]:
+    found = [t for i in dict.fromkeys(ids) if i.isdecimal() and (t := load(int(i)))]
+    if not found:
+        raise ValueError("Označ aspoň jednu cestu.")
+    if len(found) != len(set(ids)):
+        raise ValueError("Niektorá z ciest už neexistuje. Obnov stránku.")
+    return found
+
+
+@db.atomic()
+def change_trips(trips: list[Trip], form) -> None:
+    """The same change of more trips, an empty field keeps what they have. Nothing is saved when one of them refuses it."""
+    new = {k: value for k in BULK if (value := _text(form, k))}
+    if not new:
+        raise ValueError("Vyplň aspoň jeden údaj, ktorý chceš zmeniť.")
+    for trip in trips:
+        try:
+            values = _as_form(trip) | {k: new[k] for k in ("purpose", "km", "special_km") if k in new}
+            if trip.transport != PRIVATE_CAR and ("km" in new or "special_km" in new):
+                raise ValueError("Kilometre sa dajú zmeniť iba pri súkromnom vozidle.")
+            for key, clock in (("starts_at", "leaves_at"), ("ends_at", "returns_at")):
+                if clock in new:
+                    values[key] = f"{values[key][:10]}T{new[clock]}"
+            save(trip.id, FormData([(k, v) for k, value in values.items() for v in (value if isinstance(value, list) else [value])]))
+        except ValueError as e:
+            raise ValueError(f"{trip.start:%d.%m.%Y}, {trip.destination}: {e}") from e
+
+
 def delete(trip: Trip) -> None:
     trip = _current_trip(trip)
     for document in trip.documents:

@@ -1,4 +1,4 @@
-"""Regular trips without documents: the same trip on chosen days of the week. The user first sees the days and
+"""Regular trips without documents: the same trip on chosen days of the week, on some of them another frequent route. The user first sees the days and
 confirms those on which the trip took place, only then the trips are saved. The settings are kept for the next month.
 
 The waiting receipts (app/receipts.py) are shown with the days they prove. Those from other days or places are offered
@@ -16,7 +16,7 @@ from datetime import date, datetime, time, timedelta
 
 from starlette.datastructures import FormData
 
-from . import db, exchange_rates, fuel_prices, holidays, logbook, receipts, travel
+from . import db, exchange_rates, fuel_prices, holidays, logbook, places, receipts, travel
 from .calc import dec
 from .invoices import _iso_date
 from .receipts import Receipt, Suggestion
@@ -27,6 +27,7 @@ MAX_DAYS = 366
 MAX_NIGHTS = 30
 _TEXTS = ("origin", "destination", "purpose", "transport", "note", "vehicle_id", "km", "special_km", "trailer", "leaves_at", "returns_at",
           "nights", "country", "abroad_rate", "pocket_percent", "border_out", "border_back")
+ROUTES = tuple(f"route_{n}" for n in range(7))  # by the day of the week: id of a frequent route instead of the main one
 _LISTS = ("crew", "weekdays", "holidays")
 # where the prices of the fuel come from
 AUTO, OFFICE, REFUELS, NO_PRICES = "auto", "office", "refuels", ""
@@ -70,6 +71,9 @@ class Day:
     receipts: list[Receipt] = field(default_factory=list)   # added to the trip when it is created
     to_check: list[Receipt] = field(default_factory=list)   # of that day, but the user has to look at them first
     conflict: str = ""         # a receipt from another town
+    fuel_town: str = ""        # fuel from another town: bought on the way, or the trip was there
+    late: str = ""             # a receipt proves that the trip started earlier
+    unagreed: bool = False     # before the agreement on the use of the vehicle
     receipt_price: bool = False
     refuel: Refuel | None = None   # an earlier one the price is from
 
@@ -78,8 +82,22 @@ class Day:
         return self.day.isoformat()
 
     @property
+    def vehicle_id(self) -> str:
+        """Of the private vehicle, the routes of one list can have different ones."""
+        return self.values["vehicle_id"] if self.values and self.values["transport"] == PRIVATE_CAR else ""
+
+    @property
     def weekday(self) -> str:
         return WEEKDAYS[self.day.weekday()]
+
+    @property
+    def weekend(self) -> bool:
+        return self.day.weekday() > 4
+
+    @property
+    def sure(self) -> bool:
+        """Can be marked without asking the user."""
+        return not (self.skipped or self.conflict or self.fuel_town or self.weekend or self.unagreed)
 
     @property
     def version(self) -> str:
@@ -97,6 +115,8 @@ class Extra:
     price: str = ""
     note: str = ""
     refuel: Refuel | None = None
+    instead: bool = False    # of a regular trip on that day, the user has to choose
+    unagreed: bool = False   # as in Day
 
     @property
     def day(self) -> date:
@@ -111,6 +131,10 @@ class Extra:
         return _receipt_version(self.suggestion.receipts)
 
     @property
+    def arrival(self) -> str:
+        return receipts.arrival(self.suggestion.receipts, self.values["destination"])
+
+    @property
     def private(self) -> bool:
         return self.values["transport"] == PRIVATE_CAR
 
@@ -121,7 +145,7 @@ class Extra:
     @property
     def complete(self) -> bool:
         """Can be marked without asking the user for anything."""
-        return not (self.problem or self.rest) and bool(self.values["purpose"] and (self.values["km"] or not self.private)
+        return not (self.problem or self.rest or self.instead or self.unagreed) and bool(self.values["purpose"] and (self.values["km"] or not self.private)
                                                         and (self.price or not self.needs_price))
 
 
@@ -132,18 +156,66 @@ class Overview:
     left: int = 0  # other waiting receipts of the period and those without a day
 
     @property
+    def routes(self) -> set[tuple[str, str]]:
+        return {(d.values["origin"], d.values["destination"]) for d in self.days if d.values}
+
+    @property
+    def vehicle_ids(self) -> set[str]:
+        """Private vehicles of the regular trips."""
+        return {d.vehicle_id for d in self.days if d.vehicle_id and not d.skipped}
+
+    @property
+    def weeks(self) -> list[tuple[str, list[Day]]]:
+        """Working days by the week."""
+        found: dict[date, list[Day]] = {}
+        for row in self.days:
+            if not row.weekend:
+                found.setdefault(row.day - timedelta(days=row.day.weekday()), []).append(row)
+        return [(f"{monday:%d.%m.} – {monday + timedelta(days=4):%d.%m.%Y}", rows) for monday, rows in found.items()]
+
+    @property
+    def weekends(self) -> list[Day]:
+        return [d for d in self.days if d.weekend]
+
+    @property
     def with_receipts(self) -> bool:
         return bool(self.extras or self.left or any(d.receipts or d.to_check for d in self.days))
 
 
 def settings(form) -> dict:
     """Everything except the period, as it is stored."""
-    return {k: (form.get(k) or "").strip() for k in _TEXTS} | {k: sorted(set(form.getlist(k))) for k in _LISTS}
+    lists = {k: sorted(set(form.getlist(k))) for k in _LISTS}
+    return {k: (form.get(k) or "").strip() for k in _TEXTS} | lists | {
+        k: (form.get(k) or "").strip() if k[-1] in lists["weekdays"] else "" for k in ROUTES}
 
 
 def fingerprint(form) -> str:
     """Tells whether the days on the screen still belong to the settings."""
-    return db.dumps(settings(form) | {k: form.get(k) or "" for k in ("first", "last")})
+    values = settings(form)
+    chosen = {values[k] for k in ROUTES if values[k]}
+    # a route can be changed on another page in the meantime
+    routes = [{k: v for k, v in r.items() if k != "trips"} for r in travel.routes() if str(r["id"]) in chosen] if chosen else []
+    return db.dumps(values | {k: form.get(k) or "" for k in ("first", "last")} | {"routes": sorted(routes, key=lambda r: r["id"])})
+
+
+def missing_routes(values: dict) -> list[str]:
+    """Keys of the settings with a frequent route that was deleted."""
+    known = {str(r["id"]) for r in travel.routes()}
+    return [k for k in ROUTES if values.get(k) and values[k] not in known]
+
+
+def _of_route(values: dict, route: dict) -> dict:
+    """The main trip changed to another route. What the route does not know stays, but never the distance or the border of another one."""
+    if not route["country"] and len(abroad := places.countries(route["destination"])) == 1:
+        route = route | {"country": abroad[0]}  # saved without it, the trip must not count as one in Slovakia
+    if route["country"] != values["country"]:
+        values |= {"abroad_rate": "", "border_out": "", "border_back": ""}
+        if not values["country"]:
+            values["pocket_percent"] = db.get_settings()["travel_pocket_percent"]
+    values |= {k: route[k] for k in ("origin", "destination", "country")} | {k: route[k] for k in ("purpose", *travel.ROUTE_TIMES) if route[k]}
+    if route["vehicle_id"]:
+        values |= {"transport": PRIVATE_CAR, "vehicle_id": str(route["vehicle_id"])}
+    return values | {"km": str(route["km"] or ""), "special_km": str(route["special_km"] or "")}
 
 
 def _clock(form, key: str, label: str) -> time:
@@ -153,8 +225,20 @@ def _clock(form, key: str, label: str) -> time:
         raise ValueError(f"{label}: zadaj čas.") from e
 
 
-def _trip_values(form, day: date) -> FormData:
-    """The day as the form of a single trip."""
+def _trip_values(form, day: date, routes: dict[str, dict]) -> FormData:
+    """The day as the form of a single trip. routes: the frequent ones by the id"""
+    chosen = settings(form)
+    if not (route_id := chosen[ROUTES[day.weekday()]]):
+        return _values_of(chosen, day)
+    if not (route := routes.get(route_id)):
+        raise ValueError(f"Trasa pre {WEEKDAYS[day.weekday()]} už neexistuje. Vyber inú.")
+    try:
+        return _values_of(_of_route(chosen, route), day)
+    except ValueError as e:
+        raise ValueError(f"Trasa {route['origin']} – {route['destination']}: {e} Údaje trasy upravíš v časti Ľudia, vozidlá a sadzby.") from e
+
+
+def _values_of(form: dict, day: date) -> FormData:
     nights = form.get("nights") or "0"
     if not nights.isdecimal() or int(nights) > MAX_NIGHTS:
         raise ValueError(f"Počet nocí: zadaj číslo od 0 do {MAX_NIGHTS}.")
@@ -162,7 +246,7 @@ def _trip_values(form, day: date) -> FormData:
 
     def moment(on: date, key: str, label: str) -> str:
         return datetime.combine(on, _clock(form, key, label)).isoformat(timespec="minutes")
-    values = settings(form) | {"starts_at": moment(day, "leaves_at", "Odchod"), "ends_at": moment(back, "returns_at", "Návrat"),
+    values = {k: v for k, v in form.items() if k not in ROUTES} | {"starts_at": moment(day, "leaves_at", "Odchod"), "ends_at": moment(back, "returns_at", "Návrat"),
                                "fuel_source": "statistics"}
     if country := values["country"]:
         known = travel.COUNTRIES.get(country)
@@ -201,9 +285,27 @@ def _refuels(vehicle_id: str, waiting: list[Receipt]) -> list[Refuel]:
     """The oldest first. Of the waiting receipts only those that need no check and are not offered to a stored trip."""
     found = [Refuel(date.fromisoformat(r["fueled_on"]), r["price"], r["id"]) for r in reversed(travel.refuels()) if str(r["vehicle_id"]) == vehicle_id]
     private = {"transport": PRIVATE_CAR, "vehicle_id": vehicle_id}
+    stored = {r["sha256"] for r in travel.rows("SELECT sha256 FROM travel_refuels")}  # also receipts that still suggest a trip
     found += [Refuel(date.fromisoformat(r.form["issued_on"]), r.form["refuel_price"], receipt=r) for r in waiting
-              if r.form["kind"] == FUEL and receipts.without_trip(r) and _attachable(r, private)]
+              if r.form["kind"] == FUEL and r.row["sha256"] not in stored and receipts.without_trip(r) and _attachable(r, private)]
     return sorted(found, key=lambda r: r.day)
+
+
+def last_refuels(vehicle_id: int, day: date) -> list[dict]:
+    """For the form of one trip when the office has no price: the last refuelling and the last stored one, the better first.
+    box: the field that chooses it."""
+    found = [r for r in reversed(_refuels(str(vehicle_id), receipts.waiting())) if r.day <= day]
+    best = found[:1]
+    if best and not best[0].refuel_id:
+        best += [r for r in found if r.refuel_id][:1]
+    return [{"box": "receipts" if r.receipt else "refuels", "id": r.receipt.row["id"] if r.receipt else r.refuel_id,
+             "label": f"{r.day:%d.%m.%Y} po {r.price.replace('.', ',')} €"} for r in best]
+
+
+def _unagreed(vehicle_id: str, day: date) -> bool:
+    """A missing date of the agreement is told once for the whole list."""
+    agreed = next((v["agreed_on"] for v in travel.vehicles() if str(v["id"]) == str(vehicle_id)), "")
+    return bool(agreed) and day.isoformat() < agreed
 
 
 def _use_last_refuel(row: Day | Extra, refuels: list[Refuel]) -> bool:
@@ -259,9 +361,9 @@ def propose(form, source: str = AUTO, waiting: list[Receipt] | None = None) -> l
     source: of the fuel prices, AUTO is the office and the last refuelling when it does not answer."""
     days, found = _dates(form)
     closed = {r["month"] for r in travel.rows("SELECT month FROM travel_closed_months")}
-    until, wrong = "", []
+    until, wrong, routes = "", [], {str(r["id"]): r for r in travel.routes()}
     for day in days:
-        row = Day(day, values=_trip_values(form, day))
+        row = Day(day, values=_trip_values(form, day, routes))
         found.append(row)
         month = row.values["ends_at"][:7]
         if month in closed:
@@ -281,10 +383,15 @@ def propose(form, source: str = AUTO, waiting: list[Receipt] | None = None) -> l
             continue
         until = row.values["ends_at"]
     offered = [r for r in found if not r.skipped]
+    by_vehicle: dict[str, list[Day]] = {}
+    for row in offered:
+        if row.vehicle_id:
+            row.unagreed = _unagreed(row.vehicle_id, row.day)
+            by_vehicle.setdefault(row.vehicle_id, []).append(row)
     if wrong and not offered:
         raise ValueError(wrong[0].skipped)  # the same for all, so a mistake in the settings
-    if offered and form.get("transport") == PRIVATE_CAR:
-        _fill_prices(offered, form.get("vehicle_id"), source, receipts.waiting() if waiting is None else waiting)
+    for vehicle_id, mine in by_vehicle.items():
+        _fill_prices(mine, vehicle_id, source, receipts.waiting() if waiting is None else waiting)
     return sorted(found, key=lambda r: r.day)
 
 
@@ -306,8 +413,9 @@ def _attachable(receipt: Receipt, form) -> bool:
     return form.get("transport") == logbook.COMPANY_CAR and f["vehicle_id"].startswith("car:") and bool(f["amount"])
 
 
-def _add_receipts(row: Day, waiting: list[Receipt], form) -> None:
+def _add_receipts(row: Day, waiting: list[Receipt]) -> None:
     """Receipts from the time of the trip. One from another town means that the regular trip probably did not take place."""
+    form = row.values
     first, last = row.values["starts_at"][:10], row.values["ends_at"][:10]
     mine = [r for r in waiting if first <= receipts.period(r)[0] and receipts.period(r)[1] <= last
             and r.form["person_id"] in ("", *form.getlist("crew"))]
@@ -315,6 +423,12 @@ def _add_receipts(row: Day, waiting: list[Receipt], form) -> None:
     if places:
         row.conflict = f"Bloček z iného miesta: {', '.join(dict.fromkeys(places))}"
         return
+    proved = any(r.found.get("city") and not receipts.another_town(r.found, form["destination"]) for r in mine)
+    if not proved:
+        towns = [receipts.another_town(r.found, form["origin"], form["destination"]) for r in mine if r.form["kind"] == FUEL]
+        row.fuel_town = ", ".join(dict.fromkeys(t for t in towns if t))
+    private = form.get("transport") == PRIVATE_CAR
+    row.late = receipts.hurry(mine, form["destination"], row.values["starts_at"], travel.whole_km(form, "km", "Kilometre") if private else 0)
     row.receipts = [r for r in mine if _attachable(r, form)]
     row.to_check = [r for r in mine if r not in row.receipts]
     if prices := [r.form["refuel_price"] for r in row.receipts if r.form["kind"] == FUEL and form.get("transport") == PRIVATE_CAR]:
@@ -355,11 +469,16 @@ def overview(form, source: str = AUTO) -> Overview:
     free = [r for r in waiting if receipts.without_trip(r)]
     for row in days:
         if not row.skipped:
-            _add_receipts(row, free, form)
-            free = [r for r in free if r not in row.receipts and r not in row.to_check]
+            _add_receipts(row, free)
+            # fuel from another town is offered also as a trip there
+            free = [r for r in free if r not in row.receipts + row.to_check or row.fuel_town and r.form["kind"] == FUEL]
     first, last, crew = form["first"], form["last"], {int(c) for c in form.getlist("crew") if c.isdigit()}
     extras = [_extra(s, form) for s in receipts.suggestions(free, form["origin"])
               if first <= s.day.isoformat() <= last and (not s.crew_ids or s.crew_ids & crew)]
+    regular = {r.row["id"] for d in days for r in d.receipts + d.to_check}
+    for extra in extras:
+        extra.unagreed = extra.private and _unagreed(extra.values["vehicle_id"], extra.day)
+        extra.instead = any(r.row["id"] in regular for r in extra.suggestion.receipts)
     by_vehicle: dict[str, list[Extra]] = {}
     for extra in extras:
         if extra.needs_price and not extra.problem:
@@ -394,7 +513,7 @@ def keep_prices(found: Overview, form, loaded: bool) -> set[str]:
     waiting, refuels, empty = receipts.waiting(), {}, set()
     for row in [*found.days, *found.extras]:
         if isinstance(row, Day):
-            vehicle_id, priced = form.get("vehicle_id"), not row.skipped and not row.receipt_price and form.get("transport") == PRIVATE_CAR
+            vehicle_id, priced = row.vehicle_id, bool(row.vehicle_id) and not row.skipped and not row.receipt_price
         else:
             vehicle_id, priced = row.values.get("vehicle_id"), row.needs_price and not row.problem
         if not priced:
@@ -448,7 +567,9 @@ def create(form) -> int:
         raise ValueError(f"{refused.day:%d.%m.%Y}: {refused.skipped}.")
     trips, new_trips = [], []
     for row in chosen:
-        values = _priced(row.values, (row.price if row.receipt_price else form.get(f"price_{row.id}")) or "")
+        purpose = form.get(f"purpose_{row.id}")  # not sent: as in the settings
+        own = row.values if purpose is None else FormData([*((k, v) for k, v in row.values.multi_items() if k != "purpose"), ("purpose", purpose)])
+        values = _priced(own, (row.price if row.receipt_price else form.get(f"price_{row.id}")) or "")
         try:
             travel.check(None, values)
         except ValueError as e:
@@ -470,7 +591,7 @@ def create(form) -> int:
     waiting, used = receipts.waiting(), {}  # id of the day or of the trip from receipts: the refuelling its price is from
     for row in chosen + extras:
         if isinstance(row, Day):
-            vehicle_id = form.get("vehicle_id") if form.get("transport") == PRIVATE_CAR and not row.receipt_price else ""
+            vehicle_id = "" if row.receipt_price else row.vehicle_id
         else:
             vehicle_id = row.values["vehicle_id"] if row.needs_price else ""
         if vehicle_id and (refuel := _chosen_refuel(row, form, _refuels(vehicle_id, waiting))):
@@ -529,10 +650,11 @@ def _remember(values: dict) -> None:
 
 def plans() -> list[dict]:
     names = {str(p["id"]): p["name"] for p in travel.people()}
-    found = []
+    found, routes = [], {str(r["id"]): r["destination"] for r in travel.routes()}
     for r in travel.rows("SELECT * FROM travel_plans ORDER BY id DESC"):
         values = json.loads(r["settings_json"])
-        found.append({"id": r["id"], "settings": values, "days": ", ".join(WEEKDAYS[int(d)] for d in values["weekdays"]),
+        others = [routes[values[k]] for k in ROUTES if values.get(k) in routes]
+        found.append({"id": r["id"], "settings": values, "destinations": list(dict.fromkeys([values["destination"], *others])), "days": ", ".join(WEEKDAYS[int(d)] for d in values["weekdays"]),
                       "crew": ", ".join(names[c] for c in values["crew"] if c in names)})
     return found
 

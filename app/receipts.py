@@ -475,12 +475,17 @@ class Receipt:
         return "|".join((str(self.row["id"]), f["kind"], f["issued_on"], f["amount"], f["trip_id"], f["vehicle_id"], *f["refuel_trips"]))
 
 
-def elsewhere(found: dict, kind: str, origin: str, destination: str) -> str:
-    """The town of the receipt when it is neither the start nor the end of the trip. Fuel is bought on the way."""
+def another_town(found: dict, *towns: str) -> str:
+    """The town of the receipt when it is none of these."""
     place = found.get("travel_to") or found.get("city") or ""
-    if kind == FUEL or len(place) < 3 or any(_plain(place) in _plain(t) or _plain(t) in _plain(place) for t in (origin, destination) if t):
+    if len(place) < 3 or any(_plain(place) in _plain(t) or _plain(t) in _plain(place) for t in towns if t):
         return ""
     return place
+
+
+def elsewhere(found: dict, kind: str, origin: str, destination: str) -> str:
+    """The town of the receipt when it is neither the start nor the end of the trip. Fuel is bought on the way."""
+    return "" if kind == FUEL else another_town(found, origin, destination)
 
 
 def _fit(trip: travel.Trip, kind: str, found: dict, issued_on: str, payer: str) -> Fit:
@@ -538,12 +543,13 @@ def _code(row: dict, found: dict) -> str:
     return found.get("qr") or (codes[0] if len(codes) == 1 and row["parts"] in (1, BY_HAND) else "")
 
 
-def _similar(receipt_id: int, found: dict, form: dict, qr: str) -> str:
-    """The same receipt photographed twice has another hash, but the same code, or at least the same day and amount."""
+def _similar(receipt_id: int, found: dict, form: dict, qr: str, sha256: str) -> str:
+    """The same receipt photographed twice has another hash, but the same code, or at least the same day and amount.
+    The same hash among the refuellings is this receipt, whose price a trip already uses (see store_refuel)."""
     if qr:
         for d in travel.rows("SELECT t.destination FROM travel_documents d JOIN travel_trips t ON t.id = d.trip_id WHERE d.qr = ?", (qr,)):
             return f"Tento bloček je už pri ceste {d['destination']}, má rovnaký QR kód."
-        if any(travel.rows(f"SELECT 1 FROM {table} WHERE qr = ?", (qr,)) for table in ("travel_refuels", "travel_car_costs")):
+        if any(travel.rows(f"SELECT 1 FROM {table} WHERE qr = ? AND sha256 <> ?", (qr, sha256)) for table in ("travel_refuels", "travel_car_costs")):
             return "Tento bloček je už uložený ako tankovanie, má rovnaký QR kód."
         for other in travel.rows("SELECT id, filename, found_json, codes_json, parts FROM travel_receipts WHERE id < ?", (receipt_id,)):
             if _code(other, json.loads(other["found_json"])) == qr:
@@ -559,7 +565,7 @@ def _similar(receipt_id: int, found: dict, form: dict, qr: str) -> str:
             "SELECT amount FROM travel_car_costs WHERE bought_on = ?", (form["issued_on"],))):
         return "Doklad s rovnakým dátumom a sumou je už v knihe jázd. Nie je to ten istý?"
     if form["refuel_quantity"]:
-        for r in travel.rows("SELECT quantity FROM travel_refuels WHERE fueled_on = ?", (form["issued_on"],)):
+        for r in travel.rows("SELECT quantity FROM travel_refuels WHERE fueled_on = ? AND sha256 <> ?", (form["issued_on"], sha256)):
             if dec(r["quantity"]) == dec(form["refuel_quantity"]):
                 return "Tankovanie s rovnakým dátumom a množstvom je už uložené. Nie je to to isté?"
     if found.get("total"):
@@ -587,7 +593,7 @@ def _build(row: dict, vehicles: list[dict], submitted: dict | None) -> Receipt:
         notes.append(_exchange_note(found))
     if found and not form["issued_on"]:
         notes.append("Dátum sa nepodarilo prečítať.")
-    similar = _similar(row["id"], found, form, _code(row, found))
+    similar = _similar(row["id"], found, form, _code(row, found), row["sha256"])
     if similar:
         notes.append(similar)
     if submitted is not None:
@@ -698,6 +704,42 @@ def assign(receipt_id: int, form) -> str:
 # ---------- a new trip from receipts ----------
 
 STAY = 30  # the longest trip put together from receipts, in days
+SPEED, FASTEST = 80, 130  # km/h on the way to the destination: a guess, and what nobody drives faster on average
+QUARTER = timedelta(minutes=15)
+
+
+def moments_at(found: list[Receipt], destination: str) -> list[datetime]:
+    """When the receipts prove that the traveller was at the destination, the earliest first."""
+    return sorted(datetime.fromisoformat(f"{r.form['issued_on']}T{r.found['issued_at']}") for r in found
+                  if r.form["issued_on"] and r.found.get("issued_at") and r.found.get("travel_on", "") in ("", r.form["issued_on"])
+                  and len(r.found.get("city") or "") > 2 and destination and not another_town({"city": r.found["city"]}, destination))
+
+
+def hurry(found: list[Receipt], destination: str, starts_at: str, km: int) -> str:
+    """Why the trip could not start so late, empty when it could. km: there and back by car, 0 when it is not known.
+    static/travel-arrival.js says the same while the user changes the form."""
+    moments = moments_at(found, destination)
+    if not moments or not starts_at:
+        return ""
+    start = datetime.fromisoformat(starts_at)
+    if moments[0] - start > timedelta(hours=km / 2 / FASTEST):
+        return ""
+    return f"Odchod o {start:%H:%M} je neskoro: podľa bločku si bol v cieli už {moments[0]:%d.%m.%Y} o {moments[0]:%H:%M}."
+
+
+def _widen(values: dict, chosen: list[Receipt]) -> None:
+    """Add the time of the drive before the first receipt from the destination and after the last one."""
+    moments = moments_at(chosen, values["destination"])
+    if not moments or not values.get("km"):
+        return
+    drive = timedelta(hours=int(values["km"]) / 2 / SPEED)
+    first, last = (datetime.fromisoformat(values[k][:10]) for k in ("starts_at", "ends_at"))
+    leave, back = moments[0] - drive, moments[-1] + drive
+    leave -= (leave - datetime.min) % QUARTER
+    back += -(back - datetime.min) % QUARTER
+    # a guess does not add another day
+    values["starts_at"] = min(values["starts_at"], max(first, leave).isoformat(timespec="minutes"))
+    values["ends_at"] = max(values["ends_at"], min(last + timedelta(hours=23, minutes=45), back).isoformat(timespec="minutes"))
 
 
 def period(receipt: Receipt) -> tuple[str, str]:
@@ -856,6 +898,7 @@ def trip_proposal(chosen: list[Receipt], home: str) -> tuple[dict, set[int]]:
             crew.add(route["person_id"])
         if vehicle_id:
             values |= {"km": route["km"], "special_km": route["special_km"] if vehicle_id == str(route["vehicle_id"]) else 0}
+    _widen(values, chosen)
     return values | {f"amount_{r.row['id']}": r.form["amount"] for r in chosen}, crew
 
 
@@ -869,6 +912,7 @@ class Offer:
     crew: set[int]
     refuels: set[int]        # ids of the stored refuellings
     seen: str                # what the receipts say about the time of the trip
+    arrival: str = ""        # the first moment at the destination that they prove
 
 
 def offer(ids: list[int], home: str, first: str = "", last: str = "", own: bool = False, whole: bool = False, added: list[int] = ()) -> Offer:
@@ -900,13 +944,19 @@ def offer(ids: list[int], home: str, first: str = "", last: str = "", own: bool 
         crew.add(next(v["person_id"] for v in travel.vehicles() if str(v["id"]) == vehicle_id))
     if chosen:
         refuels = _add_stored_refuels(values, crew, first, last, any(r.form["kind"] == "ticket" for r in chosen))
+        refuels -= {i for r in found if (i := _refuel_id(r.row["sha256"]))}  # offered as receipts
     # a day around, somebody may have left in the evening
     near = [r for r in found if r in during or r not in apart and (r.row["id"] in added and not refuelling(r)
                                                                   or around(r, 1) and (r.repeated or without_trip(r)))]
     fuel = [r for r in found if r not in near and refuelling(r) and (r in apart or r.row["id"] in added or around(r, travel.REFUEL_DAYS))]
     values |= {f"amount_{r.row['id']}": r.form["amount"] for r in near + fuel}
     values |= _converted(near + fuel)
-    return Offer(near, fuel, {str(r.row["id"]) for r in chosen}, values, crew, refuels, _seen(during, home))
+    return Offer(near, fuel, {str(r.row["id"]) for r in chosen}, values, crew, refuels, _seen(during, home),
+                 arrival(during, values.get("destination", "")))
+
+
+def arrival(chosen: list[Receipt], destination: str) -> str:
+    return next((m.isoformat(timespec="minutes") for m in moments_at(chosen, destination)), "")
 
 
 def _add_stored_refuels(values: dict, crew: set[int], first: str, last: str, ticket: bool) -> set[int]:
@@ -966,7 +1016,8 @@ def create_trip(form, file: tuple[str, bytes] = ("", b"")) -> int:
         raise ValueError("Niektorý z bločkov je už priradený alebo zmazaný. Skontroluj výber.")
     rows = {r["id"]: r for r in travel.rows(f"SELECT * FROM travel_receipts WHERE id IN ({', '.join('?' * len(ids))})", tuple(ids))}
     private = form.get("transport") == travel.PRIVATE_CAR
-    refuels, documents = [], []
+    days = ((form.get("starts_at") or "")[:10], (form.get("ends_at") or "")[:10])
+    refuels, linked, kept, documents = [], [], set(), []
     for r in chosen:
         name = r.form["note"] or r.row["filename"]
         if not r.form["issued_on"]:
@@ -975,10 +1026,16 @@ def create_trip(form, file: tuple[str, bytes] = ("", b"")) -> int:
             if form.get("fuel_source") != "receipt":
                 raise ValueError("Pri bločku z tankovania vyber cenu paliva podľa dokladu, alebo ho z cesty odober.")
             vehicle_id = form.get("vehicle_id") or ""
-            refuels.append(travel.refuel_values(
+            values, refuel_id = _refuelling(
                 {"refuel_on": r.form["issued_on"], "refuel_price": form.get(f"price_{r.row['id']}") or r.form["refuel_price"],
                  "refuel_quantity": r.form["refuel_quantity"]},
-                int(vehicle_id) if vehicle_id.isdigit() else 0, _stored(rows[r.row["id"]])))
+                int(vehicle_id) if vehicle_id.isdigit() else 0, _stored(rows[r.row["id"]]))
+            if refuel_id:
+                linked.append(("refuels", str(refuel_id)))
+            else:
+                refuels.append(values)
+            if not days[0] <= r.form["issued_on"] <= days[1] and proposes_trip(r):
+                kept.add(r.row["id"])
             continue
         amount = travel.document_amount({"amount": form.get(f"amount_{r.row['id']}")}, r.form["kind"], f"{name}, suma")
         if r.form["person_id"] and r.form["person_id"] not in form.getlist("crew"):
@@ -987,11 +1044,11 @@ def create_trip(form, file: tuple[str, bytes] = ("", b"")) -> int:
         if form.get("transport") != logbook.COMPANY_CAR:
             values["car_id"] = ""
         documents.append((values, _stored(rows[r.row["id"]])))
-    trip_id = travel.save(None, form, file, refuels)
+    trip_id = travel.save(None, FormData([*form.multi_items(), *linked]), file, refuels)
     trip = travel.load(trip_id)
     values = [travel.document_values(trip, submitted) | stored for submitted, stored in documents]
     with db.tx() as c:
-        for receipt_id in ids:
+        for receipt_id in ids - kept:
             _take(c, receipt_id)
         for row in values:
             travel.insert(c, "travel_documents", row)
@@ -1033,6 +1090,18 @@ def delete_trip(trip: travel.Trip) -> int:
     return len(documents)
 
 
+@db.atomic()
+def delete_trips(trips: list[travel.Trip]) -> int:
+    """All or none, as delete_trip."""
+    returned = 0
+    for trip in trips:
+        try:
+            returned += delete_trip(trip)
+        except ValueError as e:
+            raise ValueError(f"{trip.start:%d.%m.%Y}, {trip.destination}: {e}") from e
+    return returned
+
+
 def _waiting_again(trip: travel.Trip, document: dict) -> dict:
     """Columns of a waiting receipt. What the user confirmed is kept instead of what AI read, so the amount is in EUR."""
     first, last = trip.starts_at[:10], trip.ends_at[:10]
@@ -1053,29 +1122,63 @@ def _waiting_again(trip: travel.Trip, document: dict) -> dict:
         "parts": 2}  # already split, reading it again could add its neighbours from the same file twice
 
 
+def proposes_trip(receipt: Receipt) -> bool:
+    """A refuelling away from home, which alone suggests a trip."""
+    return (without_trip(receipt) and bool(another_town(receipt.found, db.get_settings()["company_city"]))
+            and not travel.is_closed(receipt.form["issued_on"][:7]))
+
+
+def _refuel_id(sha256: str) -> int:
+    """The stored refuelling from this receipt, 0 when there is none."""
+    return next((r["id"] for r in travel.rows("SELECT id FROM travel_refuels WHERE sha256 = ?", (sha256,))), 0)
+
+
+def _refuelling(form: dict, vehicle_id: int, stored: dict) -> tuple[dict, int]:
+    """Columns of the refuelling and its id, 0 when it is not stored yet. A receipt that still suggests a trip has been
+    stored when its price was used for another one. Trips share it then, so its values cannot differ."""
+    refuel_id = _refuel_id(stored["sha256"])
+    if not refuel_id:
+        return travel.refuel_values(form, vehicle_id, stored), 0
+    values = travel.refuel_values(form, vehicle_id, {})
+    known = next(r for r in travel.refuels() if r["id"] == refuel_id)
+    if (known["vehicle_id"], known["fueled_on"]) != (vehicle_id, values["fueled_on"]) or any(
+            dec(known[k]) != dec(values[k]) for k in ("price", "quantity")):
+        raise ValueError(f"Tankovanie z {date.fromisoformat(known['fueled_on']):%d.%m.%Y} už používa iná cesta: {known['plate']}, "
+                         f"{known['quantity']} po {known['price']} €. Nechaj rovnaké vozidlo, dátum, množstvo a cenu.")
+    return values, refuel_id
+
+
+@db.atomic()
 def store_refuel(receipt: Receipt) -> int:
-    """Move a refuelling to its vehicle, unless it is already there. Returns id of the refuelling."""
-    def stored():
-        return travel.rows("SELECT id FROM travel_refuels WHERE sha256 = ?", (receipt.row["sha256"],))
-    if not stored():
+    """Store a refuelling with its vehicle, unless it is already there. Returns its id. When it suggests a trip, the receipt
+    keeps waiting for it. The user can delete it, the refuelling stays."""
+    if refuel_id := _refuel_id(receipt.row["sha256"]):
+        return refuel_id
+    if not proposes_trip(receipt):
         assign(receipt.row["id"], FormData([(k, v) for k, v in receipt.form.items() if k != "refuel_trips"]))
-    return stored()[0]["id"]
+        return _refuel_id(receipt.row["sha256"])
+    [row] = travel.rows("SELECT * FROM travel_receipts WHERE id = ?", (receipt.row["id"],))
+    f = receipt.form
+    return travel.write("travel_refuels", None, travel.refuel_values(
+        {"refuel_on": f["issued_on"], "refuel_price": f["refuel_price"], "refuel_quantity": f["refuel_quantity"]}, int(f["vehicle_id"]), _stored(row)))
 
 
 def _assign_refuel(receipt_id: int, form, stored: dict) -> str:
     vehicle = next((v for v in travel.vehicles() if str(v["id"]) == form["vehicle_id"]), None)
     if not vehicle:
         raise ValueError("Vozidlo: vyber jednu z možností.")
-    values = travel.refuel_values({"refuel_on": form.get("issued_on"), "refuel_price": form.get("refuel_price"),
-                                   "refuel_quantity": form.get("refuel_quantity")}, vehicle["id"], stored)
+    values, refuel_id = _refuelling({"refuel_on": form.get("issued_on"), "refuel_price": form.get("refuel_price"),
+                                     "refuel_quantity": form.get("refuel_quantity")}, vehicle["id"], stored)
     trips = [t for i in dict.fromkeys(form.getlist("refuel_trips")) if i.isdigit() and (t := travel.load(int(i)))
              and t.vehicle_id == vehicle["id"]]
     for trip in trips:
         travel.check_open(trip.month)
     with db.tx() as c:
         _take(c, receipt_id)
-        refuel_id = travel.insert(c, "travel_refuels", values)
+        refuel_id = refuel_id or travel.insert(c, "travel_refuels", values)
         for trip in trips:  # a price from the statistics is replaced, one from other receipts gets into the average
+            if refuel_id in {r["id"] for r in trip.refuels}:
+                continue
             prices = [r["price"] for r in trip.refuels] + [values["price"]]
             c.execute("INSERT INTO travel_trip_refuels (trip_id, refuel_id) VALUES (?, ?)", (trip.id, refuel_id))
             c.execute("UPDATE travel_trips SET fuel_source = 'receipt', fuel_prices = ? WHERE id = ?", (";".join(prices), trip.id))
