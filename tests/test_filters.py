@@ -20,7 +20,7 @@ NOT_FILTERS = {
     "/cesty/kniha-jazd/doplnit": {"auto", "mesiac"},
     "/cesty/pravidelne": {"pouzit"},
     "/cesty/blocky": {"priradene"},  # links to receipts mean the waiting ones
-    "/cesty/nova": {"mesiac", "kopia", "blocky"},
+    "/cesty/nova": {"mesiac", "kopia", "blocky", "den", "vozidlo", "trasa"},
     "/cesty/nova/blocky": {"blocky", "od", "do", "vlastne", "cele", "pridane"},
 }
 
