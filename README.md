@@ -156,6 +156,8 @@ Fakturácia nemá vlastné okno s faktúrami, používa tvoj prehliadač. Ikona 
 
 **Ukončenie:** zavri všetky karty s aplikáciou. Po zavretí poslednej sa server do pol minúty sám ukončí. Kým je otvorená aspoň jedna karta, beží ďalej. Počas pripájania účtu Google alebo banky čaká najviac 10 minút.
 
+**Filtre:** zoznamy si v prehliadači pamätajú posledný výber, napríklad rok, stav, osobu alebo hľadaný text, pre každú firmu zvlášť. Platí, kým ho nezmeníš, aj po zatvorení aplikácie. Na začiatku nového roka preto prepni rok ručne.
+
 Ak prehliadač uspí nepoužívanú kartu, server sa môže ukončiť tiež. Vtedy klikni na ikonu znova.
 
 Kým server beží, vidíš to aj v systéme a môžeš ho hneď vypnúť:
@@ -361,7 +363,7 @@ Na stránke **Cesty** eviduješ pracovné cesty zamestnancov a konateľov. Každ
 
 V rozbalenom mesiaci môžeš označiť viac ciest a naraz im zmeniť účel, čas odchodu a návratu alebo kilometre, prípadne ich zmazať. Ak sa niektorá zmeniť nedá, nezmení sa žiadna. Doklady so súborom sa po zmazaní vrátia medzi čakajúce bločky.
 
-Hore vyberieš rok a osobu. Pri vybranej osobe vidíš iba jej cesty a sumy, ktoré dostane ona.
+Hore vyberieš rok a osobu, aplikácia si [výber zapamätá](#ako-aplikácia-beží). Pri vybranej osobe vidíš iba jej cesty a sumy, ktoré dostane ona.
 
 Aplikácia upozorní, keď je človek alebo vozidlo v rovnakom čase na dvoch cestách, ten istý súbor je priložený viackrát, doklad nie je z času cesty alebo k výdavku chýba súbor. Uložiť cestu sa dá aj s upozornením.
 

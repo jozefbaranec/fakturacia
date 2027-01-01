@@ -21,8 +21,8 @@
 </dialog>
 {% if not opened %}<div class="toolbar">
   <div class="tabs"><a href="{{ P }}/cesty/blocky" class="{{ 'on' if not rok }}">Čakajú ({{ waiting_count }})</a>
-    <a href="{{ P }}/cesty/blocky?rok={{ rok or (years|first) or '' }}" class="{{ 'on' if rok }}">Priradené ({{ years.values()|sum }})</a></div>
-  {% if rok and years|length > 1 %}<form class="search" action="{{ P }}/cesty/blocky" method="get"><select name="rok" aria-label="Rok" onchange="this.form.submit()">
+    <a href="{{ P }}/cesty/blocky?priradene=1" class="{{ 'on' if rok }}">Priradené ({{ years.values()|sum }})</a></div>
+  {% if rok and years|length > 1 %}<form class="search" action="{{ P }}/cesty/blocky" method="get"><input type="hidden" name="priradene" value="1"><select name="rok" aria-label="Rok" onchange="this.form.submit()">
     {% for y, n in years.items() %}<option value="{{ y }}" {{ 'selected' if y == rok }}>{{ y }} ({{ n }})</option>{% endfor %}</select>
     <noscript><button class="btn small">Zobraziť</button></noscript></form>{% endif %}
   {% set ready = receipts|selectattr('ready')|list %}

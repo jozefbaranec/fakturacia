@@ -432,7 +432,8 @@ def test_invoice_list_defaults_to_current_year(data_dir, monkeypatch):
 
     client.post(f"{url}/nova", data=_invoice_form(1, "FA-JAN") | {"issue_date": "2027-01-02"},
                 follow_redirects=False)
-    assert shown(client.get(url))[::2] == (["2027"], ["FA-JAN"])
+    assert shown(client.get(url))[0] == [""]  # the last choice is remembered
+    assert shown(client.get(url, params={"year": "2027"}))[::2] == (["2027"], ["FA-JAN"])
 
 
 def test_invoice_turnover_uses_gross_amounts_by_issue_year_and_currency(data_dir):
@@ -471,7 +472,7 @@ def test_invoice_turnover_uses_gross_amounts_by_issue_year_and_currency(data_dir
     page = html.fromstring(client.get(url, params={"year": "2022", "status": "paid", "q": "UHRADENA"}).text)
     assert page.xpath('//table/tbody/tr/td[1]/a/b/text()') == ["UHRADENA"]
     assert turnover(page) == ["24,60 €"]
-    page = html.fromstring(client.get(url, params={"year": "2022", "status": "paid"}).text)
+    page = html.fromstring(client.get(url, params={"year": "2022", "status": "paid", "q": ""}).text)
     assert turnover(page) == ["147,60 €", "61,50 USD"]  # the status does not change the summary
     assert turnover(html.fromstring(client.get(url, params={"year": "2023"}).text)) == ["12,30 €"]
     assert turnover(html.fromstring(client.get(url, params={"year": ""}).text)) == ["159,90 €", "61,50 USD"]
