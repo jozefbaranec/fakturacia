@@ -17,12 +17,13 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import FormData
 from starlette._utils import get_route_path
 from starlette.websockets import WebSocket
 
 from . import (ai, backups, bank_payments, banks, db, exchange_rates, feedback, fuel_check, fuel_prices, gmail, history, holidays, invoices, journal, languages, licensing, logbook, logo, mailer,
                payment_qr, pdf,
-               peppol, peppol_invoices, places, profiles, receipts, received, registry, scanner, schedule, settings_rows, statement, travel, travel_export, travel_plans, ubl, ubl_diff,
+               peppol, peppol_invoices, places, profiles, receipts, received, registry, scanner, schedule, settings_rows, statement, travel, travel_batch, travel_export, travel_plans, travel_prompt, ubl, ubl_diff,
                updates, validate, vat, version, vies, xlsx)
 from .filters import REMEMBERED, Filter, FilterRoute
 from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
@@ -1410,63 +1411,121 @@ async def trip_rides_add(request: Request, trip_id: int):
 
 def _plan_page(request: Request, values: dict, found: travel_plans.Overview | None = None, chosen: set[str] = frozenset(), **ctx) -> HTMLResponse:
     """values: settings with the period, chosen: the days and trips from receipts to mark, given: what the user filled in for them"""
-    ctx = {"given": {}, "shown": ""} | ctx
+    ctx = {"given": {}, "shown": "", "prompt": "", "notes": [], "earlier": [], "question": "", "left_out": []} | ctx
     no_agreement = bool(found) and any(str(v["id"]) in found.vehicle_ids and not v["agreed_on"] for v in travel.vehicles())
     return render(request, "travel_plan.html", t=values, no_agreement=no_agreement, other_routes=any(values.get(k) for k in travel_plans.ROUTES), lists={k: values.get(k) or [] for k in ("crew", "weekdays", "holidays")},
                   found=found, days=found.days if found else [], chosen=chosen, saved=travel_plans.plans(), plans=travel_plans, holidays=holidays, routes=travel.routes(),
                   people=[p for p in travel.people() if not p["archived"]], vehicles=[v for v in travel.vehicles() if not v["archived"]],
-                  prices_page=fuel_prices.PAGE, pocket_percent=db.get_settings()["travel_pocket_percent"], **ctx)
+                  prices_page=fuel_prices.PAGE, pocket_percent=db.get_settings()["travel_pocket_percent"], ai=_ai(), prompt_length=travel_prompt.MAX_LENGTH, **ctx)
+
+
+def _plan_defaults() -> dict:
+    """The empty form: this month and the usual times."""
+    first, people = date.today().replace(day=1), [p for p in travel.people() if not p["archived"]]
+    return {"first": first.isoformat(), "last": ((first + timedelta(days=31)).replace(day=1) - timedelta(days=1)).isoformat(),
+            "leaves_at": "08:00", "returns_at": "16:00", "origin": db.get_settings()["company_city"],
+            "holidays": ["sk"], "crew": [str(people[0]["id"])] if len(people) == 1 else []}
+
+
+def _ready(found: travel_plans.Overview) -> set[str]:
+    """Days and trips that are marked without asking the user."""
+    return {d.id for d in found.days if d.sure and (d.price or not d.vehicle_id)} | {e.id for e in found.extras if e.complete}
 
 
 @app.get("/cesty/pravidelne", response_class=HTMLResponse)
 def plan_page(request: Request, pouzit: int | None = None):
-    people = [p for p in travel.people() if not p["archived"]]
-    if not people:
+    if not any(not p["archived"] for p in travel.people()):
         return redirect("/cesty/udaje", err="Najprv pridaj aspoň jednu osobu, ktorá chodí na cesty.")
-    first = date.today().replace(day=1)
-    period = {"first": first.isoformat(), "last": ((first + timedelta(days=31)).replace(day=1) - timedelta(days=1)).isoformat()}
+    defaults = _plan_defaults()
     if pouzit is not None:
         plan = next((p for p in travel_plans.plans() if p["id"] == pouzit), None)
         if not plan:
             raise HTTPException(404, "Nastavenie neexistuje")
         gone = travel_plans.missing_routes(plan["settings"])
         err = f"Niektorá častá trasa už neexistuje. Skontroluj dni: {', '.join(travel_plans.WEEKDAYS[int(k[-1])] for k in gone)}." if gone else ""
-        return _plan_page(request, plan["settings"] | period, **({"err": err} if err else {}))
-    return _plan_page(request, period | {"leaves_at": "08:00", "returns_at": "16:00", "origin": db.get_settings()["company_city"],
-                                         "holidays": ["sk"], "crew": [str(people[0]["id"])] if len(people) == 1 else []})
+        return _plan_page(request, plan["settings"] | {k: defaults[k] for k in ("first", "last")}, **({"err": err} if err else {}))
+    return _plan_page(request, defaults)
+
+
+async def _plan_from_prompt(request: Request, form) -> HTMLResponse:
+    """The form and its days as the user described them, nothing is saved. A further text changes what is on the screen."""
+    defaults, connection, prompt = _plan_defaults(), _ai(), str(form.get("prompt") or "")
+    earlier, question = [str(e) for e in form.getlist("earlier")], str(form.get("question") or "")
+    current = travel_prompt.current_form(str(form.get("current") or "")) if earlier else None
+    try:
+        if not connection:
+            raise ValueError("AI nie je pripojená. Pripojíš ju v nastaveniach.")
+        plan = await run_in_threadpool(travel_prompt.read, connection, prompt, defaults, None, current, earlier, question)
+    except ValueError as e:
+        if current:
+            return await _shown_plan(request, current, err=str(e), prompt=prompt)
+        return _plan_page(request, defaults, err=str(e), prompt=prompt, earlier=earlier, question=question)
+    ctx = {"notes": plan.notes, "earlier": [*earlier, prompt.strip()][-travel_prompt.MAX_EARLIER:], "question": plan.question, "left_out": plan.left_out}
+    try:
+        found = await run_in_threadpool(travel_plans.overview, plan.form, plan.source)
+    except ValueError as e:
+        return _plan_page(request, plan.values, err=f"Formulár je vyplnený, ešte ho doplň. {e}", **ctx)
+    if not found.days:
+        return _plan_page(request, plan.values, err="V tomto období taký deň nie je.", **ctx)
+    chosen = _ready(found)
+    if current:  # what the user has filled in and marked by hand stays
+        before = travel_plans.settings(current)
+        if all(before[k] == plan.values[k] for k in ("transport", "vehicle_id")):
+            await run_in_threadpool(travel_plans.keep_prices, found, current, plan.source != travel_plans.AUTO)
+            chosen = _ready(found)
+        same_trip = all(before[k] == plan.values[k] for k in ("origin", "destination", "purpose"))
+        ctx["given"] = {k: v for k, v in current.items() if same_trip or not re.fullmatch(r"purpose_\d{4}-\d\d-\d\d", k)}
+        chosen |= set(current.getlist("days")) & {d.id for d in found.days if not d.skipped}
+        seen = {e.id for e in found.extras if f"seen_{e.id}" in current}
+        chosen = chosen - seen | seen & set(current.getlist("extras"))
+    chosen -= travel_prompt.left_days(found, plan.left_out)
+    return _plan_page(request, plan.values, found, chosen, shown=travel_plans.fingerprint(plan.form), **ctx)
+
+
+def _conversation(form) -> dict:
+    """Earlier texts for AI and what came of them, so that the next step does not lose them."""
+    return {k: [str(v) for v in form.getlist(k)][:20] for k in ("earlier", "notes", "left_out")} | {"question": str(form.get("question") or "")}
+
+
+async def _shown_plan(request: Request, form, source: str = travel_plans.AUTO, err: str = "", **ctx) -> HTMLResponse:
+    """The submitted form with its days."""
+    ctx = _conversation(form) | ctx
+    values = travel_plans.settings(form) | {k: form.get(k) or "" for k in ("first", "last")}
+    shown, wanted = travel_plans.fingerprint(form), set(form.getlist("days")) | set(form.getlist("extras"))
+    same = form.get("shown") == shown
+    try:
+        found = await run_in_threadpool(travel_plans.overview, form, source)
+    except ValueError as e:
+        return _plan_page(request, values, err=err or str(e), **ctx)
+    if not found.days:
+        return _plan_page(request, values, err=err or "V tomto období taký deň nie je.", **ctx)
+    unpriced = await run_in_threadpool(travel_plans.keep_prices, found, form, source != travel_plans.AUTO) if same else set()
+    free = {d.id for d in found.days if not d.skipped} | {e.id for e in found.extras if not e.problem}
+    ready = _ready(found) - travel_prompt.left_days(found, ctx["left_out"])
+    if source != travel_plans.AUTO:
+        wanted |= ready & unpriced  # not marked until now only because of the price
+    return _plan_page(request, values, found, free & wanted if same else ready, shown=shown, given=dict(form) if same else {}, err=err, **ctx)
 
 
 @app.post("/cesty/pravidelne")
 async def plan_submit(request: Request):
     form = await request.form()
-    values = travel_plans.settings(form) | {k: form.get(k) or "" for k in ("first", "last")}
-    shown, err, wanted = travel_plans.fingerprint(form), "", set(form.getlist("days")) | set(form.getlist("extras"))
-    same = form.get("shown") == shown
+    if form.get("akcia") == "zadanie":
+        return await _plan_from_prompt(request, form)
+    err = ""
     source = {"ceny-urad": travel_plans.OFFICE, "ceny-blocky": travel_plans.REFUELS}.get(form.get("akcia"), travel_plans.AUTO)
     if source == travel_plans.OFFICE:
         fuel_prices.retry()
     if form.get("akcia") == "vytvorit":
-        if same:
+        if form.get("shown") == travel_plans.fingerprint(form):
             try:
                 count = await run_in_threadpool(travel_plans.create, form)
-                return redirect(f"/cesty?mesiac={max(form.getlist('days') or [values['last']])[:7]}&osoba=", msg=f"Vytvorené cesty: {count}")
+                return redirect(f"/cesty?mesiac={max(form.getlist('days') or [form.get('last') or ''])[:7]}&osoba=", msg=f"Vytvorené cesty: {count}")
             except ValueError as e:
                 err = str(e)
         else:
             err = "Nastavenie sa zmenilo. Skontroluj dni a potvrď ich znova."
-    try:
-        found = await run_in_threadpool(travel_plans.overview, form, source)
-    except ValueError as e:
-        return _plan_page(request, values, err=err or str(e))
-    if not found.days:
-        return _plan_page(request, values, err="V tomto období taký deň nie je.")
-    unpriced = await run_in_threadpool(travel_plans.keep_prices, found, form, source != travel_plans.AUTO) if same else set()
-    free = {d.id for d in found.days if not d.skipped} | {e.id for e in found.extras if not e.problem}
-    ready = {d.id for d in found.days if d.sure and (d.price or not d.vehicle_id)}
-    ready |= {e.id for e in found.extras if e.complete}
-    if source != travel_plans.AUTO:
-        wanted |= ready & unpriced  # not marked until now only because of the price
-    return _plan_page(request, values, found, free & wanted if same else ready, shown=shown, given=dict(form) if same else {}, err=err)
+    return await _shown_plan(request, form, source, err)
 
 
 @app.post("/cesty/pravidelne/{plan_id}/zmazat")
@@ -1552,11 +1611,21 @@ def travel_rates_delete(row_id: int):
 def _trip_form(request: Request, trip_id: int | None, t, crew: set[int], chosen: set[int] = frozenset(), **ctx) -> HTMLResponse:
     """chosen: ids of the refuellings, stays: countries of the trip"""
     if trip_id is None:  # receipts can be added right in the form
-        ctx |= {"ai": _ai(), "scanner": scanner.AVAILABLE}
+        ctx |= {"ai": _ai(), "scanner": scanner.AVAILABLE, "prompt_length": travel_prompt.MAX_LENGTH}
     return render(request, "travel_form.html", pocket_percent=db.get_settings()["travel_pocket_percent"], trip_id=trip_id, t=t, crew=crew, chosen=chosen, refuels=travel.refuels(),
                   routes=travel.routes() if trip_id is None else [], prices_page=fuel_prices.PAGE,
                   people=[p for p in travel.people() if not p["archived"] or p["id"] in crew],
                   vehicles=[v for v in travel.vehicles() if not v["archived"] or str(v["id"]) == str(t.get("vehicle_id"))], **ctx)
+
+
+def _refused_trip(request: Request, trip_id: int | None, form, err: str, **ctx) -> HTMLResponse:
+    """The form as it was sent, with the reason."""
+    crew, chosen = ({int(i) for i in form.getlist(k) if i.isdigit()} for k in ("crew", "refuels"))
+    offered, fuel = ([int(i) for i in form.getlist(k) if i.isdigit()] for k in ("offered", "offered_fuel"))
+    near, taken = receipts.waiting(offered) if offered else [], set(form.getlist("receipts"))
+    return _trip_form(request, trip_id, dict(form), crew, chosen, err=err, taken=taken, stays=travel.stay_rows(form), receipts=near,
+                      arrival=receipts.arrival([r for r in near if str(r.row["id"]) in taken], str(form.get("destination") or "")),
+                      fuel=receipts.waiting(fuel) if fuel else [], ask=trip_id is None and form.get("ask") == "1", **_conversation(form) | ctx)
 
 
 async def _trip_save(request: Request, trip_id: int | None) -> Response:
@@ -1570,12 +1639,7 @@ async def _trip_save(request: Request, trip_id: int | None) -> Response:
         else:
             saved = await run_in_threadpool(travel.save, trip_id, form, file)
     except ValueError as e:
-        crew, chosen = ({int(i) for i in form.getlist(k) if i.isdigit()} for k in ("crew", "refuels"))
-        offered, fuel = ([int(i) for i in form.getlist(k) if i.isdigit()] for k in ("offered", "offered_fuel"))
-        near, taken = receipts.waiting(offered) if offered else [], set(form.getlist("receipts"))
-        return _trip_form(request, trip_id, dict(form), crew, chosen, err=str(e), taken=taken, stays=travel.stay_rows(form), receipts=near,
-                          arrival=receipts.arrival([r for r in near if str(r.row["id"]) in taken], str(form.get("destination") or "")),
-                          fuel=receipts.waiting(fuel) if fuel else [])
+        return _refused_trip(request, trip_id, form, str(e))
     if trip_id is None and form.getlist("receipts"):
         left = await run_in_threadpool(lambda: len(receipts.suggestions(receipts.waiting(), db.get_settings()["company_city"])))
         if left:  # straight to the next one
@@ -1767,10 +1831,108 @@ def trip_new(request: Request, mesiac: str = "", kopia: int | None = None, block
     if den and vozidlo is not None:
         return _forgotten_trip(request, den.isoformat(), vozidlo, trasa, home)
     today = date.today().isoformat()
-    day = f"{_travel_month(mesiac)}-01" if mesiac and mesiac != today[:7] else today
+    return _empty_trip(request, f"{_travel_month(mesiac)}-01" if mesiac and mesiac != today[:7] else today)
+
+
+def _empty_trip(request: Request, day: str, **ctx) -> HTMLResponse:
+    home, people = db.get_settings()["company_city"], [p for p in travel.people() if not p["archived"]]
     offer = receipts.offer([], home, day, day)
-    return _trip_form(request, None, offer.values | {"starts_at": f"{day}T08:00", "ends_at": f"{day}T16:00", "origin": home, "fuel_source": "statistics"}, alone,
-                      receipts=offer.receipts, fuel=offer.fuel, taken=set())
+    return _trip_form(request, None, offer.values | {"starts_at": f"{day}T08:00", "ends_at": f"{day}T16:00", "origin": home, "fuel_source": "statistics"},
+                      {people[0]["id"]} if len(people) == 1 else set(), receipts=offer.receipts, fuel=offer.fuel, taken=set(), ask=True, **ctx)
+
+
+# trips described in the user's own words
+
+def _batch_page(request: Request, form, source: str = travel_plans.AUTO, **ctx) -> HTMLResponse:
+    """More trips to confirm, as they are in the form."""
+    found = travel_batch.rows(form, source)
+    return render(request, "travel_batch.html", rows=found, chosen=travel_batch.marked(found, form), max_nights=travel_plans.MAX_NIGHTS,
+                  people=[p for p in travel.people() if not p["archived"]], vehicles=[v for v in travel.vehicles() if not v["archived"]],
+                  ai=_ai(), prompt_length=travel_prompt.MAX_LENGTH, **ctx)
+
+
+def _last_refuel(vehicle_id: str, day: str, source: str) -> dict | None:
+    """The refuelling to choose in the form of one trip, when the office has no price or the user wants it."""
+    vehicle = next(v for v in travel.vehicles() if str(v["id"]) == vehicle_id)
+    if source == travel_plans.AUTO:
+        try:
+            fuel_prices.on_day(vehicle["fuel"], date.fromisoformat(day))
+            return None
+        except fuel_prices.PriceError:
+            pass
+    return next(iter(travel_plans.last_refuels(vehicle["id"], date.fromisoformat(day))), None) if source != travel_plans.OFFICE else None
+
+
+def _described_trip(request: Request, values: dict, source: str, old, **ctx) -> HTMLResponse:
+    """The form of one trip filled in from its settings. old: the form on the screen when the trip continues it"""
+    first, last = values["first"], travel_prompt._last_day(values["first"], values["nights"])
+    t = {k: values[k] for k in ("origin", "destination", "country", "purpose", "transport", "note", "vehicle_id", "km", "special_km", "trailer", "pocket_percent")} | {
+        "starts_at": f"{first}T{values['leaves_at']}", "ends_at": f"{last}T{values['returns_at']}", "fuel_source": "statistics",
+        "abroad_to": f"{last}T{values['border_back']}" if values["border_back"] else ""}
+    stays = [{"country": values["country"], "entered": f"{first}T{values['border_out']}" if values["border_out"] else ""}] if values["country"] else []
+    chosen, taken, same_day = set(), set(), False
+    if old is not None:
+        same_day = (old.get("starts_at") or "")[:10] == first and (old.get("ends_at") or "")[:10] == last
+        if values["country"] and old.get("country") == values["country"] and all(old.get(k) == t[k] for k in ("starts_at", "ends_at")):
+            stays, t["abroad_to"] = travel.stay_rows(old), old.get("abroad_to") or ""
+        if same_day:
+            taken = set(old.getlist("receipts"))
+    if values["transport"] == travel.PRIVATE_CAR and values["vehicle_id"]:
+        if same_day and old.get("vehicle_id") == values["vehicle_id"] and source == travel_plans.AUTO:
+            t |= {k: old.get(k) or "" for k in ("fuel_source", "fuel_prices", "refuel_on", "refuel_price", "refuel_quantity")}
+            chosen = {int(i) for i in old.getlist("refuels") if i.isdigit()}
+        elif refuel := _last_refuel(values["vehicle_id"], first, source):
+            t["fuel_source"] = "receipt"
+            if refuel["box"] == "refuels":
+                chosen.add(refuel["id"])
+            else:
+                taken.add(str(refuel["id"]))
+    offer = receipts.offer([], db.get_settings()["company_city"], first, last, True, added=[int(i) for i in taken if i.isdigit()])
+    amounts = {k: v for k, v in old.items() if k.startswith(("amount_", "price_"))} if same_day else {}
+    return _trip_form(request, None, offer.values | amounts | t, {int(c) for c in values["crew"]}, chosen, receipts=offer.receipts, fuel=offer.fuel, taken=taken,
+                      stays=stays, ask=True, **ctx)
+
+
+async def _trips_from_prompt(request: Request, form) -> HTMLResponse:
+    """The form of a new trip, or the list of more trips, as the user described them. Nothing is saved."""
+    prompt, connection, today = str(form.get("prompt") or ""), _ai(), date.today().isoformat()
+    earlier, question = [str(e) for e in form.getlist("earlier")], str(form.get("question") or "")
+    shown = travel_prompt.current_form(str(form.get("current") or "")) if earlier else None
+    more = shown is not None and "trip" in shown
+    current = [] if shown is None else [s for _, s in travel_batch.trips(shown)] if more else [travel_prompt.of_trip(shown)]
+    try:
+        if not connection:
+            raise ValueError("AI nie je pripojená. Pripojíš ju v nastaveniach.")
+        found = await run_in_threadpool(travel_prompt.read_trips, connection, prompt, _plan_defaults() | {"first": today, "last": today}, None, current, earlier, question)
+        if not found.plans and not found.regular:
+            raise ValueError(" ".join([found.question or "V texte nie je žiadna cesta. Napíš aspoň deň a kam.", *found.notes]))
+    except ValueError as e:
+        if more:
+            return await run_in_threadpool(_batch_page, request, shown, err=str(e), **_conversation(shown) | {"prompt": prompt})
+        if shown is not None:
+            return await run_in_threadpool(_refused_trip, request, None, shown, str(e), prompt=prompt)
+        return await run_in_threadpool(_empty_trip, request, today, err=str(e), prompt=prompt, earlier=earlier, question=question)
+    if found.regular:  # the same text for the page that can do it
+        return await _plan_from_prompt(request, FormData([("prompt", prompt), *(("earlier", e) for e in earlier)]))
+    ctx = {"notes": found.notes, "question": found.question, "earlier": [*earlier, prompt.strip()][-travel_prompt.MAX_EARLIER:]}
+    if len(found.plans) == 1:
+        old = shown if found.numbers[0] and not more else None
+        return await run_in_threadpool(_described_trip, request, found.plans[0].values, found.source, old, **ctx)
+    composed = travel_batch.compose([p.values for p in found.plans], found.numbers, shown if more else None)
+    return await run_in_threadpool(_batch_page, request, composed, found.source, **ctx)
+
+
+@app.post("/cesty/nova/viac")
+async def trips_create(request: Request):
+    form, err = await request.form(), ""
+    if form.get("akcia") != "skontrolovat":
+        try:
+            saved = await run_in_threadpool(travel_batch.create, form)
+            month = max(travel.load(i).month for i in saved)
+            return redirect(f"/cesty?mesiac={month}&osoba=", msg=f"Vytvorené cesty: {len(saved)}")
+        except ValueError as e:
+            err = str(e)
+    return await run_in_threadpool(_batch_page, request, form, err=err, **_conversation(form))
 
 
 @app.get("/cesty/nova/blocky")
@@ -1790,6 +1952,9 @@ def trip_receipts(request: Request, blocky: str = "", od: date | None = None, do
 
 @app.post("/cesty/nova")
 async def trip_create(request: Request):
+    form = await request.form()
+    if form.get("akcia") == "zadanie":
+        return await _trips_from_prompt(request, form)
     return await _trip_save(request, None)
 
 

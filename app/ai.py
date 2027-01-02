@@ -1,4 +1,4 @@
-"""The user's own artificial intelligence, asked to read a document into given fields.
+"""The user's own artificial intelligence, asked to read a document or a text into given fields.
 
 Every company connects its own account. The key is kept in data/ai/<slug>.json, outside the database,
 exports and e-mail backups. Nothing is sent without a connection and an action of the user."""
@@ -44,7 +44,7 @@ class Provider(ABC):
 
     @abstractmethod
     def ask(self, key: str, model: str, instructions: str, mime: str, data: bytes, schema: dict) -> dict:
-        """An object matching the JSON schema, read from a photo or a PDF."""
+        """An object matching the JSON schema, read from a photo or a PDF. Without data only from the instructions."""
 
 
 def _rejected(status: int, message: str) -> AIError:
@@ -90,15 +90,14 @@ class Claude(Provider):
 
     def ask(self, key: str, model: str, instructions: str, mime: str, data: bytes, schema: dict) -> dict:
         source = {"type": "base64", "media_type": mime, "data": b64encode(data).decode()}
+        file = [{"type": "document" if mime == "application/pdf" else "image", "source": source}] if data else []
         answer = self._call(key, lambda client: client.beta.messages.create(
             model=model, max_tokens=MAX_TOKENS,
             # a request declined by mistake is answered by another Claude model
             betas=["server-side-fallback-2026-07-01"], fallbacks="default",
-            output_config={"effort": "low",  # copying of printed values, more thinking only takes longer
+            output_config={"effort": "low",  # copying of given values, more thinking only takes longer
                             "format": {"type": "json_schema", "schema": schema}},
-            messages=[{"role": "user", "content": [
-                {"type": "document" if mime == "application/pdf" else "image", "source": source},
-                {"type": "text", "text": instructions}]}]))
+            messages=[{"role": "user", "content": [*file, {"type": "text", "text": instructions}]}]))
         texts = [block.text for block in answer.content if block.type == "text"]
         if answer.stop_reason != "end_turn" or not texts:
             raise AIError(UNEXPECTED)
@@ -138,7 +137,7 @@ class ChatGPT(Provider):
             {"type": "input_image", "image_url": url, "detail": "high"}
         answer = self._call("POST", "/responses", key, json={
             "model": model, "store": False, "max_output_tokens": MAX_TOKENS,
-            "input": [{"role": "user", "content": [file, {"type": "input_text", "text": instructions}]}],
+            "input": [{"role": "user", "content": [*([file] if data else []), {"type": "input_text", "text": instructions}]}],
             "text": {"format": {"type": "json_schema", "name": "document", "strict": True, "schema": schema}}})
         try:
             texts = [part["text"] for item in answer["output"] if item["type"] == "message"

@@ -4,7 +4,7 @@ confirms those on which the trip took place, only then the trips are saved. The 
 The waiting receipts (app/receipts.py) are shown with the days they prove. Those from other days or places are offered
 as further trips in the same list.
 
-When the Statistical Office does not answer, the price of the fuel comes from the last refuelling before the trip. Such a
+When the Statistical Office does not answer or has no price for the day yet, the price of the fuel comes from the last refuelling before the trip. Such a
 refuelling is then linked to the trip, so that the trip names the right proof of the price."""
 
 from __future__ import annotations
@@ -72,6 +72,7 @@ class Day:
     to_check: list[Receipt] = field(default_factory=list)   # of that day, but the user has to look at them first
     conflict: str = ""         # a receipt from another town
     fuel_town: str = ""        # fuel from another town: bought on the way, or the trip was there
+    other: str = ""            # another trip on that day, at a different time
     late: str = ""             # a receipt proves that the trip started earlier
     unagreed: bool = False     # before the agreement on the use of the vehicle
     receipt_price: bool = False
@@ -97,7 +98,7 @@ class Day:
     @property
     def sure(self) -> bool:
         """Can be marked without asking the user."""
-        return not (self.skipped or self.conflict or self.fuel_town or self.weekend or self.unagreed)
+        return not (self.skipped or self.other or self.conflict or self.fuel_town or self.weekend or self.unagreed)
 
     @property
     def version(self) -> str:
@@ -337,28 +338,31 @@ def _fill_prices(found: list[Day] | list[Extra], vehicle_id: str, source: str, w
         try:
             week = fuel_prices.on_day(fuel, row.day)
         except fuel_prices.PriceError as e:
-            row.note = str(e)
+            row.note = "Úrad cenu pre tento deň nemá." if _use_last_refuel(row, refuels) else str(e)
             continue
         row.price = week["chosen"]
         if not row.price:
             row.note = "Vyber cenu: " + ", ".join(f"{o['label']} {o['price']} €" for o in week["options"])
 
 
-def _taken(values: FormData) -> str:
-    """Another trip of the crew or of the vehicle at that time."""
+def _taken(values: FormData, whole_days: bool = False) -> str:
+    """Another trip of the crew or of the vehicle at that time, or anytime on those days."""
+    start, end = values["starts_at"], values["ends_at"]
+    if whole_days:
+        start, end = f"{start[:10]}T00:00", f"{end[:10]}T24:00"
     crew = values.getlist("crew")
     vehicle = values.get("vehicle_id") if values.get("transport") == PRIVATE_CAR else ""
     marks = ", ".join("?" * len(crew))
     found = travel.rows(
         f"SELECT t.destination, t.starts_at, t.ends_at FROM travel_trips t WHERE t.starts_at < ? AND t.ends_at > ? AND (t.vehicle_id = ? OR "
         f"t.id IN (SELECT trip_id FROM travel_crew WHERE person_id IN ({marks}))) ORDER BY t.starts_at LIMIT 1",
-        (values["ends_at"], values["starts_at"], vehicle or None, *crew))
-    return f"V tom čase už je cesta {found[0]['destination']}, {travel._span(found[0]['starts_at'], found[0]['ends_at'])}" if found else ""
+        (end, start, vehicle or None, *crew))
+    return f"{'V ten deň' if whole_days else 'V tom čase'} už je cesta {found[0]['destination']}, {travel._span(found[0]['starts_at'], found[0]['ends_at'])}" if found else ""
 
 
 def propose(form, source: str = AUTO, waiting: list[Receipt] | None = None) -> list[Day]:
     """All days with the reason for those that are left out. Raises ValueError when the settings are wrong.
-    source: of the fuel prices, AUTO is the office and the last refuelling when it does not answer."""
+    source: of the fuel prices, AUTO is the office and the last refuelling when it has no price."""
     days, found = _dates(form)
     closed = {r["month"] for r in travel.rows("SELECT month FROM travel_closed_months")}
     until, wrong, routes = "", [], {str(r["id"]): r for r in travel.routes()}
@@ -382,6 +386,7 @@ def propose(form, source: str = AUTO, waiting: list[Receipt] | None = None) -> l
             wrong.append(row)
             continue
         until = row.values["ends_at"]
+        row.other = _taken(row.values, whole_days=True)
     offered = [r for r in found if not r.skipped]
     by_vehicle: dict[str, list[Day]] = {}
     for row in offered:

@@ -1,0 +1,16 @@
+{#- Trips described in the user's own words. Imported with context: ai, prompt, earlier, question and notes come from the page. -#}
+{% macro conversation(with_notes=false) %}{% for text in earlier %}<input type="hidden" name="earlier" value="{{ text }}">{% endfor %}{% if question %}<input type="hidden" name="question" value="{{ question }}">{% endif %}
+  {%- if with_notes %}{% for note in notes %}<input type="hidden" name="notes" value="{{ note }}">{% endfor %}{% endif %}{% endmacro %}
+{% macro notes_box() %}{% if notes or question %}<div class="flash warn" role="status">{% if question %}<b>{{ question }}</b> Odpovedz v časti Zadať textom.{% endif %}<ul>{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul></div>{% endif %}{% endmacro %}
+{% macro card(url, anchor, label, example, further, explained, with_notes=true) %}
+{% if ai %}<form method="post" action="{{ P }}{{ url }}{{ anchor }}" class="travel-card card" data-prompt>{% include "_csrf.html" %}
+  <input type="hidden" name="akcia" value="zadanie">
+  {% if earlier %}<input type="hidden" name="current">{% endif %}
+  {{ conversation() }}
+  <h2>Zadať textom</h2>
+  {% if earlier %}<ol class="muted">{% for text in earlier %}<li>{{ text }}</li>{% endfor %}</ol>{% endif %}
+  {% if with_notes %}{{ notes_box() }}{% endif %}
+  <label>{{ "Čo zmeniť alebo doplniť?" if earlier else label }} <textarea name="prompt" rows="3" maxlength="{{ prompt_length }}" required placeholder="{{ further if earlier else example }}">{{ prompt }}</textarea></label>
+  <p class="muted">{{ "Zmení sa iba to, čo napíšeš. Ručné úpravy zostanú." if earlier else explained }} Text, údaje zadávaných ciest, mená osôb, názvy vozidiel a časté trasy sa pošlú službe {{ ai.provider.label }} ({{ ai.provider.company }}) cez tvoj účet. <a href="{{ P }}/nastavenia?ai=1#ai">Zmeniť</a></p>
+  <div class="actions-bar"><button class="btn">{{ "Upraviť podľa textu" if earlier else "Vyplniť podľa textu" }}</button>{% if earlier %} <a class="btn ghost" href="{{ P }}{{ url }}">Začať odznova</a>{% endif %}</div>
+</form>{% else %}<p class="muted">Cesty môžeš zadať aj textom, keď si v nastaveniach pripojíš <a href="{{ P }}/nastavenia?ai=1#ai">vlastnú AI</a>.</p>{% endif %}{% endmacro %}
