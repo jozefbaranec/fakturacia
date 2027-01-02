@@ -1,7 +1,7 @@
 {# Connection of the company to AI, shared by all parts of the app that use it. #}
   {% if err and request.query_params.ai %}<div class="flash err">{{ err }}</div>{% endif %}
   <p class="muted">Claude alebo ChatGPT pripojíš API kľúčom zo svojho účtu. Používanie platíš priamo službe podľa spotreby. Nastav si tam aj mesačný limit.</p>
-  <p class="muted">Aplikácia zatiaľ používa AI na čítanie bločkov v časti <a href="{{ P }}/cesty/blocky">Cesty → Bločky</a>. Službe sa pošle iba bloček, ktorý nahráš alebo odfotíš. Môže si ho uchovať približne 30 dní. Kľúč ostane v tomto počítači a do záloh sa neukladá.</p>
+  <p class="muted">Aplikácia používa AI na čítanie bločkov v časti <a href="{{ P }}/cesty/blocky">Cesty → Bločky</a> a na zadanie <a href="{{ P }}/cesty/nova">nových</a> a <a href="{{ P }}/cesty/pravidelne">pravidelných ciest</a> textom. Službe sa pošle bloček, ktorý nahráš alebo odfotíš, a pri cestách tvoj text s dnešným dátumom, nastavením týchto ciest, menami osôb, názvami vozidiel a častými trasami. Môže si ich uchovať približne 30 dní. Kľúč ostane v tomto počítači a do záloh sa neukladá.</p>
   {% for p in ai_providers %}
   <details class="bank-guide">
     <summary>Ako získať kľúč pre {{ p.label }}</summary>

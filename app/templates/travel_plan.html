@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% import "_travel_countries.html" as countries %}
+{% import "_travel_prompt.html" as asked with context %}
 {% block title %}Pravidelné cesty{% endblock %}
 {% macro names(receipts) %}<span class="muted">{% for r in receipts %}{{ r.found.merchant or travel.DOCUMENT_KINDS[r.form.kind].label }}{% if r.found.city %}, {{ r.found.city }}{% endif %}{% if r.found.total %} {{ r.found.total|replace('.', ',') }} {{ '€' if r.found.currency == 'EUR' else r.found.currency }}{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</span>{% endmacro %}
 {% macro price(row) %}<input type="hidden" name="refuel_{{ row.id }}" value="{{ row.refuel.key if row.refuel }}">{% if row.refuel or row.note %}<span class="muted">{% if row.refuel %}<span data-refuel="{{ row.id }}">{{ row.refuel.label(row.day) }}</span> {% endif %}{{ row.note }}</span>{% endif %}{% endmacro %}
 {% macro day_row(d, with_receipts, many, chosen, given) %}<tr><td><label class="check"><input type="checkbox" name="days" {{ 'data-proved' if d.receipts }} {{ 'data-sure' if d.sure }} value="{{ d.id }}" {{ 'disabled' if d.skipped else ('checked' if d.id in chosen) }}> {{ d.day|d }} <span class="muted">{{ d.weekday }}</span></label>
-        {%- if d.unagreed %} <span class="badge partial">Pred dohodou o používaní vozidla</span>{% endif %}{% if d.late %}<br><span class="muted">{{ d.late }}</span>{% endif %}</td>
+        {%- if d.unagreed %} <span class="badge partial">Pred dohodou o používaní vozidla</span>{% endif %}{% if d.other %}<br><span class="badge partial">{{ d.other }}</span>{% endif %}{% if d.late %}<br><span class="muted">{{ d.late }}</span>{% endif %}</td>
       <td>{% if many and d['values'] %}<b>{{ d['values'].origin }} – {{ d['values'].destination }}</b>{% endif %}{% if not d.skipped %}
         <input name="purpose_{{ d.id }}" value="{{ given['purpose_' ~ d.id] if ('purpose_' ~ d.id) in given else d['values'].purpose }}" aria-label="Účel cesty {{ d.day|d }}">{% endif %}</td>
       {% if with_receipts %}<td>{% if d.fuel_town %}<span class="badge partial">Tankovanie v inom meste: {{ d.fuel_town }}</span> {% endif %}{% if d.conflict %}<span class="badge partial">{{ d.conflict }}</span>{% elif d.receipts %}<span class="badge ok">s bločkom</span> {{ names(d.receipts) }}<input type="hidden" name="seen_{{ d.id }}" value="{{ d.version }}">
@@ -19,8 +20,11 @@
     <a class="btn small" href="{{ P }}/cesty/pravidelne?pouzit={{ s.id }}">Použiť znova</a>
     <form method="post" action="{{ P }}/cesty/pravidelne/{{ s.id }}/zmazat" class="inline" onsubmit="return confirm('Zabudnúť toto nastavenie? Vytvorené cesty zostanú.')">{% include "_csrf.html" %}<button class="btn small ghost danger">Zabudnúť</button></form></div>{% endfor %}
 </section>{% endif %}
-<form method="post" action="{{ P }}/cesty/pravidelne" data-plan data-destination-url="{{ P }}/cesty/krajiny">
+{{ asked.card("/cesty/pravidelne", "#dni", "Aké cesty chceš vytvoriť?", "napr. Stupava – Nitra každý utorok a štvrtok od septembra do konca roka, súkromné auto Fabia",
+              "napr. vynechaj október a odchod daj o 6:30", "AI iba vyplní formulár nižšie, cesty vytvoríš až po kontrole dní.", not days) }}
+<form method="post" action="{{ P }}/cesty/pravidelne" data-plan data-current data-destination-url="{{ P }}/cesty/krajiny">
   {% include "_csrf.html" %}
+  {{ asked.conversation(true) }}{% for span in left_out %}<input type="hidden" name="left_out" value="{{ span }}">{% endfor %}
   <section class="travel-card card grid4">
     <h2 class="span4">Kedy</h2>
     <fieldset class="span4 crew"><legend>Dni v týždni</legend>
@@ -59,7 +63,7 @@
       <label>Kilometre jednej cesty tam a späť <input name="km" value="{{ t.km }}" inputmode="decimal"></label>
       <label data-special-km><span>Z toho v meste</span> <input name="special_km" value="{{ t.special_km }}" inputmode="decimal"></label>
       <label class="check span4"><input type="checkbox" name="trailer" value="1" {{ 'checked' if t.trailer == '1' }}> S prívesom (náhrada za km +15 %)</label>
-      <p class="span4 muted">Cena paliva sa ku každej ceste doplní zo <a href="{{ prices_page }}" target="_blank" rel="noopener noreferrer">Štatistického úradu</a>, preto netreba bloček z tankovania. Keď je úrad nedostupný, použije sa posledné tankovanie vozidla pred cestou.</p>
+      <p class="span4 muted">Cena paliva sa ku každej ceste doplní zo <a href="{{ prices_page }}" target="_blank" rel="noopener noreferrer">Štatistického úradu</a>, preto netreba bloček z tankovania. Keď ju úrad ešte nemá alebo je nedostupný, použije sa posledné tankovanie vozidla pred cestou.</p>
     </div>{% else %}<p>Zatiaľ nemáš žiadne vozidlo. <a href="{{ P }}/cesty/udaje#vozidla">Pridať vozidlo</a></p>{% endif %}
   </section>
   <fieldset class="travel-card card abroad" data-abroad {{ 'hidden disabled' if not t.country }}>
@@ -77,6 +81,7 @@
   <section class="travel-card card" id="dni" data-days>
     <input type="hidden" name="shown" value="{{ shown }}">
     <h2>Dni</h2>
+    {{ asked.notes_box() }}
     <p>Nechaj označené iba dni, keď sa cesta naozaj uskutočnila alebo je naplánovaná.{% if found.with_receipts %} Uvedené bločky sa k ceste priradia hneď.{% endif %}{% if days|selectattr("fuel_town")|list %} Deň s tankovaním v inom meste označ, ak bolo po ceste. Ak cesta viedla tam, vyber ju medzi ďalšími cestami nižšie.{% endif %}</p>
     {% if found.vehicle_ids %}<div class="btns plan-prices"><span class="muted">Ceny paliva:</span>
       <button class="btn small" name="akcia" value="ceny-urad" formaction="{{ P }}/cesty/pravidelne#dni">Načítať z úradu</button>
@@ -115,4 +120,4 @@
   </section>{% endif %}
 </form>
 {% endblock %}
-{% block scripts %}<script src="{{ static('travel-route.js') }}"></script><script src="{{ static('travel-plan.js') }}"></script><script src="{{ static('travel-arrival.js') }}"></script><script src="{{ static('travel-destination.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ static('travel-route.js') }}"></script><script src="{{ static('travel-prompt.js') }}"></script><script src="{{ static('travel-plan.js') }}"></script><script src="{{ static('travel-arrival.js') }}"></script><script src="{{ static('travel-destination.js') }}"></script>{% endblock %}

@@ -85,6 +85,15 @@ def test_days_already_taken_or_closed(jana):
     assert "Martin" in rows["12-08"] and "uzavretý" in rows["11-26"] and rows["12-10"] == ""
 
 
+def test_another_trip_at_a_different_time_of_the_day(client, jana):
+    travel.save(None, form(jana, starts_at="2026-12-08T17:00", ends_at="2026-12-08T20:00", destination="Martin"))
+    day = next(r for r in travel_plans.propose(form(jana)) if r.id == "2026-12-08")
+    assert not day.skipped and "Martin" in day.other and not day.sure
+    page = client.post(URL, data=dict_of(form(jana)) | {"akcia": "dni"}).text
+    assert 'value="2026-12-08" >' in page and 'value="2026-12-10" checked' in page
+    assert travel_plans.create(form(jana, days=("2026-12-08",))) == 1  # both are possible
+
+
 def test_overlap_within_the_list(jana):
     assert offered(travel_plans.propose(form(jana, weekdays="01", nights="1", last="2026-12-09"))) == ["12-01", "12-07"]
 
@@ -439,6 +448,15 @@ def test_last_refuelling_when_the_office_does_not_answer(jana, drive, vehicle, o
     assert (first.price, first.note) == ("", OFFLINE)  # a later refuelling is not used
     assert prices(rest) == [("08", "1,50", "12-03"), ("15", "1,40", "12-10"), ("22", "1,60", "12-20"), ("29", "1,60", "12-20")]
     assert len(offline) == 1
+
+
+def test_last_refuelling_when_the_office_has_no_price_yet(jana, drive, vehicle, monkeypatch):
+    week = fuel_prices.Week(date(2026, 11, 30), date(2026, 12, 6), {"CP_07202102": "1.555"})
+    monkeypatch.setattr(fuel_prices, "weeks", lambda year: [week])
+    refuel(vehicle, "2026-12-03", "1.50")
+    days = travel_plans.propose(form(jana, **drive))
+    assert prices(days)[:2] == [("01", "1,555", ""), ("08", "1,50", "12-03")] and "nemá" in days[1].note
+    assert prices(travel_plans.propose(form(jana, **drive), travel_plans.OFFICE))[1] == ("08", "", "")
 
 
 def test_old_refuelling_is_marked(jana, drive, vehicle, offline):

@@ -406,6 +406,8 @@ def test_claude(monkeypatch, mime, kind):
     body = json.loads(sent[0].content)
     assert body["messages"][0]["content"][0]["type"] == kind and body["fallbacks"] == "default"
     assert sent[0].headers["authorization"] == "Bearer sk-test"
+    ai.PROVIDERS["claude"].ask("sk-test", "claude-opus-5-6", "Read", "", b"", receipts.SCHEMA)  # only a text
+    assert [part["type"] for part in json.loads(sent[1].content)["messages"][0]["content"]] == ["text"]
 
 
 @pytest.mark.parametrize("status, body, error", [
@@ -440,6 +442,8 @@ def test_chatgpt(monkeypatch):
     assert sent["json"]["input"][0]["content"][0]["type"] == "input_image"
     ask("application/pdf")
     assert sent["json"]["input"][0]["content"][0]["type"] == "input_file"
+    ai.PROVIDERS["openai"].ask("sk-test", "gpt-6.2-sol", "Read", "", b"", receipts.SCHEMA)  # only a text
+    assert [part["type"] for part in sent["json"]["input"][0]["content"]] == ["input_text"]
     monkeypatch.setattr(ai.requests, "request", lambda *a, **k: Answer(429, None))
     with pytest.raises(ai.AIError, match="limit"):
         ask("image/jpeg")

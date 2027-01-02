@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "_travel_countries.html" as countries %}
+{% import "_travel_prompt.html" as asked with context %}
+{% block title %}Nové cesty{% endblock %}
+{% block content %}
+<div class="head-row"><h1>Nové cesty</h1><div class="btns"><a class="btn" href="{{ P }}/cesty">Späť na cesty</a></div></div>
+{{ asked.card("/cesty/nova", "", "Aké cesty chceš pridať?", "", "napr. návrat z Košíc až o 20:00 a pridaj ešte 27. januára Žilinu", "") }}
+<form method="post" action="{{ P }}/cesty/nova/viac" data-draft="open" data-current>
+  {% include "_csrf.html" %}{{ asked.conversation(true) }}
+  {% for r in rows %}{% set t, n = r.settings, r.id %}<section class="travel-card card">
+    <input type="hidden" name="trip" value="{{ n }}"><input type="hidden" name="priced_{{ n }}" value="{{ r.priced }}"><input type="hidden" name="ready_{{ n }}" value="{{ '1' if r.sure }}">
+    {% for key in ("note", "special_km", "trailer", "abroad_rate", "pocket_percent") %}<input type="hidden" name="{{ key }}_{{ n }}" value="{{ t[key] }}">{% endfor %}
+    <label class="check"><input type="checkbox" name="chosen" value="{{ n }}" {{ 'checked' if n in chosen }}> <span><b>{{ t.origin }} – {{ t.destination }}</b> {% if t.first %}{{ r.day|d }} <span class="muted">{{ r.weekday }}</span>{% endif %}
+      {% if r.rest %}<span class="badge partial">{{ r.rest }}</span>{% endif %} {% if r.unagreed %}<span class="badge partial">Pred dohodou o používaní vozidla</span>{% endif %}</span></label>
+    {% if r.problem or r.other %}<p class="flash warn">{{ r.problem or r.other }}</p>{% endif %}
+    <div class="grid4">
+      <label>Deň <input type="date" name="first_{{ n }}" value="{{ t.first }}"></label>
+      <label>Odchod <input type="time" name="leaves_at_{{ n }}" value="{{ t.leaves_at }}"></label>
+      <label>Počet nocí <input type="number" name="nights_{{ n }}" min="0" max="{{ max_nights }}" value="{{ t.nights or '0' }}"></label>
+      <label>Návrat <input type="time" name="returns_at_{{ n }}" value="{{ t.returns_at }}"></label>
+      <label class="span2">Odkiaľ <input name="origin_{{ n }}" value="{{ t.origin }}"></label>
+      <label class="span2">Kam <input name="destination_{{ n }}" value="{{ t.destination }}"></label>
+      <label class="span2">Účel cesty <input name="purpose_{{ n }}" value="{{ t.purpose }}"></label>
+      <label class="span2">Doprava <select name="transport_{{ n }}"><option value="">Vyber</option>{% for key, label in travel.TRANSPORT.items() %}<option value="{{ key }}" {{ 'selected' if t.transport == key }}>{{ label }}</option>{% endfor %}</select></label>
+      <fieldset class="span4 crew"><legend>Posádka</legend>{% for p in people %}<label class="check"><input type="checkbox" name="crew_{{ n }}" value="{{ p.id }}" {{ 'checked' if p.id|string in t.getlist("crew") }}> {{ p.name }}</label>{% endfor %}</fieldset>
+      {% if vehicles %}<label class="span2" data-of="private_car">Súkromné vozidlo <select name="vehicle_id_{{ n }}"><option value="">Vyber vozidlo</option>{% for v in vehicles %}<option value="{{ v.id }}" {{ 'selected' if t.vehicle_id == v.id|string }}>{{ v.name }}, {{ v.plate }} ({{ v.person }})</option>{% endfor %}</select></label>
+      <label data-of="private_car">Kilometre tam a späť <input name="km_{{ n }}" value="{{ t.km }}" inputmode="decimal"></label>
+      <label data-of="private_car">Cena paliva <input name="price_{{ n }}" value="{{ r.price }}" inputmode="decimal" placeholder="1,549"></label>{% endif %}
+      <input type="hidden" name="refuel_{{ n }}" value="{{ r.refuel.key if r.refuel }}">
+      {% if r.refuel or r.note %}<p class="span4 muted" data-of="private_car">{% if r.refuel %}{{ r.refuel.label(r.day) }} {% endif %}{{ r.note }}</p>{% endif %}
+      <label class="span2">Krajina <select name="country_{{ n }}"><option value="">Slovensko</option>{{ countries.options(t.country) }}</select></label>
+      <label data-abroad>Odchod zo SR <input type="time" name="border_out_{{ n }}" value="{{ t.border_out }}"></label>
+      <label data-abroad>Návrat do SR <input type="time" name="border_back_{{ n }}" value="{{ t.border_back }}"></label>
+    </div></section>{% endfor %}
+  <p class="muted">Čakajúce bločky z týchto dní priradíš po vytvorení ciest v časti <a href="{{ P }}/cesty/blocky">Bločky</a>.</p>
+  <div class="actions-bar"><button class="btn primary">Vytvoriť označené cesty</button>
+    <button class="btn" name="akcia" value="skontrolovat">Skontrolovať znova</button></div>
+</form>
+{% endblock %}
+{% block scripts %}<script src="{{ static('draft.js') }}"></script><script src="{{ static('travel-prompt.js') }}"></script><script src="{{ static('travel-batch.js') }}"></script>{% endblock %}

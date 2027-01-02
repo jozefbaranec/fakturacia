@@ -74,6 +74,7 @@ ACTIONS = {
     "/cesty/blocky/{receipt_id}/kurz": "Prepočet bločku na eurá",
     "/cesty/blocky/{receipt_id}/zmazat": "Zmazanie bločku",
     "/cesty/nova": "Pridanie cesty",
+    "/cesty/nova/viac": "Pridanie viacerých ciest",
     "/cesty/{trip_id}/upravit": "Úprava cesty",
     "/cesty/{trip_id}/zmazat": "Zmazanie cesty",
     "/cesty/{trip_id}/strava": "Zmena bezplatných jedál",
