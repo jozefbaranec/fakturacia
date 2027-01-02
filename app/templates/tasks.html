@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Úlohy{% endblock %}
+{% block content %}
+<h1>Úlohy</h1>
+<div data-tasks-content>{# tasks.js shows this part over other pages #}
+<form method="post" action="{{ P }}/ulohy" class="card task-new">
+  {% include "_csrf.html" %}
+  <label>Nová úloha <textarea name="text" rows="2" required placeholder="Čo treba urobiť"></textarea></label>
+  <button class="btn primary">Pridať úlohu</button>
+</form>
+<div class="toolbar">
+  <div class="tabs">
+    {% for key, label in STATES.items() %}
+    <a href="{{ P }}/ulohy?stav={{ key }}" class="{{ 'on' if state == key }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+</div>
+{% for t in tasks %}
+<article class="card task{{ ' done' if t.done_at }}">
+  <p class="task-text">{{ t.text }}</p>
+  <div class="task-foot">
+    <span class="muted">Pridaná {{ t.created_at|dt }}{% if t.done_at %}, hotová {{ t.done_at|dt }}{% endif %}</span>
+    <form method="post" action="{{ P }}/ulohy/{{ t.id }}/stav" class="inline">{% include "_csrf.html" %}
+      <input type="hidden" name="done" value="{{ '0' if t.done_at else '1' }}">
+      <button class="btn small">{{ 'Znova otvoriť' if t.done_at else 'Hotovo' }}</button></form>
+    <form method="post" action="{{ P }}/ulohy/{{ t.id }}/zmazat" class="inline" onsubmit="return confirm('Naozaj zmazať úlohu?')">{% include "_csrf.html" %}
+      <button class="btn small ghost danger">Zmazať</button></form>
+  </div>
+  <details>
+    <summary>Upraviť</summary>
+    <form method="post" action="{{ P }}/ulohy/{{ t.id }}">{% include "_csrf.html" %}
+      <label>Text úlohy <textarea name="text" rows="{{ [t.text.count('\n') + 2, 15]|min }}" required>
+{{ t.text }}</textarea></label>
+      <button class="btn">Uložiť</button></form>
+  </details>
+</article>
+{% else %}
+<p class="empty">{{ 'Zatiaľ žiadne hotové úlohy.' if state == 'done' else 'Žiadne otvorené úlohy.' }}</p>
+{% endfor %}
+</div>
+{% endblock %}

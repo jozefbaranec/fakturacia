@@ -22,7 +22,9 @@
     <a href="{{ P }}/partneri" class="{{ 'on' if route.startswith('/partneri') }}">Partneri</a>
     <a href="{{ P }}/nastavenia" class="{{ 'on' if route.startswith('/nastavenia') }}">Nastavenia</a>
   </nav>
-  <a class="btn history-link{{ ' on' if route.startswith('/historia') }}" href="{{ P }}/historia" title="História zmien a ich vrátenie" data-history>
+  <a class="btn{{ ' on' if route.startswith('/ulohy') }}" href="{{ P }}/ulohy" title="Úlohy firmy" data-tasks>
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l2 2 3-4M3 17l2 2 3-4M12 6h9M12 17h9"/></svg>Úlohy{% if open_tasks %} <span class="count" title="Otvorené úlohy">{{ open_tasks }}</span>{% endif %}</a>
+  <a class="btn{{ ' on' if route.startswith('/historia') }}" href="{{ P }}/historia" title="História zmien a ich vrátenie" data-history>
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg>História</a>
   <a class="btn primary" href="{{ P }}/faktury/nova">+ Nová faktúra</a>
   {% else %}
@@ -65,6 +67,7 @@
   · <a href="{{ P }}/podnety">Nahlásiť chybu alebo navrhnúť funkciu</a></footer>
 {% block scripts %}{% endblock %}
 {% if P and not route.startswith('/historia') %}<script src="{{ static('history.js') }}" defer></script>{% endif %}
+{% if P and not route.startswith('/ulohy') %}<script src="{{ static('tasks.js') }}" defer></script>{% endif %}
 {% if auto_exit %}<script src="{{ static('presence.js') }}"></script>{% endif %}
 </body>
 </html>

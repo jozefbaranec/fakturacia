@@ -680,6 +680,16 @@ def _m17_history(c: sqlite3.Connection) -> None:
         _autoincrement(c, table)
 
 
+def _m18_tasks(c: sqlite3.Connection) -> None:
+    c.execute("""
+        CREATE TABLE tasks (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            text       TEXT NOT NULL,
+            created_at TEXT NOT NULL,            -- local time
+            done_at    TEXT NOT NULL DEFAULT ''  -- empty: open
+        )""")
+
+
 def claim_payment(c: sqlite3.Connection, token: str | None) -> None:
     """Claim the form in the same transaction as the manual payment, even if later deleted."""
     if token is None:  # internal calls without a browser
@@ -693,7 +703,7 @@ def claim_payment(c: sqlite3.Connection, token: str | None) -> None:
 MIGRATIONS = [_m1_base_schema, _m2_profiles, _m3_one_profile_per_file, _m4_invoice_payments, _m5_assets,
               _m6_deleted_numbers, _m7_vat_regime, _m8_bank_transactions, _m9_peppol_documents, _m10_received_documents,
               _m11_pdf_language, _m12_qr_code, _m13_travel, _m14_stable_ids, _m15_travel_countries,
-              _m16_route_times, _m17_history]
+              _m16_route_times, _m17_history, _m18_tasks]
 
 
 def _backup(path: Path) -> Path:

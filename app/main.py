@@ -23,7 +23,7 @@ from starlette.websockets import WebSocket
 
 from . import (ai, backups, bank_payments, banks, db, exchange_rates, feedback, fuel_check, fuel_prices, gmail, history, holidays, invoices, journal, languages, licensing, logbook, logo, mailer,
                payment_qr, pdf,
-               peppol, peppol_invoices, places, profiles, receipts, received, registry, scanner, schedule, settings_rows, statement, travel, travel_batch, travel_export, travel_plans, travel_prompt, ubl, ubl_diff,
+               peppol, peppol_invoices, places, profiles, receipts, received, registry, scanner, schedule, settings_rows, statement, tasks, travel, travel_batch, travel_export, travel_plans, travel_prompt, ubl, ubl_diff,
                updates, validate, vat, version, vies, xlsx)
 from .filters import REMEMBERED, Filter, FilterRoute
 from .calc import Line, dec, fmt_num, fmt_price, parse_item_number
@@ -183,6 +183,7 @@ def render(request: Request, name: str, **ctx) -> HTMLResponse:
     if db.current_path():
         ctx.setdefault("company", db.get_settings().get("company_name") or db.current_path().stem)
         ctx["unseen_received"] = received.unseen()
+        ctx["open_tasks"] = tasks.count_open()
         change = request.query_params.get("zmena", "")  # from redirect()
         if ctx["msg"] and change.isdecimal() and len(change) < 19 and history.can_undo(int(change)):
             ctx["undo_id"] = int(change)
@@ -1137,6 +1138,46 @@ def partner_delete(partner_id: int):
 
 
 # ---------------- business trips ----------------
+
+def _task_action(msg: str, action, *args, back: str = "/ulohy") -> RedirectResponse:
+    try:
+        action(*args)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    except ValueError as e:
+        return redirect(back, err=str(e))
+    return redirect(back, msg=msg)
+
+
+@app.get("/ulohy", response_class=HTMLResponse)
+def task_list(request: Request, stav: Filter = "open"):
+    state = stav if stav in tasks.STATES else "open"
+    return render(request, "tasks.html", tasks=tasks.find(state), state=state, STATES=tasks.STATES)
+
+
+@app.post("/ulohy")
+async def task_add(request: Request):
+    text = str((await request.form()).get("text", ""))
+    return _task_action("Úloha bola pridaná", tasks.add, text, back="/ulohy?stav=open")
+
+
+@app.post("/ulohy/{task_id}")
+async def task_update(request: Request, task_id: int):
+    return _task_action("Úloha bola uložená", tasks.update, task_id, str((await request.form()).get("text", "")))
+
+
+@app.post("/ulohy/{task_id}/stav")
+async def task_state(request: Request, task_id: int):
+    done = (await request.form()).get("done") == "1"
+    return _task_action("Úloha je hotová" if done else "Úloha je znova otvorená", tasks.set_done, task_id, done)
+
+
+@app.post("/ulohy/{task_id}/zmazat")
+def task_delete(task_id: int):
+    return _task_action("Úloha bola zmazaná", tasks.delete, task_id)
+
+
+# ---------------- travel ----------------
 
 def _travel_month(value: str) -> str:
     try:
