@@ -3,7 +3,7 @@
 (() => {
   const main = document.querySelector("main");
   const link = document.querySelector("header [data-history]");
-  const section = document.querySelector("header nav a.on")?.getAttribute("href");
+  const section = document.querySelector("header a.on")?.getAttribute("href");
   const query = new URLSearchParams(location.search);
   // A form returned with an error has values that are saved nowhere.
   let edited = !!main.querySelector(".flash.err:not(.update)") && !query.has("err");
@@ -61,7 +61,7 @@
 
   function create() {
     dialog = document.createElement("dialog");
-    dialog.className = "history-panel";
+    dialog.className = "side-panel";
     dialog.setAttribute("aria-labelledby", "history-title");
     dialog.innerHTML = `<div class="head-row"><h2 id="history-title">História zmien</h2>
       <button type="button" class="btn small" data-close>Zavrieť</button></div><div data-result></div><div data-content></div>`;

@@ -144,6 +144,8 @@ class _Names:
                 return f"{_day(v['fueled_on'])}, {fmt_num(dec(v['price']))} EUR"
             case "travel_documents" | "travel_car_costs":
                 return f"{_kind(v['kind'])}, {_money(v['amount'])} EUR"
+            case "tasks":
+                return _short(" ".join(v["text"].split()), 60)
             case "travel_receipts":
                 return v["filename"]
             case "travel_rates":

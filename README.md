@@ -26,6 +26,7 @@ Lokálna aplikácia na vystavovanie a prijímanie faktúr. Beží na tvojom poč
 - [Pracovné cesty](#pracovné-cesty)
   - [Bločky](#bločky)
 - [Firmy a dáta](#firmy-a-dáta)
+- [Úlohy](#úlohy)
 - [História zmien](#história-zmien)
 - [Zálohovanie a obnova](#zálohovanie-a-obnova)
 - [Aktualizácia](#aktualizácia)
@@ -56,6 +57,7 @@ Lokálna aplikácia na vystavovanie a prijímanie faktúr. Beží na tvojom poč
 - ručné zadávanie úhrad vrátane čiastočných, odpočet zálohy, prehľad neuhradených a po splatnosti
 - načítanie prijatých platieb z Tatra banky, Fio banky alebo zo súboru s výpisom (XML camt.053) a ich priradenie k faktúram po potvrdení
 - [pracovné cesty](#pracovné-cesty): posádka, doklady, stravné, náhrada za súkromné auto, pravidelné cesty, návrhy ciest z bločkov, kniha jázd a mesačný výkaz na úhradu v PDF
+- [úlohy](#úlohy) firmy ako textové poznámky
 - [história zmien](#história-zmien) s možnosťou vrátiť ich späť
 - denné zálohy e-mailom
 - oznam o novom vydaní, pri kópii stiahnutej cez Git aj [aktualizácia so zálohou](#aktualizácia) priamo z aplikácie
@@ -438,9 +440,15 @@ Ikona v karte prehliadača má v rohu prvé písmeno názvu firmy, aby si rozozn
   ([Autoform od Slovensko.Digital](https://ekosystem.slovensko.digital/sluzby/autoform), platený),
   hľadá sa rýchlejšie a pri hľadaní podľa názvu sa doplní aj DIČ a IČ DPH.
 
+## Úlohy
+
+Tlačidlo **Úlohy** vpravo hore otvorí zoznam toho, čo treba vo firme urobiť, v paneli nad stránkou, na ktorej práve si. Rozpísaný formulár pod ním zostane, ako bol. Celú stránku úloh otvoríš na novej karte cez ⌘ alebo Ctrl a kliknutie.
+
+Úloha je textová poznámka. Môžeš ju upraviť, označiť ako hotovú, znova otvoriť alebo zmazať. Počet otvorených úloh vidíš na tlačidle. Úlohy sú v databáze firmy, takže sa prenesú s jej exportom aj zálohou. Prílohy sa k nim zatiaľ pridať nedajú.
+
 ## História zmien
 
-Aplikácia zapisuje každú zmenu faktúr, úhrad, prijatých dokladov, platieb z banky, ciest, partnerov a nastavení firmy. V **Histórii** vidíš, kedy sa čo zmenilo a aké hodnoty boli predtým a potom. Zapisuje sa od verzie, ktorá históriu pridala, staršie zmeny v nej nie sú.
+Aplikácia zapisuje každú zmenu faktúr, úhrad, prijatých dokladov, platieb z banky, ciest, partnerov, úloh a nastavení firmy. V **Histórii** vidíš, kedy sa čo zmenilo a aké hodnoty boli predtým a potom. Zapisuje sa od verzie, ktorá históriu pridala, staršie zmeny v nej nie sú.
 
 Tlačidlo **História** vpravo hore otvorí históriu v paneli nad stránkou, na ktorej práve si. Začne zmenami z tejto časti aplikácie. Panel zavrieš tlačidlom, klávesom Esc alebo kliknutím mimo neho. Ak si v ňom niečo vrátil, stránka sa obnoví. Rozpísaný formulár zostane, ako bol. Celú stránku histórie otvoríš na novej karte cez ⌘ alebo Ctrl a kliknutie.
 
